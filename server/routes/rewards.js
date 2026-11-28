@@ -169,30 +169,72 @@ async function ensureDefaultRewards() {
   });
 
   for (const item of defaults) {
-    const enforcedFields = {
+    const {
+      rewardAmount: _ignoredAmount,
+      recurrenceType: defaultRecurrenceType,
+      verificationMode: defaultVerificationMode,
+      metadata: defaultMetadata,
+      ...insertOnlyFields
+    } = item;
+
+    const setFields = {
       rewardAmount: 5,
-      ...(item.metadata?.key === 'watch_ads'
-        ? {
-            recurrenceType: 'per_ad',
-            verificationMode: 'ad',
-            'metadata.requiresAd': true,
-          }
-        : {}),
-      ...(item.metadata?.key === 'profile_complete'
-        ? {
-            verificationMode: 'ad',
-            'metadata.requiresAd': true,
-          }
-        : {}),
-      ...(item.metadata?.schedule ? { 'metadata.schedule': [5, 5, 5, 5, 5, 5, 5] } : {}),
-      ...(item.type === 'SOCIAL' ? { status: 'ACTIVE', ...item } : {}),
     };
+
+    const setOnInsertFields = {
+      ...insertOnlyFields,
+      status: 'ACTIVE',
+      createdAt: new Date(),
+    };
+
+    if (item.metadata?.key === 'watch_ads') {
+      setFields.recurrenceType = 'per_ad';
+      setFields.verificationMode = 'ad';
+      setFields['metadata.requiresAd'] = true;
+    } else if (item.metadata?.key === 'profile_complete') {
+      setFields.verificationMode = 'ad';
+      setFields['metadata.requiresAd'] = true;
+      if (defaultRecurrenceType !== undefined) {
+        setOnInsertFields.recurrenceType = defaultRecurrenceType;
+      }
+    } else {
+      if (defaultRecurrenceType !== undefined) {
+        setOnInsertFields.recurrenceType = defaultRecurrenceType;
+      }
+      if (defaultVerificationMode !== undefined) {
+        setOnInsertFields.verificationMode = defaultVerificationMode;
+      }
+    }
+
+    if (item.type === 'SOCIAL') {
+      setFields.name = item.name;
+      setFields.description = item.description;
+      setFields.type = item.type;
+      setFields.category = item.category;
+      setFields.status = 'ACTIVE';
+      if (defaultMetadata) {
+        for (const [metaKey, metaVal] of Object.entries(defaultMetadata)) {
+          if (metaKey === 'key') continue;
+          setFields[`metadata.${metaKey}`] = metaVal;
+        }
+      }
+    } else if (defaultMetadata) {
+      for (const [metaKey, metaVal] of Object.entries(defaultMetadata)) {
+        if (metaKey === 'key') continue;
+        const dotPath = `metadata.${metaKey}`;
+        if (metaKey === 'schedule') {
+          setFields[dotPath] = [5, 5, 5, 5, 5, 5, 5];
+        } else if (!(dotPath in setFields)) {
+          setOnInsertFields[dotPath] = metaVal;
+        }
+      }
+    }
 
     await Reward.updateOne(
       { 'metadata.key': item.metadata.key },
       {
-        $set: enforcedFields,
-        $setOnInsert: { ...item, status: 'ACTIVE', createdAt: new Date() },
+        $set: setFields,
+        $setOnInsert: setOnInsertFields,
       },
       { upsert: true }
     );
