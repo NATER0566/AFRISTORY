@@ -31,6 +31,15 @@ const DEFAULT_VIP_PACKAGES = {
   VIP_PREMIUM: { purchasedCoinPrice: 500, vipCreditsGranted: 700, active: true },
 };
 
+const safeDouble = (fieldPath) => ({
+  $convert: {
+    input: fieldPath,
+    to: 'double',
+    onError: 0,
+    onNull: 0,
+  },
+});
+
 async function getFinancialConfig() {
   return FinancialConfig.findOneAndUpdate(
     { key: 'default' },
@@ -66,21 +75,13 @@ async function computeAdminAccountingSummary() {
       {
         $group: {
           _id: null,
-          purchasedCoinsOutstanding: { $sum: { $toDouble: { $ifNull: ['$purchasedCoins', 0] } } },
-          promotionalCoinsOutstanding: { $sum: { $toDouble: { $ifNull: ['$promotionalCoins', 0] } } },
-          legacyRestrictedCoinsOutstanding: {
-            $sum: { $toDouble: { $ifNull: ['$legacyRestrictedCoins', 0] } },
-          },
-          vipCreditsOutstanding: { $sum: { $toDouble: { $ifNull: ['$vipCredits', 0] } } },
-          pendingCreatorEarnings: {
-            $sum: { $toDouble: { $ifNull: ['$pendingCreatorEarnings', 0] } },
-          },
-          availableCreatorEarnings: {
-            $sum: { $toDouble: { $ifNull: ['$availableCreatorEarnings', 0] } },
-          },
-          withdrawnCreatorEarnings: {
-            $sum: { $toDouble: { $ifNull: ['$withdrawnCreatorEarnings', 0] } },
-          },
+          purchasedCoinsOutstanding: { $sum: safeDouble('$purchasedCoins') },
+          promotionalCoinsOutstanding: { $sum: safeDouble('$promotionalCoins') },
+          legacyRestrictedCoinsOutstanding: { $sum: safeDouble('$legacyRestrictedCoins') },
+          vipCreditsOutstanding: { $sum: safeDouble('$vipCredits') },
+          pendingCreatorEarnings: { $sum: safeDouble('$pendingCreatorEarnings') },
+          availableCreatorEarnings: { $sum: safeDouble('$availableCreatorEarnings') },
+          withdrawnCreatorEarnings: { $sum: safeDouble('$withdrawnCreatorEarnings') },
         },
       },
     ]),
@@ -88,10 +89,10 @@ async function computeAdminAccountingSummary() {
       {
         $group: {
           _id: '$source',
-          initialCoins: { $sum: { $toDouble: { $ifNull: ['$initialCoins', 0] } } },
-          remainingCoins: { $sum: { $toDouble: { $ifNull: ['$remainingCoins', 0] } } },
-          cashValueNaira: { $sum: { $toDouble: { $ifNull: ['$cashValueNaira', 0] } } },
-          providerFeeNaira: { $sum: { $toDouble: { $ifNull: ['$providerFeeNaira', 0] } } },
+          initialCoins: { $sum: safeDouble('$initialCoins') },
+          remainingCoins: { $sum: safeDouble('$remainingCoins') },
+          cashValueNaira: { $sum: safeDouble('$cashValueNaira') },
+          providerFeeNaira: { $sum: safeDouble('$providerFeeNaira') },
         },
       },
     ]),
@@ -100,17 +101,11 @@ async function computeAdminAccountingSummary() {
       {
         $group: {
           _id: { type: '$type', source: '$source' },
-          totalAmount: { $sum: { $toDouble: { $ifNull: ['$amount', 0] } } },
-          totalGrossNaira: { $sum: { $toDouble: { $ifNull: ['$grossNaira', 0] } } },
-          totalCreatorShareNaira: {
-            $sum: { $toDouble: { $ifNull: ['$creatorShareNaira', 0] } },
-          },
-          totalPlatformShareNaira: {
-            $sum: { $toDouble: { $ifNull: ['$platformShareNaira', 0] } },
-          },
-          totalProviderFeeNaira: {
-            $sum: { $toDouble: { $ifNull: ['$providerFeeNaira', 0] } },
-          },
+          totalAmount: { $sum: safeDouble('$amount') },
+          totalGrossNaira: { $sum: safeDouble('$grossNaira') },
+          totalCreatorShareNaira: { $sum: safeDouble('$creatorShareNaira') },
+          totalPlatformShareNaira: { $sum: safeDouble('$platformShareNaira') },
+          totalProviderFeeNaira: { $sum: safeDouble('$providerFeeNaira') },
           count: { $sum: 1 },
         },
       },
@@ -119,13 +114,9 @@ async function computeAdminAccountingSummary() {
       {
         $group: {
           _id: { source: '$source', status: '$status' },
-          grossNaira: { $sum: { $toDouble: { $ifNull: ['$grossNaira', 0] } } },
-          creatorAmountNaira: {
-            $sum: { $toDouble: { $ifNull: ['$creatorAmountNaira', 0] } },
-          },
-          platformAmountNaira: {
-            $sum: { $toDouble: { $ifNull: ['$platformAmountNaira', 0] } },
-          },
+          grossNaira: { $sum: safeDouble('$grossNaira') },
+          creatorAmountNaira: { $sum: safeDouble('$creatorAmountNaira') },
+          platformAmountNaira: { $sum: safeDouble('$platformAmountNaira') },
           count: { $sum: 1 },
         },
       },
@@ -144,15 +135,9 @@ async function computeAdminAccountingSummary() {
       {
         $group: {
           _id: null,
-          reconciledRevenueNaira: {
-            $sum: { $toDouble: { $ifNull: ['$providerNetRevenueNaira', 0] } },
-          },
-          allocatedCreatorNaira: {
-            $sum: { $toDouble: { $ifNull: ['$creatorShareNaira', 0] } },
-          },
-          allocatedPlatformNaira: {
-            $sum: { $toDouble: { $ifNull: ['$platformShareNaira', 0] } },
-          },
+          reconciledRevenueNaira: { $sum: safeDouble('$providerNetRevenueNaira') },
+          allocatedCreatorNaira: { $sum: safeDouble('$creatorShareNaira') },
+          allocatedPlatformNaira: { $sum: safeDouble('$platformShareNaira') },
         },
       },
     ]),
@@ -189,7 +174,6 @@ async function computeAdminAccountingSummary() {
     }
   }
 
-  // Fallback to CoinLot totals if historical transactions were migrated into lots
   if (lotMap.PURCHASED) {
     purchasedCoinsSold = Math.max(purchasedCoinsSold, toNum(lotMap.PURCHASED.initialCoins));
     grossPurchasedCoinSalesNaira = Math.max(
@@ -228,8 +212,6 @@ async function computeAdminAccountingSummary() {
   const adBatchTotals = adBatchAgg[0] || {};
   const actualReconciledAdRevenueNaira = toNum(adBatchTotals.reconciledRevenueNaira);
 
-  // AFRISTORY gross 60% allocation from recognized episode unlocks + reconciled ad batches,
-  // with Paystack processing fees absorbed strictly by AFRISTORY's share (never creator's 40%)
   const afristoryGrossAllocationNaira = recognizedPlatformGrossNaira;
   const afristoryNetAfterExpensesNaira =
     afristoryGrossAllocationNaira - paystackProcessingExpensesNaira;
@@ -272,7 +254,7 @@ async function computeAdminAccountingSummary() {
 }
 
 // =========================================================================
-// DYNAMIC BANNER SCHEMA (For the index.html Image/Video Slideshow)
+// DYNAMIC BANNER SCHEMA
 // =========================================================================
 const bannerSchema = new mongoose.Schema({
   title: { type: String, required: true },
@@ -314,7 +296,10 @@ export default async function adminRoutes(fastify) {
         Episode.countDocuments(),
         Report.countDocuments({ status: 'PENDING' }),
         Transaction.countDocuments({ type: 'PAYOUT', status: 'PENDING' }),
-        computeAdminAccountingSummary(),
+        computeAdminAccountingSummary().catch((err) => {
+          fastify.log.error({ err }, 'Accounting summary fallback triggered');
+          return { grossPurchasedCoinSalesNaira: 0 };
+        }),
       ]);
 
       return sendSuccess(reply, {
@@ -325,7 +310,7 @@ export default async function adminRoutes(fastify) {
         totalEpisodes,
         pendingReports,
         pendingPayouts,
-        totalVolume: accounting.grossPurchasedCoinSalesNaira,
+        totalVolume: accounting.grossPurchasedCoinSalesNaira || 0,
         accounting,
       });
     } catch (error) {
@@ -334,7 +319,6 @@ export default async function adminRoutes(fastify) {
     }
   });
 
-  // Dedicated 17-metric Financial & Reconciliation Accounting endpoint
   fastify.get('/accounting', async (request, reply) => {
     try {
       if (!(await verifyAdmin(request, reply))) return;
@@ -383,7 +367,6 @@ export default async function adminRoutes(fastify) {
     }
   });
 
-  // Robins Ads telemetry & verification stats
   fastify.get('/ads/stats', async (request, reply) => {
     try {
       if (!(await verifyAdmin(request, reply))) return;
@@ -1065,7 +1048,6 @@ export default async function adminRoutes(fastify) {
         { session }
       );
 
-      // Mark corresponding AVAILABLE CreatorEarning records as WITHDRAWN
       const availableRecords = await CreatorEarning.find({
         userId: tx.userId,
         status: 'AVAILABLE',
