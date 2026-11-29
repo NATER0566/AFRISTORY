@@ -1,5 +1,6 @@
 const API = '/api';
 const PREVIEW_LIMIT = 5; // Seconds of gripping hook preview before the video locks
+const PENDING_PAYSTACK_KEY = 'afrostory_pending_paystack';
 const state = { 
     user: null, profile: null, wallet: null, rewards: null, series: [], 
     creatorSeries: [],
@@ -26,7 +27,7 @@ function emitAppEvent(name, detail = {}) {
 function refreshAdsBridge() {
     try {
         window.AfriStoryAds?.refresh?.().catch?.(() => {});
-        window.AfroStoryAds?.refresh?.().catch?.(() => {});
+        window.AfriStoryAds?.refresh?.().catch?.(() => {});
     } catch (e) {}
 }
 
@@ -317,13 +318,14 @@ function getActiveSectionName() {
     if (activeSection && activeSection.id?.startsWith('section-')) {
         return activeSection.id.replace('section-', '');
     }
-    return location.hash.slice(1) || 'discover';
+    return (location.hash.slice(1).split('?')[0]) || 'discover';
 }
 
 function setSection(name) {
-    if (!name) return;
+    const cleanName = String(name || '').split('?')[0];
+    if (!cleanName) return;
 
-    if (name !== 'watch' && state.currentEpisode) {
+    if (cleanName !== 'watch' && state.currentEpisode) {
         const activeVideo = currentlyPlaying || document.querySelector('.feed-video-card video');
         if (activeVideo) {
             saveProgressFeed(state.currentEpisode, activeVideo, false, true);
@@ -331,30 +333,30 @@ function setSection(name) {
         }
     }
 
-    $$('.app-section').forEach(section => section.classList.toggle('hidden', section.id !== `section-${name}`));
-    $$('.nav-item[data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === name));
-    $('#genre-filter')?.closest('.discover-filters')?.classList.toggle('hidden', name !== 'discover');
-    $('#save-current')?.classList.toggle('hidden', name !== 'watch');
+    $$('.app-section').forEach(section => section.classList.toggle('hidden', section.id !== `section-${cleanName}`));
+    $$('.nav-item[data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === cleanName));
+    $('#genre-filter')?.closest('.discover-filters')?.classList.toggle('hidden', cleanName !== 'discover');
+    $('#save-current')?.classList.toggle('hidden', cleanName !== 'watch');
     $$('.modal-root').forEach(m => m.classList.add('hidden'));
     
     $('#mobile-more-sheet')?.classList.add('hidden');
     
-    if (location.hash.slice(1) !== name) {
+    if ((location.hash.slice(1).split('?')[0]) !== cleanName) {
         suppressHashSync = true;
-        location.hash = name;
+        location.hash = cleanName;
         setTimeout(() => { suppressHashSync = false; }, 0);
     }
 
-    if (name === 'discover' && !discoverLoaded) loadDiscover();
-    if (name === 'watch' && (!state.currentEpisode || !$('#tiktok-feed')?.children.length)) openDefaultFeed();
-    if (name === 'wallet') loadWallet();
-    if (name === 'rewards') loadRewards();
-    if (name === 'creator') loadCreator();
-    if (name === 'history') loadHistory();
-    if (name === 'continue') loadContinue();
-    if (name === 'favorites') loadFavorites();
-    if (name === 'trending') loadTrending();
-    if (name === 'settings') loadSettings();
+    if (cleanName === 'discover' && !discoverLoaded) loadDiscover();
+    if (cleanName === 'watch' && (!state.currentEpisode || !$('#tiktok-feed')?.children.length)) openDefaultFeed();
+    if (cleanName === 'wallet') loadWallet();
+    if (cleanName === 'rewards') loadRewards();
+    if (cleanName === 'creator') loadCreator();
+    if (cleanName === 'history') loadHistory();
+    if (cleanName === 'continue') loadContinue();
+    if (cleanName === 'favorites') loadFavorites();
+    if (cleanName === 'trending') loadTrending();
+    if (cleanName === 'settings') loadSettings();
 
     refreshAdsBridge();
 }
@@ -793,7 +795,7 @@ async function openSeries(id, options = {}) {
             $$('.nav-item[data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === 'discover'));
             $('#genre-filter')?.closest('.discover-filters')?.classList.remove('hidden');
             $('#save-current')?.classList.add('hidden');
-            if (location.hash.slice(1) !== 'discover') {
+            if ((location.hash.slice(1).split('?')[0]) !== 'discover') {
                 suppressHashSync = true;
                 location.hash = 'discover';
                 setTimeout(() => { suppressHashSync = false; }, 0);
@@ -1226,8 +1228,151 @@ async function loadComments(id, force = false) {
 } 
 
 /* ============================================================================ */
-/* WALLET & MONEY DISPLAY (LIVE SYNCED & HIGH-CLARITY LEDGER) */
+/* PAYSTACK CHECKOUT VERIFICATION, ABANDONMENT HANDLING & WALLET LEDGER */
 /* ============================================================================ */
+function extractPaystackReturnReference() {
+    let urlRef = '';
+    try {
+        const searchParams = new URLSearchParams(window.location.search || '');
+        urlRef = (searchParams.get('reference') || searchParams.get('trxref') || '').trim();
+    } catch (e) {}
+
+    if (!urlRef && window.location.hash.includes('?')) {
+        try {
+            const hashQuery = window.location.hash.split('?')[1] || '';
+            const hashParams = new URLSearchParams(hashQuery);
+            urlRef = (hashParams.get('reference') || hashParams.get('trxref') || '').trim();
+        } catch (e) {}
+    }
+
+    let pendingRecord = null;
+    try {
+        const raw = localStorage.getItem(PENDING_PAYSTACK_KEY);
+        if (raw) {
+            pendingRecord = JSON.parse(raw);
+        }
+    } catch (e) {}
+
+    const savedRef = String(pendingRecord?.reference || '').trim();
+    return {
+        reference: urlRef || savedRef,
+        fromUrl: Boolean(urlRef),
+        pendingRecord
+    };
+}
+
+function clearPaystackReturnState() {
+    try {
+        localStorage.removeItem(PENDING_PAYSTACK_KEY);
+    } catch (e) {}
+
+    try {
+        const url = new URL(window.location.href);
+        let changed = false;
+        if (url.searchParams.has('reference')) {
+            url.searchParams.delete('reference');
+            changed = true;
+        }
+        if (url.searchParams.has('trxref')) {
+            url.searchParams.delete('trxref');
+            changed = true;
+        }
+        if (url.hash.includes('?')) {
+            url.hash = url.hash.split('?')[0];
+            changed = true;
+        }
+        if (changed) {
+            window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+        }
+    } catch (e) {}
+}
+
+function showWalletPaymentStatusBanner(statusType, title, message) {
+    const isSuccess = statusType === 'success';
+    toast(message, isSuccess ? 'success' : 'error');
+
+    const walletSection = $('#section-wallet');
+    if (!walletSection) return;
+
+    let banner = $('#wallet-payment-status-banner');
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'wallet-payment-status-banner';
+        const anchor = $('#wallet-live-summary') || $('#transactions-list');
+        if (anchor && anchor.parentNode) {
+            anchor.parentNode.insertBefore(banner, anchor);
+        } else {
+            walletSection.prepend(banner);
+        }
+    }
+
+    const borderColor = isSuccess ? 'rgba(46, 204, 113, 0.55)' : 'rgba(231, 76, 60, 0.65)';
+    const bgGradient = isSuccess
+        ? 'linear-gradient(135deg, rgba(46, 204, 113, 0.16), rgba(18, 24, 20, 0.96))'
+        : 'linear-gradient(135deg, rgba(231, 76, 60, 0.18), rgba(26, 16, 16, 0.96))';
+    const accentColor = isSuccess ? '#2ecc71' : '#ff7675';
+    const icon = isSuccess ? '✓' : '✕';
+
+    banner.style.cssText = `margin: 14px 0 18px; padding: 14px 16px; border-radius: 12px; border: 1px solid ${borderColor}; background: ${bgGradient}; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;`;
+    banner.innerHTML = `
+        <div style="display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1;">
+            <span style="width: 28px; height: 28px; border-radius: 50%; background: ${accentColor}; color: #0b0b0b; font-weight: 900; font-size: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;">${icon}</span>
+            <div style="min-width: 0; flex: 1;">
+                <strong style="display: block; font-size: 14px; font-weight: 800; color: ${accentColor}; margin-bottom: 3px;">${esc(title)}</strong>
+                <p style="margin: 0; font-size: 13px; color: #f0f0f0; line-height: 1.45;">${esc(message)}</p>
+            </div>
+        </div>
+        <button type="button" aria-label="Dismiss payment message" onclick="this.parentElement.remove()" style="background: transparent; border: none; color: #aaa; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px;">×</button>
+    `;
+}
+
+let isVerifyingPaystack = false;
+
+async function reconcilePendingPaystackPayment() {
+    if (isVerifyingPaystack || !state.user) return;
+    const { reference, pendingRecord } = extractPaystackReturnReference();
+    if (!reference) return;
+
+    isVerifyingPaystack = true;
+    try {
+        const verified = await api('/payment/verify-transaction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reference })
+        });
+
+        clearPaystackReturnState();
+
+        const addedCoins = Number(verified?.coins || pendingRecord?.coins || 0);
+        const updatedTotal = Number(verified?.newBalance ?? verified?.purchasedCoins ?? 0);
+
+        setSection('wallet');
+        await Promise.allSettled([loadWallet(), loadRewards(), refreshNotificationBadge()]);
+
+        const successMsg = addedCoins > 0
+            ? `Payment successful! +${addedCoins.toLocaleString()} Purchased Story Coins added to your wallet${updatedTotal > 0 ? ` (New balance: ${updatedTotal.toLocaleString()} Story Coins)` : ''}.`
+            : 'Payment verified and your Purchased Story Coins have been credited.';
+
+        showWalletPaymentStatusBanner('success', 'Payment Successful', successMsg);
+    } catch (error) {
+        const failureMsg = error?.message || 'You left Paystack without completing payment. Transaction failed and was cancelled.';
+
+        await api('/payment/cancel-transaction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reference, reason: failureMsg })
+        }).catch(() => {});
+
+        clearPaystackReturnState();
+        setSection('wallet');
+        await Promise.allSettled([loadWallet(), loadRewards(), refreshNotificationBadge()]);
+
+        showWalletPaymentStatusBanner('error', 'Transaction Cancelled & Failed', failureMsg);
+    } finally {
+        isVerifyingPaystack = false;
+    }
+}
+
 function ensureWalletSummaryBanner(walletInfo) {
     const walletSection = $('#section-wallet');
     if (!walletSection) return;
@@ -1273,6 +1418,8 @@ function ensureWalletSummaryBanner(walletInfo) {
 
 function renderWalletTransactionRow(item) {
     const rawType = String(item.type || item.category || 'TRANSACTION').toUpperCase();
+    const txStatus = String(item.status || 'SUCCESS').toUpperCase();
+    const isFailedOrCancelled = txStatus === 'FAILED' || txStatus === 'CANCELLED';
     const isSpend = rawType === 'SPEND' || rawType === 'DEBIT' || rawType === 'UNLOCK' || Number(item.amount) < 0;
     const absAmount = Math.abs(Number(item.amount || 0));
 
@@ -1281,7 +1428,12 @@ function renderWalletTransactionRow(item) {
     let badgeColor = '#ffd24c';
     let iconSymbol = '◈';
 
-    if (rawType.includes('PURCHASE') || rawType.includes('DEPOSIT') || rawType.includes('TOPUP')) {
+    if (isFailedOrCancelled) {
+        badgeLabel = 'FAILED / CANCELLED';
+        badgeBg = 'rgba(231, 76, 60, 0.18)';
+        badgeColor = '#ff7675';
+        iconSymbol = '✕';
+    } else if (rawType.includes('PURCHASE') || rawType.includes('DEPOSIT') || rawType.includes('TOPUP')) {
         badgeLabel = 'COIN PURCHASE';
         badgeBg = 'rgba(46, 204, 113, 0.16)';
         badgeColor = '#2ecc71';
@@ -1304,12 +1456,15 @@ function renderWalletTransactionRow(item) {
     }
 
     const nairaRaw = item.nairaAmount ?? item.amountNaira ?? item.fiatAmount ?? null;
-    const nairaSubtext = (nairaRaw != null && Number(nairaRaw) > 0)
-        ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
-        : '';
+    const failureNote = isFailedOrCancelled
+        ? `<small style="display: block; font-size: 11px; color: #ff7675; margin-top: 2px;">${esc(item.metadata?.failureReason || 'Payment not completed')}</small>`
+        : ((nairaRaw != null && Number(nairaRaw) > 0)
+            ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
+            : '');
 
-    const sign = isSpend ? '-' : '+';
-    const amountColor = isSpend ? '#ff7675' : '#2ecc71';
+    const sign = isFailedOrCancelled ? '' : (isSpend ? '-' : '+');
+    const amountColor = isFailedOrCancelled ? '#ff7675' : (isSpend ? '#ff7675' : '#2ecc71');
+    const amountText = isFailedOrCancelled ? '0 Coins' : `${sign}${absAmount.toLocaleString()} Coins`;
 
     return `
         <div class="data-row" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 12px; border-bottom: 1px solid #242424; background: rgba(255,255,255,0.015); border-radius: 8px; margin-bottom: 8px;">
@@ -1319,15 +1474,15 @@ function renderWalletTransactionRow(item) {
                 </div>
                 <div style="min-width: 0; flex: 1;">
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px;">
-                        <strong style="color: #f5f5f5; font-size: 14px; font-weight: 700;">${esc(item.description || badgeLabel)}</strong>
+                        <strong style="color: #f5f5f5; font-size: 14px; font-weight: 700;">${esc(item.description || (isFailedOrCancelled ? 'COIN PURCHASE CANCELLED' : badgeLabel))}</strong>
                         <span style="font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 999px; background: ${badgeBg}; color: ${badgeColor};">${esc(badgeLabel)}</span>
                     </div>
                     <p style="margin: 0; font-size: 12px; color: #999;">${esc(formatDateTime(item.createdAt))}</p>
                 </div>
             </div>
             <div style="text-align: right; flex-shrink: 0;">
-                <span class="data-value" style="display: block; font-size: 15px; font-weight: 800; color: ${amountColor};">${sign}${absAmount.toLocaleString()} Coins</span>
-                ${nairaSubtext}
+                <span class="data-value" style="display: block; font-size: 15px; font-weight: 800; color: ${amountColor};">${amountText}</span>
+                ${failureNote}
             </div>
         </div>
     `;
@@ -1382,9 +1537,16 @@ async function loadWallet() {
         ensureWalletSummaryBanner(state.wallet);
         syncPayoutStatusBadge(walletObj);
         
-        const txArray = Array.isArray(rawTransactions)
+        const rawTxArray = Array.isArray(rawTransactions)
             ? rawTransactions
             : (rawTransactions.transactions || rawTransactions.data || []);
+
+        const txArray = rawTxArray.filter(item => {
+            const txType = String(item?.type || '').toUpperCase();
+            const txStatus = String(item?.status || 'SUCCESS').toUpperCase();
+            if (txType === 'COIN_PURCHASE' && txStatus === 'PENDING') return false;
+            return true;
+        });
 
         const transList = $('#transactions-list');
         if (transList) {
@@ -1479,7 +1641,8 @@ async function loadRewards() {
         
         const histContainer = $('#rewards-history');
         if (histContainer) {
-            histContainer.innerHTML = (result.history || []).map(item => `<div class="data-row"><div><strong>${esc(item.description || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
+            const successfulHistory = (result.history || []).filter(item => String(item.status || 'SUCCESS').toUpperCase() === 'SUCCESS');
+            histContainer.innerHTML = successfulHistory.map(item => `<div class="data-row"><div><strong>${esc(item.description || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
         }
     } catch (error) { toast(error.message, 'error'); }
 } 
@@ -1605,6 +1768,18 @@ async function handleCreatorSubmit(event) {
     }
 }
 
+function getCreatorWelcomeStorageKey(creator) {
+    const id = creator?._id || state.user?._id || 'me';
+    return `afrostory_creator_welcome_seen_${id}`;
+}
+
+window.dismissCreatorWelcomeCard = function dismissCreatorWelcomeCard(storageKey) {
+    try {
+        if (storageKey) localStorage.setItem(storageKey, 'true');
+    } catch (e) {}
+    document.getElementById('creator-welcome-screen')?.remove();
+};
+
 async function loadCreator(preferredSeriesId = null) { 
     try { 
         const dashboard = $('#creator-dashboard');
@@ -1614,8 +1789,11 @@ async function loadCreator(preferredSeriesId = null) {
         if (!dashboard || !onboarding || !pending) return;
 
         const creator = await api('/creators/me/profile'); 
+        const welcomeStorageKey = getCreatorWelcomeStorageKey(creator);
         
         if (creator && creator.applicationStatus === 'REJECTED') {
+            try { localStorage.removeItem(welcomeStorageKey); } catch (e) {}
+            document.getElementById('creator-welcome-screen')?.remove();
             dashboard.classList.add('hidden');
             pending.classList.add('hidden');
             onboarding.classList.remove('hidden');
@@ -1625,6 +1803,8 @@ async function loadCreator(preferredSeriesId = null) {
         }
 
         if (creator && creator.applicationStatus === 'PENDING') {
+            try { localStorage.removeItem(welcomeStorageKey); } catch (e) {}
+            document.getElementById('creator-welcome-screen')?.remove();
             dashboard.classList.add('hidden');
             onboarding.classList.add('hidden');
             pending.classList.remove('hidden');
@@ -1643,21 +1823,34 @@ async function loadCreator(preferredSeriesId = null) {
                 }).catch(() => {});
             }
 
-            if (!sessionStorage.getItem('creatorWelcomeSeen')) {
+            let hasSeenWelcome = false;
+            try {
+                hasSeenWelcome = localStorage.getItem(welcomeStorageKey) === 'true';
+            } catch (e) {}
+
+            if (!hasSeenWelcome) {
                 let welcomeScreen = $('#creator-welcome-screen');
                 if (!welcomeScreen) {
+                    const approverMessage =
+                        creator.approvalMessage ||
+                        creator.reviewNote ||
+                        creator.adminNote ||
+                        creator.statusMessage ||
+                        'Your creator account has been successfully approved! You now have full access to upload your stories, connect with fans, and monetize your content on AfroStory.';
+
                     welcomeScreen = document.createElement('div');
                     welcomeScreen.id = 'creator-welcome-screen';
-                    welcomeScreen.style.cssText = 'position:absolute; inset:0; background:#111; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center; min-height: 60vh; border-radius: 12px; border: 1px solid #333;';
+                    welcomeScreen.style.cssText = 'position: relative; width: 100%; height: auto; min-height: 0; background: linear-gradient(135deg, rgba(212, 160, 23, 0.14), #161616); padding: 22px 20px; text-align: center; border-radius: 12px; border: 1px solid rgba(212, 160, 23, 0.45); margin-bottom: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);';
                     welcomeScreen.innerHTML = `
-                        <div style="font-size:60px; margin-bottom:20px;">🎉</div>
-                        <h2 style="color:#d4a017; font-size:32px; font-weight:800; font-family:'Space Grotesk', sans-serif; margin-bottom:15px;">Congratulations!</h2>
-                        <p style="color:#ccc; font-size:16px; max-width:400px; line-height:1.6; margin-bottom:30px;">Your creator account has been successfully approved! You now have full access to upload your stories, connect with fans, and monetize your content on AfroStory.</p>
-                        <button class="button button-primary" style="padding:15px 30px; font-size:16px;" onclick="document.getElementById('creator-welcome-screen').remove(); sessionStorage.setItem('creatorWelcomeSeen', 'true');">Start Uploading Content</button>
+                        <div style="font-size: 34px; line-height: 1; margin-bottom: 10px;">🎉</div>
+                        <h2 style="color: #ffd24c; font-size: 22px; font-weight: 800; font-family: 'Space Grotesk', sans-serif; margin: 0 0 8px;">Congratulations!</h2>
+                        <p style="color: #e5e5e5; font-size: 14px; max-width: 520px; line-height: 1.55; margin: 0 auto 16px;">${esc(approverMessage)}</p>
+                        <button type="button" class="button button-primary" style="padding: 11px 22px; font-size: 14px;" onclick="window.dismissCreatorWelcomeCard('${esc(welcomeStorageKey)}')">Start Uploading Content</button>
                     `;
-                    dashboard.style.position = 'relative';
-                    dashboard.appendChild(welcomeScreen);
+                    dashboard.prepend(welcomeScreen);
                 }
+            } else {
+                document.getElementById('creator-welcome-screen')?.remove();
             }
 
             const series = await api(`/creators/${creator._id}/series?limit=100`) || {}; 
@@ -3128,10 +3321,44 @@ document.addEventListener('click', async event => {
 
         const packageButton = event.target.closest('[data-package]');
         if (packageButton) { 
+            if (packageButton.dataset.loading === 'true') return;
+            const packageKey = packageButton.dataset.package;
+            const originalHtml = packageButton.innerHTML;
+            const allPackageButtons = $$('#modal-root [data-package]');
+            allPackageButtons.forEach(btn => {
+                btn.disabled = true;
+                btn.dataset.loading = 'true';
+            });
+            packageButton.innerHTML = `<strong>${esc(packageKey)}</strong><span>Opening Paystack...</span>`;
+
             try { 
-                const result = await api('/payment/initialize-transaction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageKey: packageButton.dataset.package }) }); 
-                if (result) window.location.href = result.authorizationUrl; 
-            } catch (error) { toast(error.message, 'error'); } 
+                const result = await api('/payment/initialize-transaction', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ packageKey })
+                }); 
+                if (result?.authorizationUrl) {
+                    try {
+                        localStorage.setItem(PENDING_PAYSTACK_KEY, JSON.stringify({
+                            reference: result.reference,
+                            packageKey: result.packageKey || packageKey,
+                            coins: Number(result.coins || 0),
+                            naira: Number(result.naira || 0),
+                            initializedAt: Date.now()
+                        }));
+                    } catch (e) {}
+                    window.location.href = result.authorizationUrl;
+                    return;
+                }
+                throw new Error('Could not open Paystack checkout');
+            } catch (error) {
+                allPackageButtons.forEach(btn => {
+                    btn.disabled = false;
+                    delete btn.dataset.loading;
+                });
+                packageButton.innerHTML = originalHtml;
+                toast(error.message, 'error');
+            } 
         }
 
         const tierButton = event.target.closest('[data-tier]');
@@ -3396,6 +3623,8 @@ async function syncLiveAppState() {
     if (isSyncingLiveState || !state.user || document.visibilityState !== 'visible') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
+    await reconcilePendingPaystackPayment();
+
     const isUploading = $('#upload-form')?.dataset.uploading === 'true' || $('#series-form')?.dataset.uploading === 'true';
     if (isUploading) return;
 
@@ -3428,6 +3657,9 @@ async function syncLiveAppState() {
 setInterval(syncLiveAppState, 25000);
 
 window.addEventListener('focus', syncLiveAppState);
+window.addEventListener('pageshow', () => {
+    reconcilePendingPaystackPayment();
+});
 window.addEventListener('online', syncLiveAppState);
 window.addEventListener('afristory:sync-requested', syncLiveAppState);
 window.addEventListener('afrostory:sync-requested', syncLiveAppState);
@@ -3440,7 +3672,7 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('hashchange', () => {
     if (suppressHashSync) return;
-    const name = location.hash.slice(1);
+    const name = location.hash.slice(1).split('?')[0];
     if (['discover', 'search', 'watch', 'history', 'wallet', 'rewards', 'creator', 'admin', 'profile', 'trending', 'continue', 'favorites', 'settings'].includes(name)) {
         setSection(name);
     }
@@ -3495,7 +3727,7 @@ async function boot() {
 
         ensureClassificationControls(); 
         bindFileSelectionPreviews();
-        const initialSection = location.hash.slice(1) || 'discover';
+        const initialSection = (location.hash.slice(1).split('?')[0]) || 'discover';
         if (initialSection === 'discover') {
             await loadDiscover().catch(e => console.warn(e)); 
         }
@@ -3505,6 +3737,11 @@ async function boot() {
             state.user ? loadWallet() : Promise.resolve(),
             state.user ? loadRewards() : Promise.resolve()
         ]);
+
+        if (state.user && extractPaystackReturnReference().reference) {
+            await reconcilePendingPaystackPayment();
+        }
+
         setupLazyLoading();
         refreshAdsBridge();
         return true; 
@@ -3514,4 +3751,4 @@ async function boot() {
     }
 }
 
-(async () => { if (await boot()) setSection(location.hash.slice(1) || 'discover'); })();
+(async () => { if (await boot()) setSection((location.hash.slice(1).split('?')[0]) || 'discover'); })();
