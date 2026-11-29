@@ -495,7 +495,10 @@ export default async function rewardRoutes(fastify) {
       const todayClaim = daily && claimMap.get(`${daily._id}:${periodKey(new Date(), 'daily')}`);
       const watchAdsReward = rewards.find((reward) => reward.metadata?.key === 'watch_ads') || null;
 
-      const history = await Transaction.find({ userId: request.user._id })
+      const history = await Transaction.find({
+        userId: request.user._id,
+        status: 'SUCCESS',
+      })
         .sort({ createdAt: -1 })
         .limit(20);
 
