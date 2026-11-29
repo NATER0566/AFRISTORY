@@ -230,6 +230,10 @@ async function ensureDefaultRewards() {
       }
     }
 
+    for (const key of Object.keys(setFields)) {
+      delete setOnInsertFields[key];
+    }
+
     await Reward.updateOne(
       { 'metadata.key': item.metadata.key },
       {
