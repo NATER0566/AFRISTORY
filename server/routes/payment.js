@@ -177,21 +177,85 @@ export default async function paymentRoutes(fastify) {
               authorizationUrl: response.data.data.authorization_url,
               accessCode: response.data.data.access_code,
               reference,
+              coins: coinPackage.coins,
+              naira: coinPackage.naira,
+              packageKey,
             },
             'Payment initialized successfully'
           );
         }
 
-        await Transaction.updateOne({ reference, status: 'PENDING' }, { $set: { status: 'FAILED' } });
+        await Transaction.updateOne(
+          { reference, status: 'PENDING' },
+          { $set: { status: 'FAILED', 'metadata.failureReason': 'Paystack initialization rejected' } }
+        );
         return sendError(reply, 'Payment initialization failed', 400);
       } catch (error) {
-        await Transaction.updateOne({ reference, status: 'PENDING' }, { $set: { status: 'FAILED' } });
+        await Transaction.updateOne(
+          { reference, status: 'PENDING' },
+          { $set: { status: 'FAILED', 'metadata.failureReason': error.message || 'Payment service error' } }
+        );
         fastify.log.error('Paystack API error:', error.response?.data || error.message);
         return sendError(reply, 'Payment service error', 500, error.message);
       }
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to initialize payment', 500, error.message);
+    }
+  });
+
+  // Mark an abandoned/closed Paystack checkout as FAILED immediately when user leaves without paying
+  fastify.post('/cancel-transaction', async (request, reply) => {
+    try {
+      await verifyAuth(request, reply);
+      if (!request.user) {
+        return sendError(reply, 'Unauthorized', 401);
+      }
+
+      const { reference, reason } = request.body || {};
+      if (!reference) {
+        return sendError(reply, 'Reference is required', 400);
+      }
+
+      const existingTransaction = await Transaction.findOne({
+        reference,
+        userId: request.user._id,
+      });
+
+      if (!existingTransaction) {
+        return sendError(reply, 'Transaction not found', 404);
+      }
+
+      if (existingTransaction.status === 'SUCCESS') {
+        return sendSuccess(reply, { status: 'SUCCESS' }, 'Transaction already completed');
+      }
+
+      const failureReason =
+        reason || 'You closed Paystack without completing payment. Transaction failed.';
+
+      await Transaction.updateOne(
+        { _id: existingTransaction._id, status: 'PENDING' },
+        {
+          $set: {
+            status: 'FAILED',
+            'metadata.failureReason': failureReason,
+            'metadata.cancelledAt': new Date(),
+          },
+        }
+      );
+
+      return sendSuccess(
+        reply,
+        {
+          reference,
+          status: 'FAILED',
+          reason: failureReason,
+        },
+        failureReason
+      );
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to cancel transaction', 500, error.message);
     }
   });
 
@@ -208,37 +272,77 @@ export default async function paymentRoutes(fastify) {
         return sendError(reply, 'Reference is required', 400);
       }
 
+      const existingTransaction = await Transaction.findOne({
+        reference,
+        userId: request.user._id,
+      });
+
+      if (existingTransaction?.status === 'SUCCESS') {
+        const currentWallet = await Wallet.findOne({ userId: request.user._id });
+        return sendSuccess(
+          reply,
+          currentWallet
+            ? {
+                coins: Number(existingTransaction.amount),
+                newBalance: formatDecimal(currentWallet.storyCoins),
+                purchasedCoins: formatDecimal(currentWallet.purchasedCoins),
+                promotionalCoins: formatDecimal(currentWallet.promotionalCoins),
+                vipCredits: formatDecimal(currentWallet.vipCredits),
+              }
+            : null,
+          'Payment already processed'
+        );
+      }
+
       try {
         const response = await paystackClient.get(`/transaction/verify/${reference}`);
         if (response.data.status === false) {
-          return sendError(reply, 'Payment verification failed', 400);
+          await Transaction.updateOne(
+            { reference, userId: request.user._id, status: 'PENDING' },
+            {
+              $set: {
+                status: 'FAILED',
+                'metadata.failureReason': 'Payment verification failed on Paystack',
+              },
+            }
+          );
+          return sendError(
+            reply,
+            'Payment was not completed. Transaction failed.',
+            400
+          );
         }
 
         const transaction = response.data.data;
-        if (transaction.status !== 'success') {
-          return sendError(reply, 'Payment was not successful', 400);
+        const paystackStatus = String(transaction.status || '').toLowerCase();
+
+        if (paystackStatus !== 'success') {
+          let userMessage = 'Payment was not completed. Transaction failed.';
+          if (paystackStatus === 'abandoned') {
+            userMessage =
+              'You left Paystack without making payment. Transaction failed and was cancelled.';
+          } else if (paystackStatus === 'failed') {
+            userMessage = transaction.gateway_response
+              ? `Payment failed: ${transaction.gateway_response}. No coins were added.`
+              : 'Payment failed on Paystack. No coins were added.';
+          }
+
+          await Transaction.updateOne(
+            { reference, userId: request.user._id, status: 'PENDING' },
+            {
+              $set: {
+                status: 'FAILED',
+                'metadata.paystackStatus': paystackStatus,
+                'metadata.failureReason': userMessage,
+              },
+            }
+          );
+
+          return sendError(reply, userMessage, 400);
         }
 
         if (!transaction.metadata || transaction.metadata.userId !== request.user._id.toString()) {
           return sendError(reply, 'Invalid transaction metadata', 400);
-        }
-
-        const existingTransaction = await Transaction.findOne({ reference });
-        if (existingTransaction?.status === 'SUCCESS') {
-          const currentWallet = await Wallet.findOne({ userId: request.user._id });
-          return sendSuccess(
-            reply,
-            currentWallet
-              ? {
-                  coins: Number(existingTransaction.amount),
-                  newBalance: formatDecimal(currentWallet.storyCoins),
-                  purchasedCoins: formatDecimal(currentWallet.purchasedCoins),
-                  promotionalCoins: formatDecimal(currentWallet.promotionalCoins),
-                  vipCredits: formatDecimal(currentWallet.vipCredits),
-                }
-              : null,
-            'Payment already processed'
-          );
         }
 
         const rawKey = String(transaction.metadata.packageKey || '').toUpperCase();
@@ -259,6 +363,15 @@ export default async function paymentRoutes(fastify) {
           transaction.currency !== 'NGN' ||
           Number(transaction.metadata.coins) !== coins
         ) {
+          await Transaction.updateOne(
+            { reference, userId: request.user._id, status: 'PENDING' },
+            {
+              $set: {
+                status: 'FAILED',
+                'metadata.failureReason': 'Paid amount did not match selected package',
+              },
+            }
+          );
           return sendError(reply, 'Invalid transaction amount', 400);
         }
 
@@ -289,14 +402,34 @@ export default async function paymentRoutes(fastify) {
           dedupeKey: `pay_verify_${reference}`,
         }).catch((err) => fastify.log.error('Push error:', err));
 
-        return sendSuccess(reply, {
-          coins,
-          newBalance: formatDecimal(wallet.storyCoins),
-          purchasedCoins: formatDecimal(wallet.purchasedCoins),
-          promotionalCoins: formatDecimal(wallet.promotionalCoins),
-          vipCredits: formatDecimal(wallet.vipCredits),
-        });
+        return sendSuccess(
+          reply,
+          {
+            coins,
+            newBalance: formatDecimal(wallet.storyCoins),
+            purchasedCoins: formatDecimal(wallet.purchasedCoins),
+            promotionalCoins: formatDecimal(wallet.promotionalCoins),
+            vipCredits: formatDecimal(wallet.vipCredits),
+          },
+          `Payment successful! ${coins} Purchased Story Coins added to your wallet.`
+        );
       } catch (error) {
+        const paystackMsg = error.response?.data?.message || '';
+        if (error.response?.status === 400 || /not found|abandoned/i.test(paystackMsg)) {
+          const cancelledMsg =
+            'You left Paystack without making payment. Transaction failed and was cancelled.';
+          await Transaction.updateOne(
+            { reference, userId: request.user._id, status: 'PENDING' },
+            {
+              $set: {
+                status: 'FAILED',
+                'metadata.failureReason': cancelledMsg,
+              },
+            }
+          );
+          return sendError(reply, cancelledMsg, 400);
+        }
+
         fastify.log.error('Paystack verification error:', error.response?.data || error.message);
         return sendError(reply, 'Payment verification failed', 500, error.message);
       }
@@ -324,6 +457,24 @@ export default async function paymentRoutes(fastify) {
       }
 
       const event = request.body;
+      if (event.event === 'charge.failed') {
+        const failedRef = event.data?.reference;
+        if (failedRef) {
+          await Transaction.updateOne(
+            { reference: failedRef, status: 'PENDING' },
+            {
+              $set: {
+                status: 'FAILED',
+                'metadata.paystackStatus': 'failed',
+                'metadata.failureReason':
+                  event.data?.gateway_response || 'Payment failed on Paystack',
+              },
+            }
+          );
+        }
+        return sendSuccess(reply, null, 'Failed charge recorded');
+      }
+
       if (event.event !== 'charge.success') {
         return sendSuccess(reply, null, 'Event ignored');
       }
