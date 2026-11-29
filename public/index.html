@@ -298,7 +298,7 @@
       .hero-primary, .hero-secondary { width: 100%; justify-content: center; }
     }
 
-    /* ================= UNIVERSAL CAROUSEL STRUCTURE (PROMO IMAGES) ================= */
+    /* ================= UNIVERSAL CAROUSEL STRUCTURE (PROMO IMAGES — FOREGROUND CLARITY) ================= */
     .carousel-section { padding: 48px 4vw; background: var(--bg-base); }
     .carousel-header {
       width: 100%; max-width: 1240px; margin: 0 auto 20px;
@@ -308,67 +308,122 @@
     }
     .carousel-wrapper {
       width: 100%; max-width: 1240px; margin: 0 auto;
-      height: 54vh; min-height: 380px; max-height: 520px;
+      height: 52vh; min-height: 400px; max-height: 520px;
       position: relative; border-radius: 18px; overflow: hidden;
-      background: #16161A; border: 1px solid rgba(245, 184, 46, 0.25);
+      background: #141418; border: 1.5px solid rgba(245, 184, 46, 0.35);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
     .carousel-track { width: 100%; height: 100%; position: relative; }
     .carousel-slide {
-      position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s ease-in-out;
-      background-size: cover; background-position: center; z-index: 1;
+      position: absolute; inset: 0; opacity: 0; visibility: hidden;
+      transition: opacity 0.55s ease-in-out, visibility 0.55s ease-in-out;
+      background-size: cover; background-position: center right; z-index: 1;
       display: flex; align-items: center; justify-content: flex-start;
+      filter: brightness(1.08) contrast(1.05) saturate(1.08);
     }
-    .carousel-slide.active { opacity: 1; z-index: 2; }
+    .carousel-slide.active { opacity: 1; visibility: visible; z-index: 2; }
     
+    /* Keep artwork bright and close on the right/center; subtle scrim only behind left text */
     .carousel-overlay {
       position: absolute; inset: 0;
-      background: linear-gradient(95deg, rgba(11,11,13,0.94) 0%, rgba(11,11,13,0.72) 52%, rgba(11,11,13,0.18) 100%);
+      background: linear-gradient(
+        90deg,
+        rgba(11, 11, 13, 0.88) 0%,
+        rgba(11, 11, 13, 0.52) 44%,
+        rgba(11, 11, 13, 0.05) 76%,
+        rgba(11, 11, 13, 0.0) 100%
+      );
       z-index: 2;
+      pointer-events: none;
+    }
+    .carousel-mobile-banner {
+      display: none;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      object-position: center;
+      background: #0B0B0D;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .carousel-content {
       position: relative; z-index: 3; height: 100%; width: 100%;
       display: flex; flex-direction: column; justify-content: center;
-      padding: 44px 56px; max-width: 680px;
+      padding: 44px 56px; max-width: 620px;
     }
     .carousel-content h2, .carousel-content h3 {
       font-family: 'Space Grotesk', sans-serif !important;
       font-weight: 900 !important;
-      font-size: clamp(1.85rem, 3.6vw, 2.9rem) !important;
+      font-size: clamp(1.75rem, 3.4vw, 2.75rem) !important;
       line-height: 1.08 !important;
       color: #FFFFFF !important;
-      text-shadow: 0 4px 22px rgba(0,0,0,0.92);
-      margin-bottom: 14px !important;
+      text-shadow: 0 4px 20px rgba(0,0,0,0.9);
+      margin-bottom: 12px !important;
     }
     .carousel-content p {
-      font-size: clamp(1rem, 1.4vw, 1.15rem) !important;
+      font-size: clamp(0.95rem, 1.35vw, 1.12rem) !important;
       font-weight: 600 !important;
-      line-height: 1.6 !important;
-      color: #F1F5F9 !important;
+      line-height: 1.55 !important;
+      color: #F8FAFC !important;
       text-shadow: 0 2px 12px rgba(0,0,0,0.9);
-      margin-bottom: 24px !important;
+      margin-bottom: 20px !important;
     }
 
+    /* Arrows anchored cleanly at top-right so they NEVER cover text */
     .carousel-nav {
-      position: absolute; top: 50%; transform: translateY(-50%); z-index: 10;
-      background: rgba(11,11,13,0.75); backdrop-filter: blur(8px);
-      color: #FFFFFF; border: 1.5px solid rgba(255,255,255,0.28);
-      width: 46px; height: 46px; display: flex; align-items: center; justify-content: center;
+      position: absolute; top: 16px; z-index: 12;
+      background: rgba(11,11,13,0.84); backdrop-filter: blur(8px);
+      color: #FFFFFF; border: 1.5px solid rgba(255,255,255,0.32);
+      width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
       border-radius: 50%; transition: 0.2s;
     }
     .carousel-nav:hover { background: var(--gold); color: #0B0B0D; border-color: var(--gold); }
-    .carousel-nav.prev { left: 16px; }
+    .carousel-nav.prev { right: 64px; left: auto; }
     .carousel-nav.next { right: 16px; }
     
-    .carousel-indicators { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 9px; }
+    .carousel-indicators { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 8px; }
     .carousel-dot { width: 10px; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.45); cursor: pointer; transition: 0.3s; }
     .carousel-dot.active { width: 26px; background: var(--gold); }
 
-    @media (max-width: 700px) {
-      .carousel-content { padding: 28px 24px; }
+    /* On mobile, bring the promotional image right up front in full un-dimmed clarity above the text */
+    @media (max-width: 768px) {
+      .carousel-wrapper {
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+      }
+      .carousel-slide {
+        position: relative !important;
+        inset: auto !important;
+        display: none !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        background-image: none !important;
+        background: #141418 !important;
+      }
+      .carousel-slide.active {
+        display: flex !important;
+      }
+      .carousel-overlay {
+        display: none !important;
+      }
+      .carousel-mobile-banner {
+        display: block !important;
+      }
+      .carousel-content {
+        height: auto !important;
+        max-width: 100% !important;
+        padding: 20px 20px 48px !important;
+      }
+      .carousel-nav {
+        top: 12px;
+        width: 36px;
+        height: 36px;
+      }
+      .carousel-nav.prev { right: 56px; }
+      .carousel-nav.next { right: 12px; }
     }
 
-    /* ================= FEATURED VIDEO SHOWCASE (SEPARATED SECTIONS & SINGLE STATIC MUTE ICON) ================= */
+    /* ================= FEATURED VIDEO SHOWCASE (VISITOR PREVIEW LOCKED) ================= */
     .video-showcase-section { padding: 64px 4vw; background: var(--bg-base); }
     .video-showcase-heading {
       width: 100%; max-width: 1240px; margin: 0 auto 24px;
@@ -412,7 +467,6 @@
       filter: contrast(1.05) saturate(1.08);
     }
 
-    /* Keep top & center video bright & unobstructed; crisp vignette only behind bottom text */
     .video-carousel-overlay,
     .video-showcase-slide::after {
       content: "";
@@ -429,7 +483,26 @@
       pointer-events: none;
     }
 
-    /* Hide center blocking play button when video is actively playing */
+    /* Visitor Preview Gate Lock Overlay when 6-second preview finishes */
+    .visitor-preview-lock {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(8, 8, 10, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px;
+      gap: 14px;
+    }
+    .visitor-preview-lock.hidden {
+      display: none !important;
+    }
+
     .video-showcase-slide.video-playing .play-pause-btn,
     .video-showcase-slide.video-playing .video-play-btn {
       opacity: 0 !important;
@@ -449,7 +522,6 @@
     .play-pause-btn:hover,
     .video-play-btn:hover { background: #FFFFFF; }
 
-    /* Single, Small, Stationary Top-Right Mute/Unmute Icon (No Shaking / No Text Shift) */
     .slide-sound-btn {
       position: absolute;
       top: 16px;
@@ -473,20 +545,12 @@
       animation: none !important;
       transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
-    .slide-sound-btn:hover,
-    .slide-sound-btn:active,
-    .slide-sound-btn:focus {
-      transform: none !important;
-      animation: none !important;
-      outline: none;
-    }
     .slide-sound-btn.is-unmuted {
       border-color: var(--gold);
       color: var(--gold);
       background: rgba(18, 16, 10, 0.9);
     }
 
-    /* High-Clarity Bold Typography for BOTH .video-carousel-content & .video-showcase-content */
     .video-carousel-content,
     .video-showcase-content {
       position: absolute !important;
@@ -538,7 +602,6 @@
       text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98) !important;
     }
 
-    /* Conversion Trap CTA overlay inside Video Showcase */
     .showcase-trap-cta {
       position: absolute;
       right: 36px;
@@ -610,7 +673,7 @@
       .video-showcase-nav.next { right: 10px; }
     }
 
-    /* ================= CONTENT GRIDS & ADS ================= */
+    /* ================= TRENDING EPISODES CARDS (LIVE VIDEO HOOKS + NON-OVERLAPPING FOOTER) ================= */
     .section-container { padding: 28px 4vw 44px; max-width: 1400px; margin: 0 auto; }
     .section-title {
       font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.65rem, 3vw, 2.25rem);
@@ -622,10 +685,8 @@
     .horizontal-scroll { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 16px; scroll-snap-type: x mandatory; scrollbar-width: none; }
     .horizontal-scroll::-webkit-scrollbar { display: none; }
     
-    /* OVERLAY CARD DESIGN */
     .content-card { 
-      flex: 0 0 280px; 
-      aspect-ratio: 4/5; 
+      flex: 0 0 245px; 
       scroll-snap-align: start; 
       cursor: pointer; 
       transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease; 
@@ -633,44 +694,74 @@
       border-radius: 14px; 
       overflow: hidden; 
       border: 1.5px solid rgba(255, 255, 255, 0.14); 
-      display: block; 
-      background: #121216; 
+      display: flex; 
+      flex-direction: column;
+      background: #141418; 
       padding: 0; 
       text-align: left; 
     }
     .content-card:hover { transform: translateY(-6px); border-color: var(--gold); box-shadow: 0 16px 34px rgba(0,0,0,0.7); }
-    .content-card img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.45s ease; display: block; }
-    .content-card:hover img { transform: scale(1.06); }
+    .card-media-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 9 / 13;
+      background: #0B0B0D;
+      overflow: hidden;
+    }
+    .content-card img,
+    .content-card video { width: 100%; height: 100%; object-fit: cover; transition: transform 0.45s ease; display: block; }
+    .content-card:hover img { transform: scale(1.04); }
     
+    .card-preview-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 5;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(11, 11, 13, 0.82);
+      border: 1px solid rgba(245, 184, 46, 0.5);
+      color: #FDE68A;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    /* Dedicated bottom card body so text never collides with video or poster lettering */
     .card-overlay { 
-      position: absolute; inset: 0; 
-      background: linear-gradient(to top, rgba(8,8,10,0.97) 0%, rgba(8,8,10,0.45) 55%, rgba(8,8,10,0.08) 100%); 
-      display: flex; flex-direction: column; justify-content: flex-end; 
-      padding: 20px; pointer-events: none; 
+      position: relative !important;
+      inset: auto !important;
+      background: #141418 !important; 
+      display: flex; flex-direction: column; justify-content: space-between; 
+      padding: 14px 16px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      flex: 1;
     }
     .card-title {
-      font-family: 'Space Grotesk', sans-serif; font-weight: 900; font-size: 21px;
-      color: #FFFFFF; margin: 0 0 6px 0;
+      font-family: 'Space Grotesk', sans-serif; font-weight: 800; font-size: 16px;
+      line-height: 1.28;
+      color: #FFFFFF; margin: 0 0 8px 0;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.95);
     }
-    .card-meta { font-size: 13px; font-weight: 700; color: #E2E8F0; display: flex; justify-content: space-between; align-items: center; }
+    .card-meta { font-size: 12px; font-weight: 700; color: #CBD5E1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     
     .card-play-btn {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      background: rgba(245, 184, 46, 0.95); color: #0B0B0D;
-      width: 54px; height: 54px; border-radius: 50%;
+      background: rgba(245, 184, 46, 0.9); color: #0B0B0D;
+      width: 44px; height: 44px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      opacity: 0; transition: 0.3s;
+      opacity: 0.92; transition: 0.3s;
       box-shadow: 0 10px 26px rgba(0,0,0,0.65);
+      pointer-events: none;
     }
-    .content-card:hover .card-play-btn { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+    .content-card:hover .card-play-btn { transform: translate(-50%, -50%) scale(1.08); }
 
     @media (max-width: 600px) {
-      .content-card { flex: 0 0 245px; }
-      .card-title { font-size: 18px; }
-      .card-overlay { padding: 16px; }
-      .card-play-btn { opacity: 1; width: 46px; height: 46px; }
+      .content-card { flex: 0 0 215px; }
+      .card-title { font-size: 15px; }
+      .card-overlay { padding: 12px 14px 14px; }
+      .card-play-btn { width: 40px; height: 40px; }
     }
 
     /* Categories */
@@ -847,13 +938,13 @@
     </div>
   </section>
 
-  <!-- ================= 1. WATCH NOW (INDEPENDENT TRENDING VIDEO SLIDESHOW) ================= -->
+  <!-- ================= 1. WATCH NOW (VISITOR 6-SECOND PREVIEW LOCKED) ================= -->
   <section class="video-showcase-section" id="top-trending-videos">
     <div class="video-showcase-heading">
       <div>
         <span class="showcase-eyebrow">LIVE PREMIERE PREVIEW</span>
         <h2>Watch Now</h2>
-        <p>Live scenes streaming right now — create a free account to watch full episodes inside.</p>
+        <p>Live 6-second scene previews — create a free account to watch full episodes inside.</p>
       </div>
       <button class="btn-outline" data-open-auth="register" data-track-cta="trending-heading-cta">Unlock Full Library →</button>
     </div>
@@ -872,6 +963,18 @@
         </div>
       </div>
 
+      <!-- VISITOR FULL-VIDEO GATE LOCK OVERLAY -->
+      <div id="visitor-preview-lock" class="visitor-preview-lock hidden">
+        <span style="padding: 5px 12px; border-radius: 999px; background: rgba(245, 184, 46, 0.2); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">FREE PREVIEW ENDED</span>
+        <h3 style="font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 900; color: #fff; margin: 0;">Want to Watch the Full Episode?</h3>
+        <p style="max-width: 440px; color: #E2E8F0; font-size: 14px; line-height: 1.5; margin: 0;">Sign in or create your free AfroStory account in 15 seconds to continue watching full episodes inside.</p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px;">
+          <button type="button" class="btn-solid" data-open-auth="register" data-track-cta="preview-lock-register">Join Free to Watch →</button>
+          <button type="button" class="btn-outline" data-open-auth="login" data-track-cta="preview-lock-login">Sign In</button>
+          <button type="button" id="replay-visitor-preview-btn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); color: #CBD5E1; border-radius: 10px; padding: 0 14px; min-height: 40px; font-size: 12px; font-weight: 700;">↻ Replay Preview</button>
+        </div>
+      </div>
+
       <div class="showcase-trap-cta">
         <button type="button" class="showcase-trap-btn" data-open-auth="register" data-track-cta="trending-video-trap">
           <i data-lucide="play" fill="currentColor" width="17" height="17"></i>
@@ -886,13 +989,14 @@
     </div>
   </section>
 
-  <!-- ================= 2. PROMOTIONAL IMAGE SLIDESHOW ================= -->
+  <!-- ================= 2. PROMOTIONAL IMAGE SLIDESHOW (HIGH-CLARITY FOREGROUND ARTWORK) ================= -->
   <section class="carousel-section pt-6 pb-4">
     <h2 class="carousel-header"><i data-lucide="sparkles" class="text-accent"></i> Discover AfroStory</h2>
     <div class="carousel-wrapper" id="promo-image-slideshow">
       
       <div id="image-slides-track" class="carousel-track">
         <div class="carousel-slide active" style="background-image: url('https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=1400&q=80');">
+          <img class="carousel-mobile-banner" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=1400&q=80" alt="Explore African Stories">
           <div class="carousel-overlay"></div>
           <div class="carousel-content text-left">
             <span class="inline-block w-fit mb-3 px-3 py-1 rounded bg-accent/20 border border-accent/50 text-accent text-xs font-black tracking-widest uppercase">EXCLUSIVE ORIGINALS</span>
@@ -946,7 +1050,7 @@
     </div>
   </section>
 
-  <!-- ================= TRENDING CONTENT GRID ================= -->
+  <!-- ================= TRENDING CONTENT GRID (LIVE EPISODE VIDEO HOOKS) ================= -->
   <section class="section-container" id="trending-now">
     <div class="flex flex-wrap items-end justify-between gap-4 mb-2">
       <div>
@@ -958,10 +1062,12 @@
     
     <div class="horizontal-scroll" id="trending-feed">
       <div class="content-card text-left" data-open-auth="register">
-        <img src="https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=600&q=80" alt="AfroStory Premium">
-        <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+        <div class="card-media-box">
+          <img src="https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=600&q=80" alt="AfroStory Premium">
+          <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+        </div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 6px; display: block; text-transform: uppercase;">DRAMA • EP 1 FREE</span>
+          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 5px; display: block; text-transform: uppercase;">DRAMA • EP 1 FREE</span>
           <h3 class="card-title">AfroStory Premium</h3>
           <div class="card-meta">
             <span class="truncate pr-2">Original Series</span>
@@ -971,10 +1077,12 @@
       </div>
       
       <div class="content-card text-left" data-open-auth="register">
-        <img src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=600&q=80" alt="African Rhythms">
-        <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+        <div class="card-media-box">
+          <img src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=600&q=80" alt="African Rhythms">
+          <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+        </div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 6px; display: block; text-transform: uppercase;">DOCUMENTARY • HD</span>
+          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 5px; display: block; text-transform: uppercase;">DOCUMENTARY • HD</span>
           <h3 class="card-title">African Rhythms</h3>
           <div class="card-meta">
             <span class="truncate pr-2">Original Series</span>
@@ -1052,7 +1160,7 @@
     </div>
   </section>
 
-  <!-- ================= STICKY CONVERSION BAR ================= -->
+  <!-- ================= STICKY CONVERSION HOOK BAR ================= -->
   <div class="sticky-conversion-bar" id="sticky-conversion-bar" role="region" aria-label="Member invitation">
     <div class="flex items-center gap-3 min-w-0">
       <div class="brand-mark-box" style="width: 38px; height: 38px; font-size: 22px;">A</div>
@@ -1242,9 +1350,20 @@
   <!-- LOAD SEPARATE JS LOGIC -->
   <script src="/js/auth.js"></script>
 
-  <!-- ================= SWIPE & CONVERSION TELEMETRY ================= -->
+  <!-- ================= SWIPE, VISITOR PREVIEW LOCK, DISCOVER CLARITY & LIVE VIDEO CARDS ================= -->
   <script>
     (function () {
+      const VISITOR_PREVIEW_SECONDS = 6;
+
+      function escHtml(val) {
+        return String(val == null ? '' : val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
       function attachTouchSwipe(wrapperId, prevBtnId, nextBtnId) {
         const wrapper = document.getElementById(wrapperId);
         const prevBtn = document.getElementById(prevBtnId);
@@ -1263,6 +1382,185 @@
             else prevBtn.click();
           }
         }, { passive: true });
+      }
+
+      /* 1. Visitor 6-Second Preview Lock on Watch Now */
+      function enforceVisitorPreviewLimit() {
+        const track = document.getElementById('trending-video-track');
+        const lockOverlay = document.getElementById('visitor-preview-lock');
+        const replayBtn = document.getElementById('replay-visitor-preview-btn');
+        if (!track || !lockOverlay) return;
+
+        const bindVideo = (video) => {
+          if (!video || video.dataset.previewLocked === 'true') return;
+          video.dataset.previewLocked = 'true';
+          video.removeAttribute('controls');
+          video.loop = false;
+
+          const rawSrc = video.currentSrc || video.src || video.querySelector('source')?.src || '';
+          const hashMatch = String(rawSrc).match(/#t=(\d+(?:\.\d+)?)/i);
+          const hookStart = Number(video.dataset.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
+          const cutoff = hookStart + VISITOR_PREVIEW_SECONDS;
+
+          const triggerLock = () => {
+            try {
+              video.pause();
+              video.currentTime = hookStart;
+            } catch (e) {}
+            lockOverlay.classList.remove('hidden');
+          };
+
+          video.addEventListener('loadedmetadata', () => {
+            if (hookStart > 0 && Number.isFinite(video.duration) && hookStart < video.duration - 2) {
+              try { video.currentTime = hookStart; } catch (e) {}
+            }
+          });
+
+          video.addEventListener('timeupdate', () => {
+            if (video.currentTime >= cutoff) {
+              triggerLock();
+            }
+          });
+
+          video.addEventListener('seeking', () => {
+            if (video.currentTime >= cutoff || video.currentTime < hookStart) {
+              triggerLock();
+            }
+          });
+
+          video.addEventListener('ended', triggerLock);
+        };
+
+        track.querySelectorAll('video').forEach(bindVideo);
+
+        const observer = new MutationObserver(() => {
+          track.querySelectorAll('video').forEach(bindVideo);
+        });
+        observer.observe(track, { childList: true, subtree: true });
+
+        ['trend-vid-prev', 'trend-vid-next', 'trend-vid-dots'].forEach(id => {
+          document.getElementById(id)?.addEventListener('click', () => {
+            lockOverlay.classList.add('hidden');
+          });
+        });
+
+        if (replayBtn) {
+          replayBtn.addEventListener('click', () => {
+            lockOverlay.classList.add('hidden');
+            const activeVideo = track.querySelector('.video-showcase-slide.active video') || track.querySelector('video');
+            if (activeVideo) {
+              const hookStart = Number(activeVideo.dataset.hookStart || 0) || 0;
+              try { activeVideo.currentTime = hookStart; } catch (e) {}
+              activeVideo.play().catch(() => {});
+            }
+          });
+        }
+      }
+
+      /* 2. Sync Discover AfroStory mobile banner image so it sits in full clarity above text */
+      function syncDiscoverBannerImages() {
+        const imageTrack = document.getElementById('image-slides-track');
+        if (!imageTrack) return;
+
+        const hydrateSlideImg = () => {
+          imageTrack.querySelectorAll('.carousel-slide').forEach(slide => {
+            const bg = slide.style.backgroundImage || '';
+            const match = bg.match(/url\(["']?([^"')]+)["']?\)/i);
+            const imgUrl = match ? match[1] : '';
+            if (!imgUrl) return;
+
+            let bannerImg = slide.querySelector('.carousel-mobile-banner');
+            if (!bannerImg) {
+              bannerImg = document.createElement('img');
+              bannerImg.className = 'carousel-mobile-banner';
+              bannerImg.alt = slide.querySelector('h2, h3')?.textContent || 'Discover AfroStory';
+              slide.prepend(bannerImg);
+            }
+            if (bannerImg.getAttribute('src') !== imgUrl) {
+              bannerImg.setAttribute('src', imgUrl);
+            }
+          });
+        };
+
+        hydrateSlideImg();
+        const obs = new MutationObserver(hydrateSlideImg);
+        obs.observe(imageTrack, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+      }
+
+      /* 3. Render Live Episode Video Clips in Trending Episodes instead of static series covers */
+      async function upgradeTrendingEpisodesWithLiveVideos() {
+        const feedEl = document.getElementById('trending-feed');
+        if (!feedEl) return;
+
+        let episodes = [];
+        try {
+          const res = await fetch('/api/episodes/feed?sort=trending&limit=12', { cache: 'no-store' });
+          const json = await res.json().catch(() => ({}));
+          episodes = json?.data?.episodes || json?.episodes || [];
+        } catch (e) {}
+
+        if (!Array.isArray(episodes) || episodes.length === 0) {
+          try {
+            const res2 = await fetch('/api/search/trending', { cache: 'no-store' });
+            const json2 = await res2.json().catch(() => ({}));
+            episodes = json2?.data?.trending || json2?.trending || [];
+          } catch (e) {}
+        }
+
+        if (!Array.isArray(episodes) || episodes.length === 0) return;
+
+        const renderLiveCards = () => {
+          if (feedEl.dataset.liveVideoHydrated === 'true') return;
+          feedEl.dataset.liveVideoHydrated = 'true';
+
+          feedEl.innerHTML = episodes.map(ep => {
+            const series = ep.seriesId || {};
+            const rawUrl = ep.mediaUrl || ep.videoUrl || ep.hlsUrl || '';
+            const cleanUrl = String(rawUrl).split('#')[0];
+            const hashMatch = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
+            const hookStart = Number(ep.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
+            const posterUrl = series.coverImage || 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=600&q=80';
+            const isDirectVideo = cleanUrl && !cleanUrl.includes('.m3u8');
+
+            const mediaMarkup = isDirectVideo
+              ? `<video src="${escHtml(`${cleanUrl}#t=${hookStart},${hookStart + 5}`)}" poster="${escHtml(posterUrl)}" muted autoplay loop playsinline preload="metadata"></video>`
+              : `<img src="${escHtml(posterUrl)}" alt="${escHtml(ep.title || 'Episode')}">`;
+
+            const genreLabel = escHtml(ep.genre || series.genre || 'DRAMA');
+            const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
+
+            return `
+              <div class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
+                <div class="card-media-box">
+                  ${mediaMarkup}
+                  <span class="card-preview-badge">5S HOOK</span>
+                  <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+                </div>
+                <div class="card-overlay">
+                  <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.1px; margin-bottom: 5px; display: block; text-transform: uppercase;">${epTag}</span>
+                  <h3 class="card-title">${escHtml(ep.title || 'Featured Episode')}</h3>
+                  <div class="card-meta">
+                    <span class="truncate pr-2">${escHtml(series.title || 'AfroStory Original')}</span>
+                    <span class="text-accent font-extrabold shrink-0">Watch →</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          if (window.lucide && typeof window.lucide.createIcons === 'function') {
+            window.lucide.createIcons();
+          }
+        };
+
+        renderLiveCards();
+        const obs = new MutationObserver(() => {
+          if (!feedEl.querySelector('.card-media-box')) {
+            delete feedEl.dataset.liveVideoHydrated;
+            renderLiveCards();
+          }
+        });
+        obs.observe(feedEl, { childList: true });
       }
 
       function initConversionHooks() {
@@ -1295,6 +1593,9 @@
         attachTouchSwipe('trending-video-slideshow', 'trend-vid-prev', 'trend-vid-next');
         attachTouchSwipe('promo-image-slideshow', 'img-slide-prev', 'img-slide-next');
         attachTouchSwipe('promo-video-slideshow', 'vid-slide-prev', 'vid-slide-next');
+        enforceVisitorPreviewLimit();
+        syncDiscoverBannerImages();
+        upgradeTrendingEpisodesWithLiveVideos();
         initConversionHooks();
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
           window.lucide.createIcons();
