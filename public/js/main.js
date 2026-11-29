@@ -1,6 +1,8 @@
 const API = '/api';
 const PREVIEW_LIMIT = 5; // Seconds of gripping hook preview before the video locks
 const PENDING_PAYSTACK_KEY = 'afrostory_pending_paystack';
+const DEFAULT_CANCELLED_PAYMENT_MSG = 'Your payment was closed before completion, so your coins could not be credited.';
+
 const state = { 
     user: null, profile: null, wallet: null, rewards: null, series: [], 
     creatorSeries: [],
@@ -1230,6 +1232,118 @@ async function loadComments(id, force = false) {
 /* ============================================================================ */
 /* PAYSTACK CHECKOUT VERIFICATION, ABANDONMENT HANDLING & WALLET LEDGER */
 /* ============================================================================ */
+function ensureWalletLedgerStyles() {
+    if (document.getElementById('wallet-tx-card-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'wallet-tx-card-styles';
+    style.textContent = `
+        .wallet-tx-card,
+        .wallet-tx-card * {
+            box-sizing: border-box;
+        }
+        .wallet-tx-card {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 10px !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: 14px !important;
+            border: 1px solid #262626 !important;
+            background: rgba(255, 255, 255, 0.02) !important;
+            border-radius: 12px !important;
+            margin-bottom: 10px !important;
+            overflow: hidden !important;
+        }
+        .wallet-tx-top {
+            display: flex !important;
+            align-items: flex-start !important;
+            justify-content: space-between !important;
+            gap: 12px !important;
+            width: 100% !important;
+            min-width: 0 !important;
+        }
+        .wallet-tx-left {
+            display: flex !important;
+            align-items: flex-start !important;
+            gap: 12px !important;
+            min-width: 0 !important;
+            flex: 1 1 auto !important;
+        }
+        .wallet-tx-title {
+            display: block !important;
+            color: #f5f5f5 !important;
+            font-size: 14px !important;
+            font-weight: 700 !important;
+            line-height: 1.35 !important;
+            white-space: normal !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+            margin: 0 0 6px 0 !important;
+        }
+        .wallet-tx-meta {
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            flex-wrap: wrap !important;
+        }
+        .wallet-tx-right {
+            text-align: right !important;
+            flex: 0 0 auto !important;
+            white-space: nowrap !important;
+        }
+        .wallet-tx-note {
+            display: block !important;
+            width: 100% !important;
+            padding: 10px 12px !important;
+            border-radius: 8px !important;
+            background: rgba(231, 76, 60, 0.12) !important;
+            border: 1px solid rgba(231, 76, 60, 0.32) !important;
+            color: #ffb4b4 !important;
+            font-size: 12.5px !important;
+            line-height: 1.45 !important;
+            white-space: normal !important;
+            word-break: normal !important;
+            overflow-wrap: break-word !important;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+function stripUrlsFromText(rawText) {
+    return String(rawText || '')
+        .replace(/https?:\/\/[^\s"'<>]+/gi, '')
+        .replace(/\/api\/[^\s"'<>]+/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function formatCleanPaymentMessage(rawText, isFailed = true) {
+    const cleaned = stripUrlsFromText(rawText);
+    if (!cleaned) {
+        return isFailed
+            ? DEFAULT_CANCELLED_PAYMENT_MSG
+            : 'Payment completed and coins credited to your wallet.';
+    }
+
+    const lower = cleaned.toLowerCase();
+    if (
+        lower.includes('left paystack') ||
+        lower.includes('abandoned') ||
+        lower.includes('cancelled') ||
+        lower.includes('canceled') ||
+        lower.includes('closed') ||
+        lower.includes('not completed') ||
+        lower.includes('not making payment') ||
+        lower.includes('request failed') ||
+        lower.includes('request timeout') ||
+        lower.includes('verify')
+    ) {
+        return DEFAULT_CANCELLED_PAYMENT_MSG;
+    }
+
+    return cleaned;
+}
+
 function extractPaystackReturnReference() {
     let urlRef = '';
     try {
@@ -1289,7 +1403,11 @@ function clearPaystackReturnState() {
 
 function showWalletPaymentStatusBanner(statusType, title, message) {
     const isSuccess = statusType === 'success';
-    toast(message, isSuccess ? 'success' : 'error');
+    const cleanBannerMsg = isSuccess
+        ? stripUrlsFromText(message)
+        : formatCleanPaymentMessage(message, true);
+
+    toast(cleanBannerMsg, isSuccess ? 'success' : 'error');
 
     const walletSection = $('#section-wallet');
     if (!walletSection) return;
@@ -1313,13 +1431,13 @@ function showWalletPaymentStatusBanner(statusType, title, message) {
     const accentColor = isSuccess ? '#2ecc71' : '#ff7675';
     const icon = isSuccess ? '✓' : '✕';
 
-    banner.style.cssText = `margin: 14px 0 18px; padding: 14px 16px; border-radius: 12px; border: 1px solid ${borderColor}; background: ${bgGradient}; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;`;
+    banner.style.cssText = `margin: 14px 0 18px; padding: 14px 16px; border-radius: 12px; border: 1px solid ${borderColor}; background: ${bgGradient}; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; box-sizing: border-box;`;
     banner.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1;">
             <span style="width: 28px; height: 28px; border-radius: 50%; background: ${accentColor}; color: #0b0b0b; font-weight: 900; font-size: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px;">${icon}</span>
             <div style="min-width: 0; flex: 1;">
                 <strong style="display: block; font-size: 14px; font-weight: 800; color: ${accentColor}; margin-bottom: 3px;">${esc(title)}</strong>
-                <p style="margin: 0; font-size: 13px; color: #f0f0f0; line-height: 1.45;">${esc(message)}</p>
+                <p style="margin: 0; font-size: 13px; color: #f0f0f0; line-height: 1.45; overflow-wrap: break-word;">${esc(cleanBannerMsg)}</p>
             </div>
         </div>
         <button type="button" aria-label="Dismiss payment message" onclick="this.parentElement.remove()" style="background: transparent; border: none; color: #aaa; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px;">×</button>
@@ -1355,7 +1473,7 @@ async function reconcilePendingPaystackPayment() {
 
         showWalletPaymentStatusBanner('success', 'Payment Successful', successMsg);
     } catch (error) {
-        const failureMsg = error?.message || 'You left Paystack without completing payment. Transaction failed and was cancelled.';
+        const failureMsg = formatCleanPaymentMessage(error?.message, true);
 
         await api('/payment/cancel-transaction', {
             method: 'POST',
@@ -1417,6 +1535,8 @@ function ensureWalletSummaryBanner(walletInfo) {
 }
 
 function renderWalletTransactionRow(item) {
+    ensureWalletLedgerStyles();
+
     const rawType = String(item.type || item.category || 'TRANSACTION').toUpperCase();
     const txStatus = String(item.status || 'SUCCESS').toUpperCase();
     const isFailedOrCancelled = txStatus === 'FAILED' || txStatus === 'CANCELLED';
@@ -1455,35 +1575,43 @@ function renderWalletTransactionRow(item) {
         iconSymbol = '🎬';
     }
 
+    const rawDesc = stripUrlsFromText(item.description);
+    const cleanTitle = rawDesc || (isFailedOrCancelled ? 'Coin Purchase Cancelled' : badgeLabel);
+
     const nairaRaw = item.nairaAmount ?? item.amountNaira ?? item.fiatAmount ?? null;
-    const failureNote = isFailedOrCancelled
-        ? `<small style="display: block; font-size: 11px; color: #ff7675; margin-top: 2px;">${esc(item.metadata?.failureReason || 'Payment not completed')}</small>`
-        : ((nairaRaw != null && Number(nairaRaw) > 0)
-            ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
-            : '');
+    const nairaSubtext = (!isFailedOrCancelled && nairaRaw != null && Number(nairaRaw) > 0)
+        ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
+        : '';
 
     const sign = isFailedOrCancelled ? '' : (isSpend ? '-' : '+');
     const amountColor = isFailedOrCancelled ? '#ff7675' : (isSpend ? '#ff7675' : '#2ecc71');
     const amountText = isFailedOrCancelled ? '0 Coins' : `${sign}${absAmount.toLocaleString()} Coins`;
 
+    const noteBoxHtml = isFailedOrCancelled
+        ? `<div class="wallet-tx-note">${esc(formatCleanPaymentMessage(item.metadata?.failureReason, true))}</div>`
+        : '';
+
     return `
-        <div class="data-row" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 12px; border-bottom: 1px solid #242424; background: rgba(255,255,255,0.015); border-radius: 8px; margin-bottom: 8px;">
-            <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
-                <div style="width: 38px; height: 38px; border-radius: 10px; background: ${badgeBg}; color: ${badgeColor}; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.06);">
-                    ${iconSymbol}
-                </div>
-                <div style="min-width: 0; flex: 1;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 3px;">
-                        <strong style="color: #f5f5f5; font-size: 14px; font-weight: 700;">${esc(item.description || (isFailedOrCancelled ? 'COIN PURCHASE CANCELLED' : badgeLabel))}</strong>
-                        <span style="font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 999px; background: ${badgeBg}; color: ${badgeColor};">${esc(badgeLabel)}</span>
+        <div class="wallet-tx-card">
+            <div class="wallet-tx-top">
+                <div class="wallet-tx-left">
+                    <div style="width: 38px; height: 38px; border-radius: 10px; background: ${badgeBg}; color: ${badgeColor}; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.06);">
+                        ${iconSymbol}
                     </div>
-                    <p style="margin: 0; font-size: 12px; color: #999;">${esc(formatDateTime(item.createdAt))}</p>
+                    <div style="min-width: 0; flex: 1;">
+                        <strong class="wallet-tx-title">${esc(cleanTitle)}</strong>
+                        <div class="wallet-tx-meta">
+                            <span style="display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px; background: ${badgeBg}; color: ${badgeColor}; white-space: nowrap;">${esc(badgeLabel)}</span>
+                            <span style="font-size: 12px; color: #999; white-space: nowrap;">${esc(formatDateTime(item.createdAt))}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="wallet-tx-right">
+                    <span style="display: block; font-size: 15px; font-weight: 800; color: ${amountColor};">${amountText}</span>
+                    ${nairaSubtext}
                 </div>
             </div>
-            <div style="text-align: right; flex-shrink: 0;">
-                <span class="data-value" style="display: block; font-size: 15px; font-weight: 800; color: ${amountColor};">${amountText}</span>
-                ${failureNote}
-            </div>
+            ${noteBoxHtml}
         </div>
     `;
 }
@@ -1642,7 +1770,7 @@ async function loadRewards() {
         const histContainer = $('#rewards-history');
         if (histContainer) {
             const successfulHistory = (result.history || []).filter(item => String(item.status || 'SUCCESS').toUpperCase() === 'SUCCESS');
-            histContainer.innerHTML = successfulHistory.map(item => `<div class="data-row"><div><strong>${esc(item.description || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
+            histContainer.innerHTML = successfulHistory.map(item => `<div class="data-row"><div><strong>${esc(stripUrlsFromText(item.description) || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
         }
     } catch (error) { toast(error.message, 'error'); }
 } 
@@ -1815,7 +1943,7 @@ async function loadCreator(preferredSeriesId = null) {
             onboarding.classList.add('hidden');
             pending.classList.add('hidden');
             dashboard.classList.remove('hidden');
-            state.profile = null; // Ensure profile tab reflects approved creator status
+            state.profile = null;
 
             if (!syncPayoutStatusBadge(creator)) {
                 api('/creators/me/payout').then(payoutRes => {
@@ -2783,7 +2911,7 @@ async function loadNotifications() {
                     <span class="notification-item-icon">✧</span>
                     <div class="notification-item-content">
                         <strong>${esc(item.title)}</strong>
-                        <p>${esc(item.message || '')}</p>
+                        <p>${esc(stripUrlsFromText(item.message || ''))}</p>
                         <time>${new Date(item.createdAt).toLocaleString()}</time>
                     </div>
                     <div class="notification-item-actions" style="display:flex; align-items:center; gap:8px;">
