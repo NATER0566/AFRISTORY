@@ -80,7 +80,7 @@
       top: 0;
       left: 0;
       right: 0;
-      height: 36px;
+      height: 38px;
       z-index: 1002;
       background: linear-gradient(90deg, #1E1608 0%, #3A2506 50%, #1E1608 100%);
       border-bottom: 1px solid rgba(245, 184, 46, 0.35);
@@ -88,21 +88,34 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
-      padding: 0 16px;
+      padding: 0 12px;
       font-size: 12px;
       font-weight: 800;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.03em;
       color: #FEF3C7;
     }
     .premiere-ribbon .ribbon-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      white-space: nowrap;
+      flex-shrink: 0;
       background: var(--gold);
       color: #0B0B0D;
-      padding: 2px 8px;
+      padding: 4px 10px;
       border-radius: 999px;
       font-size: 10px;
       font-weight: 900;
+      line-height: 1;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.07em;
+    }
+    .premiere-ribbon .ribbon-copy {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .premiere-ribbon button {
       background: none;
@@ -113,16 +126,19 @@
       text-underline-offset: 3px;
       font-size: 12px;
       padding: 0;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     @media (max-width: 640px) {
-      .premiere-ribbon { font-size: 11px; gap: 6px; }
+      .premiere-ribbon { font-size: 11px; gap: 8px; padding: 0 10px; }
+      .premiere-ribbon .ribbon-pill { font-size: 9.5px; padding: 4px 9px; }
       .premiere-ribbon .hide-xs { display: none; }
     }
 
     /* ================= HEADER & LOGO ALIGNMENT ================= */
     .public-header {
       position: fixed;
-      top: 36px;
+      top: 38px;
       left: 0;
       right: 0;
       min-height: 82px;
@@ -131,7 +147,7 @@
       align-items: center;
       justify-content: space-between;
       padding: 12px 5vw;
-      background: rgba(11, 11, 13, 0.88);
+      background: rgba(11, 11, 13, 0.9);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
@@ -193,7 +209,7 @@
         linear-gradient(135deg, #0B0B0D 0%, #121216 55%, #1D160B 100%);
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       overflow: hidden;
-      margin-top: 118px;
+      margin-top: 120px;
     }
     .afrostory-hero::before {
       content: ""; position: absolute; width: 540px; height: 540px; right: -160px; top: -140px;
@@ -287,13 +303,13 @@
     .hero-inside-list li { display: flex; align-items: center; gap: 9px; }
 
     @media (max-width: 900px) {
-      .afrostory-hero { min-height: auto; padding: 65px 22px 55px; margin-top: 112px; }
+      .afrostory-hero { min-height: auto; padding: 65px 22px 55px; margin-top: 114px; }
       .hero-inner { min-height: auto; flex-direction: column; align-items: stretch; gap: 36px; }
       .hero-copy h1 { font-size: clamp(2.8rem, 11vw, 4.2rem); letter-spacing: -0.025em; }
       .hero-brand-panel { width: 100%; min-width: 0; max-width: 540px; }
     }
     @media (max-width: 500px) {
-      .afrostory-hero { padding: 42px 18px 46px; margin-top: 110px; }
+      .afrostory-hero { padding: 42px 18px 46px; margin-top: 112px; }
       .hero-actions { width: 100%; flex-direction: column; align-items: stretch; }
       .hero-primary, .hero-secondary { width: 100%; justify-content: center; }
     }
@@ -316,14 +332,13 @@
     .carousel-track { width: 100%; height: 100%; position: relative; }
     .carousel-slide {
       position: absolute; inset: 0; opacity: 0; visibility: hidden;
-      transition: opacity 0.55s ease-in-out, visibility 0.55s ease-in-out;
+      transition: opacity 0.45s ease-in-out, visibility 0.45s ease-in-out;
       background-size: cover; background-position: center right; z-index: 1;
       display: flex; align-items: center; justify-content: flex-start;
       filter: brightness(1.08) contrast(1.05) saturate(1.08);
     }
     .carousel-slide.active { opacity: 1; visibility: visible; z-index: 2; }
     
-    /* Keep artwork bright and close on the right/center; subtle scrim only behind left text */
     .carousel-overlay {
       position: absolute; inset: 0;
       background: linear-gradient(
@@ -368,7 +383,6 @@
       margin-bottom: 20px !important;
     }
 
-    /* Arrows anchored cleanly at top-right so they NEVER cover text */
     .carousel-nav {
       position: absolute; top: 16px; z-index: 12;
       background: rgba(11,11,13,0.84); backdrop-filter: blur(8px);
@@ -384,7 +398,6 @@
     .carousel-dot { width: 10px; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.45); cursor: pointer; transition: 0.3s; }
     .carousel-dot.active { width: 26px; background: var(--gold); }
 
-    /* On mobile, bring the promotional image right up front in full un-dimmed clarity above the text */
     @media (max-width: 768px) {
       .carousel-wrapper {
         height: auto !important;
@@ -423,8 +436,8 @@
       .carousel-nav.next { right: 12px; }
     }
 
-    /* ================= FEATURED VIDEO SHOWCASE (VISITOR PREVIEW LOCKED) ================= */
-    .video-showcase-section { padding: 64px 4vw; background: var(--bg-base); }
+    /* ================= FEATURED VIDEO SHOWCASE (DEDICATED SEPARATE MEDIA + TEXT SPACE) ================= */
+    .video-showcase-section { padding: 56px 4vw; background: var(--bg-base); }
     .video-showcase-heading {
       width: 100%; max-width: 1240px; margin: 0 auto 24px;
       display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap;
@@ -440,53 +453,72 @@
     }
     .video-showcase-heading h2 {
       margin: 0; font-family: 'Space Grotesk', sans-serif;
-      font-size: clamp(2.1rem, 4.2vw, 3.2rem); font-weight: 900;
+      font-size: clamp(2rem, 4vw, 3rem); font-weight: 900;
       letter-spacing: -0.02em; color: #FFFFFF;
     }
     .video-showcase-heading p {
-      margin: 8px 0 0; color: #CBD5E1; font-size: 16px; font-weight: 600;
+      margin: 8px 0 0; color: #CBD5E1; font-size: 15px; font-weight: 600;
     }
 
+    /* Clean Cinema Card: Video gets full unobstructed stage; Text & CTA sit in dedicated dark panel below */
     .video-showcase {
-      position: relative; width: 100%; max-width: 1240px; height: 590px;
-      margin: 0 auto; overflow: hidden; border-radius: 20px;
-      border: 1.5px solid rgba(245, 184, 46, 0.3);
-      background: #121216;
+      position: relative;
+      width: 100%;
+      max-width: 1240px;
+      height: auto !important;
+      margin: 0 auto;
+      overflow: hidden;
+      border-radius: 20px;
+      border: 1.5px solid rgba(245, 184, 46, 0.32);
+      background: #141418;
       box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
     }
-    .video-showcase-track { position: relative; width: 100%; height: 100%; }
+    .video-showcase-track {
+      position: relative;
+      width: 100%;
+      height: auto !important;
+    }
     .video-showcase-slide {
-      position: absolute; inset: 0; opacity: 0; visibility: hidden;
-      transition: opacity 0.45s ease, visibility 0.45s ease;
+      position: relative !important;
+      inset: auto !important;
+      display: none !important;
+      flex-direction: column;
+      background: #141418;
+      opacity: 1 !important;
+      visibility: visible !important;
+    }
+    .video-showcase-slide.active {
+      display: flex !important;
+      z-index: 2;
+    }
+
+    /* Full unobstructed 16:9 video frame — zero text overlay hiding the video */
+    .video-showcase-slide video,
+    .video-showcase-slide img,
+    .video-skeleton-frame {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      max-height: 520px;
+      height: auto !important;
+      object-fit: cover;
+      display: block;
       background: #0B0B0D;
     }
-    .video-showcase-slide.active { opacity: 1; visibility: visible; z-index: 2; }
-    .video-showcase-slide video,
-    .video-showcase-slide img {
-      width: 100%; height: 100%; object-fit: cover; display: block;
-      filter: contrast(1.05) saturate(1.08);
-    }
 
+    /* Remove dark overlay curtain from video frames so scenes stay bright and unobstructed */
     .video-carousel-overlay,
     .video-showcase-slide::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(
-        to top,
-        rgba(8, 8, 10, 0.96) 0%,
-        rgba(8, 8, 10, 0.72) 32%,
-        rgba(8, 8, 10, 0.12) 64%,
-        rgba(8, 8, 10, 0.25) 100%
-      ) !important;
-      z-index: 2;
-      pointer-events: none;
+      display: none !important;
     }
 
-    /* Visitor Preview Gate Lock Overlay when 6-second preview finishes */
+    /* Visitor Preview Gate Lock Overlay positioned strictly over the video frame */
     .visitor-preview-lock {
       position: absolute;
-      inset: 0;
+      top: 0;
+      left: 0;
+      right: 0;
+      aspect-ratio: 16 / 9;
+      max-height: 520px;
       z-index: 30;
       background: rgba(8, 8, 10, 0.92);
       backdrop-filter: blur(12px);
@@ -496,8 +528,8 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 28px;
-      gap: 14px;
+      padding: 20px;
+      gap: 10px;
     }
     .visitor-preview-lock.hidden {
       display: none !important;
@@ -511,10 +543,19 @@
 
     .play-pause-btn,
     .video-play-btn {
-      position: absolute; top: 44%; left: 50%; transform: translate(-50%, -50%);
-      z-index: 10; background: rgba(245, 184, 46, 0.95); color: #0B0B0D;
-      width: 68px; height: 68px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
+      position: absolute;
+      top: 28%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 10;
+      background: rgba(245, 184, 46, 0.95);
+      color: #0B0B0D;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       border: 3px solid rgba(255,255,255,0.65);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
       transition: background-color 0.2s ease, opacity 0.2s ease;
@@ -524,8 +565,8 @@
 
     .slide-sound-btn {
       position: absolute;
-      top: 16px;
-      right: 16px;
+      top: 14px;
+      right: 14px;
       z-index: 25;
       width: 36px;
       height: 36px;
@@ -535,145 +576,142 @@
       margin: 0;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.3);
-      background: rgba(11, 11, 13, 0.8);
+      background: rgba(11, 11, 13, 0.82);
       color: #FFFFFF;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
-      transform: none !important;
-      animation: none !important;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .slide-sound-btn.is-unmuted {
       border-color: var(--gold);
       color: var(--gold);
-      background: rgba(18, 16, 10, 0.9);
+      background: rgba(18, 16, 10, 0.92);
     }
 
+    /* Dedicated Text Area BELOW the Video so text never hides video */
     .video-carousel-content,
     .video-showcase-content {
-      position: absolute !important;
-      left: 0 !important;
-      right: 0 !important;
-      bottom: 0 !important;
+      position: relative !important;
+      inset: auto !important;
       z-index: 6 !important;
-      padding: 42px 48px 54px !important;
-      max-width: 820px !important;
-      background: none !important;
-      pointer-events: none;
+      padding: 22px 28px 16px !important;
+      max-width: 100% !important;
+      background: #141418 !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: auto;
     }
     .video-carousel-content .badge,
     .video-showcase-content .badge {
       display: inline-flex !important;
       align-items: center;
       gap: 6px;
-      margin-bottom: 12px !important;
-      padding: 6px 13px !important;
+      margin-bottom: 10px !important;
+      padding: 5px 11px !important;
       border-radius: 6px !important;
-      background: rgba(245, 184, 46, 0.22) !important;
-      border: 1px solid rgba(245, 184, 46, 0.65) !important;
+      background: rgba(245, 184, 46, 0.16) !important;
+      border: 1px solid rgba(245, 184, 46, 0.5) !important;
       color: #FDE68A !important;
-      font-size: 12px !important;
+      font-size: 11px !important;
       font-weight: 900 !important;
-      letter-spacing: 0.14em !important;
+      letter-spacing: 0.12em !important;
       text-transform: uppercase !important;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
     }
     .video-carousel-content h3,
     .video-showcase-content h3 {
-      margin: 0 0 10px !important;
+      margin: 0 0 8px !important;
       font-family: 'Space Grotesk', sans-serif !important;
-      font-size: clamp(1.85rem, 4vw, 3.15rem) !important;
+      font-size: clamp(1.5rem, 3.2vw, 2.35rem) !important;
       font-weight: 900 !important;
-      line-height: 1.06 !important;
+      line-height: 1.12 !important;
       letter-spacing: -0.02em !important;
       color: #FFFFFF !important;
-      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.98), 0 1px 3px rgba(0, 0, 0, 0.95) !important;
+      text-shadow: none !important;
     }
     .video-carousel-content p,
     .video-showcase-content p {
       margin: 0 !important;
-      color: #F8FAFC !important;
-      font-size: clamp(0.98rem, 1.5vw, 1.15rem) !important;
-      font-weight: 600 !important;
+      color: #CBD5E1 !important;
+      font-size: clamp(0.92rem, 1.4vw, 1.05rem) !important;
+      font-weight: 500 !important;
       line-height: 1.55 !important;
-      max-width: 640px !important;
-      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98) !important;
+      max-width: 780px !important;
+      text-shadow: none !important;
     }
 
+    /* Dedicated Action Footer Row Below Text */
     .showcase-trap-cta {
-      position: absolute;
-      right: 36px;
-      bottom: 48px;
+      position: relative !important;
+      inset: auto !important;
       z-index: 22;
       display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 8px;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 0 28px 44px;
+      background: #141418;
     }
     .showcase-trap-btn {
       display: inline-flex;
       align-items: center;
       gap: 9px;
-      padding: 14px 24px;
-      border-radius: 12px;
-      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      padding: 13px 22px;
+      border-radius: 11px;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
       background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
       color: #FFFFFF;
       font-size: 14px;
       font-weight: 900;
       letter-spacing: 0.02em;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+      box-shadow: 0 10px 26px rgba(249, 115, 22, 0.35);
       transition: all 0.22s ease;
     }
     .showcase-trap-btn:hover {
-      transform: translateY(-2px) scale(1.02);
-      box-shadow: 0 16px 38px rgba(249, 115, 22, 0.55);
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px rgba(249, 115, 22, 0.5);
     }
     .showcase-trap-sub {
-      font-size: 11px;
-      font-weight: 800;
+      font-size: 12px;
+      font-weight: 700;
       color: #FDE68A;
-      background: rgba(11, 11, 13, 0.8);
-      padding: 4px 10px;
-      border-radius: 6px;
-      border: 1px solid rgba(245, 184, 46, 0.35);
+      background: rgba(245, 184, 46, 0.1);
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(245, 184, 46, 0.3);
     }
 
     .video-showcase-nav {
-      position: absolute; top: 50%; transform: translateY(-50%); z-index: 20;
-      width: 48px; height: 48px; border-radius: 50%;
-      border: 1.5px solid rgba(255,255,255,0.35);
-      background: rgba(11,11,13,0.75); backdrop-filter: blur(8px);
+      position: absolute; top: 14px; z-index: 20;
+      width: 38px; height: 38px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.32);
+      background: rgba(11,11,13,0.82); backdrop-filter: blur(8px);
       color: #fff; display: flex; align-items: center; justify-content: center;
       transition: 0.2s;
     }
     .video-showcase-nav:hover { background: var(--gold); color: #0B0B0D; border-color: var(--gold); }
-    .video-showcase-nav.prev { left: 18px; }
-    .video-showcase-nav.next { right: 18px; }
+    .video-showcase-nav.prev { left: 14px; }
+    .video-showcase-nav.next { left: 60px; right: auto; }
     
-    .video-showcase-dots { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; }
+    .video-showcase-dots { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; }
 
     @media (max-width: 820px) {
-      .video-showcase-section { padding: 48px 16px; }
-      .video-showcase { height: 480px; border-radius: 16px; }
+      .video-showcase-section { padding: 44px 16px; }
+      .video-showcase { border-radius: 16px; }
       .video-carousel-content,
-      .video-showcase-content { padding: 24px 20px 104px !important; }
+      .video-showcase-content { padding: 18px 18px 14px !important; }
       .showcase-trap-cta {
-        left: 20px;
-        right: 20px;
-        bottom: 42px;
+        padding: 0 18px 42px;
+        flex-direction: column;
         align-items: stretch;
       }
-      .showcase-trap-btn { justify-content: center; padding: 12px 18px; font-size: 13px; }
-      .showcase-trap-sub { display: none; }
-      .video-showcase-nav { width: 40px; height: 40px; top: 38%; }
-      .video-showcase-nav.prev { left: 10px; }
-      .video-showcase-nav.next { right: 10px; }
+      .showcase-trap-btn { justify-content: center; padding: 12px 18px; font-size: 13.5px; }
+      .showcase-trap-sub { text-align: center; }
+      .play-pause-btn, .video-play-btn { top: 22%; width: 48px; height: 48px; }
     }
 
-    /* ================= TRENDING EPISODES CARDS (LIVE VIDEO HOOKS + NON-OVERLAPPING FOOTER) ================= */
+    /* ================= TRENDING EPISODES CARDS (PORTABLE SIZE & ZERO BADGE CLUTTER) ================= */
     .section-container { padding: 28px 4vw 44px; max-width: 1400px; margin: 0 auto; }
     .section-title {
       font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.65rem, 3vw, 2.25rem);
@@ -686,14 +724,14 @@
     .horizontal-scroll::-webkit-scrollbar { display: none; }
     
     .content-card { 
-      flex: 0 0 245px; 
+      flex: 0 0 300px; 
       scroll-snap-align: start; 
       cursor: pointer; 
       transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease; 
       position: relative; 
-      border-radius: 14px; 
+      border-radius: 16px; 
       overflow: hidden; 
-      border: 1.5px solid rgba(255, 255, 255, 0.14); 
+      border: 1.5px solid rgba(255, 255, 255, 0.15); 
       display: flex; 
       flex-direction: column;
       background: #141418; 
@@ -704,64 +742,56 @@
     .card-media-box {
       position: relative;
       width: 100%;
-      aspect-ratio: 9 / 13;
+      aspect-ratio: 4 / 5;
       background: #0B0B0D;
       overflow: hidden;
     }
     .content-card img,
-    .content-card video { width: 100%; height: 100%; object-fit: cover; transition: transform 0.45s ease; display: block; }
-    .content-card:hover img { transform: scale(1.04); }
-    
-    .card-preview-badge {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      z-index: 5;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(11, 11, 13, 0.82);
-      border: 1px solid rgba(245, 184, 46, 0.5);
-      color: #FDE68A;
-      font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
+    .content-card video { width: 100%; height: 100%; object-fit: cover; transition: transform 0.45s ease; display: block; background: #0B0B0D; }
 
-    /* Dedicated bottom card body so text never collides with video or poster lettering */
+    /* Dedicated bottom card body so text never collides with video */
     .card-overlay { 
       position: relative !important;
       inset: auto !important;
       background: #141418 !important; 
       display: flex; flex-direction: column; justify-content: space-between; 
-      padding: 14px 16px 16px;
+      padding: 15px 16px 17px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
       flex: 1;
     }
     .card-title {
-      font-family: 'Space Grotesk', sans-serif; font-weight: 800; font-size: 16px;
+      font-family: 'Space Grotesk', sans-serif; font-weight: 800; font-size: 17px;
       line-height: 1.28;
       color: #FFFFFF; margin: 0 0 8px 0;
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
-    .card-meta { font-size: 12px; font-weight: 700; color: #CBD5E1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .card-meta { font-size: 12.5px; font-weight: 700; color: #CBD5E1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     
     .card-play-btn {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      background: rgba(245, 184, 46, 0.9); color: #0B0B0D;
-      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(245, 184, 46, 0.92); color: #0B0B0D;
+      width: 48px; height: 48px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      opacity: 0.92; transition: 0.3s;
+      opacity: 0.94; transition: 0.3s;
       box-shadow: 0 10px 26px rgba(0,0,0,0.65);
       pointer-events: none;
     }
     .content-card:hover .card-play-btn { transform: translate(-50%, -50%) scale(1.08); }
 
     @media (max-width: 600px) {
-      .content-card { flex: 0 0 215px; }
-      .card-title { font-size: 15px; }
-      .card-overlay { padding: 12px 14px 14px; }
-      .card-play-btn { width: 40px; height: 40px; }
+      .content-card { flex: 0 0 278px; min-width: 272px; }
+      .card-title { font-size: 16px; }
+      .card-overlay { padding: 14px 15px 16px; }
+      .card-play-btn { width: 44px; height: 44px; }
+    }
+
+    /* Dark cinema skeleton pulse while live video loads (prevents static photo flash) */
+    @keyframes cinemaPulse {
+      0%, 100% { background-color: #121216; }
+      50% { background-color: #1B1B22; }
+    }
+    .cinema-skeleton {
+      animation: cinemaPulse 1.4s ease-in-out infinite;
     }
 
     /* Categories */
@@ -840,9 +870,36 @@
     .code{letter-spacing:.7em;text-align:center;font-size:1.5rem;font-weight:800}
     .bar{height:5px;flex:1;background:#333;border-radius:9px}
     
-    .swal2-container { z-index: 9999 !important; }
-    .swal2-popup.big-alert { padding: 2em; font-size: 1.2rem; border-radius: 12px; }
-    .swal2-title.big-title { font-size: 1.5rem !important; }
+    /* MOBILE-SAFE SWEETALERT2 POPUPS (NEVER CLIPS ON RIGHT EDGE) */
+    .swal2-container {
+      z-index: 9999 !important;
+      padding: 12px !important;
+    }
+    .swal2-popup,
+    .swal2-popup.big-alert {
+      width: auto !important;
+      max-width: min(440px, calc(100vw - 24px)) !important;
+      padding: 1.25rem 1.35rem !important;
+      font-size: 0.95rem !important;
+      border-radius: 14px !important;
+      box-sizing: border-box !important;
+      overflow-wrap: anywhere !important;
+      word-break: break-word !important;
+    }
+    .swal2-title,
+    .swal2-title.big-title {
+      font-size: 1.15rem !important;
+      line-height: 1.38 !important;
+      padding: 0.4rem 0 0 !important;
+      overflow-wrap: anywhere !important;
+      word-break: break-word !important;
+    }
+    .swal2-html-container {
+      font-size: 0.92rem !important;
+      line-height: 1.45 !important;
+      overflow-wrap: anywhere !important;
+      word-break: break-word !important;
+    }
 
     /* ================= FOOTER ================= */
     .public-footer { background: #070709; border-top: 1px solid rgba(255,255,255,0.1); padding: 70px 4vw 90px; margin-top: 40px; }
@@ -871,7 +928,7 @@
   <!-- ================= PREMIERE WELCOME RIBBON ================= -->
   <div class="premiere-ribbon">
     <span class="ribbon-pill">FREE ACCESS</span>
-    <span>Join AfroStory free &amp; unlock full episodes<span class="hide-xs"> + daily Story Coin rewards</span></span>
+    <span class="ribbon-copy">Join AfroStory free &amp; unlock full episodes<span class="hide-xs"> + daily Story Coin rewards</span></span>
     <button type="button" data-open-auth="register" data-track-cta="top-ribbon">Enter Inside →</button>
   </div>
 
@@ -938,23 +995,22 @@
     </div>
   </section>
 
-  <!-- ================= 1. WATCH NOW (VISITOR 6-SECOND PREVIEW LOCKED) ================= -->
+  <!-- ================= 1. WATCH NOW (UNOBSTRUCTED VIDEO + 6-SECOND VISITOR LOCK) ================= -->
   <section class="video-showcase-section" id="top-trending-videos">
     <div class="video-showcase-heading">
       <div>
         <span class="showcase-eyebrow">LIVE PREMIERE PREVIEW</span>
         <h2>Watch Now</h2>
-        <p>Live 6-second scene previews — create a free account to watch full episodes inside.</p>
+        <p>Live scene previews — create a free account to watch full episodes inside.</p>
       </div>
       <button class="btn-outline" data-open-auth="register" data-track-cta="trending-heading-cta">Unlock Full Library →</button>
     </div>
 
     <div class="video-showcase" id="trending-video-slideshow">
       <div id="trending-video-track" class="video-showcase-track">
-        <!-- SMART CINEMATIC FALLBACK UNTIL LIVE API HYDRATES -->
+        <!-- DARK CINEMA SKELETON UNTIL LIVE VIDEO HYDRATES (NO STATIC PHOTO FLASH) -->
         <div class="video-showcase-slide active">
-          <img src="https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=1400&q=80" alt="Premium African Stories">
-          <div class="video-carousel-overlay"></div>
+          <div class="video-skeleton-frame cinema-skeleton"></div>
           <div class="video-carousel-content">
             <span class="badge">TRENDING NOW</span>
             <h3>Premium African Stories</h3>
@@ -965,13 +1021,13 @@
 
       <!-- VISITOR FULL-VIDEO GATE LOCK OVERLAY -->
       <div id="visitor-preview-lock" class="visitor-preview-lock hidden">
-        <span style="padding: 5px 12px; border-radius: 999px; background: rgba(245, 184, 46, 0.2); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">FREE PREVIEW ENDED</span>
-        <h3 style="font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 900; color: #fff; margin: 0;">Want to Watch the Full Episode?</h3>
-        <p style="max-width: 440px; color: #E2E8F0; font-size: 14px; line-height: 1.5; margin: 0;">Sign in or create your free AfroStory account in 15 seconds to continue watching full episodes inside.</p>
+        <span style="padding: 5px 12px; border-radius: 999px; background: rgba(245, 184, 46, 0.2); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">PREVIEW ENDED</span>
+        <h3 style="font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.3rem, 3vw, 1.9rem); font-weight: 900; color: #fff; margin: 0;">Want to Watch the Full Episode?</h3>
+        <p style="max-width: 440px; color: #E2E8F0; font-size: 13.5px; line-height: 1.5; margin: 0;">Sign in or create your free AfroStory account in 15 seconds to continue watching full episodes inside.</p>
         <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px;">
           <button type="button" class="btn-solid" data-open-auth="register" data-track-cta="preview-lock-register">Join Free to Watch →</button>
           <button type="button" class="btn-outline" data-open-auth="login" data-track-cta="preview-lock-login">Sign In</button>
-          <button type="button" id="replay-visitor-preview-btn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); color: #CBD5E1; border-radius: 10px; padding: 0 14px; min-height: 40px; font-size: 12px; font-weight: 700;">↻ Replay Preview</button>
+          <button type="button" id="replay-visitor-preview-btn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); color: #CBD5E1; border-radius: 10px; padding: 0 14px; min-height: 40px; font-size: 12px; font-weight: 700;">↻ Replay</button>
         </div>
       </div>
 
@@ -1013,7 +1069,7 @@
     </div>
   </section>
 
-  <!-- ================= 3. FEATURED ANNOUNCEMENTS (INDEPENDENT MANUAL VIDEO SLIDESHOW) ================= -->
+  <!-- ================= 3. FEATURED ANNOUNCEMENTS (VIDEO ABOVE, TEXT IN DEDICATED SPACE BELOW) ================= -->
   <section class="video-showcase-section" style="padding-top: 28px; border-top: 1px solid rgba(255,255,255,0.08);" id="featured-announcements">
     <div class="video-showcase-heading">
       <div>
@@ -1025,9 +1081,9 @@
 
     <div class="video-showcase" id="promo-video-slideshow">
       <div id="video-slides-track" class="video-showcase-track">
+        <!-- DARK CINEMA SKELETON UNTIL LIVE ANNOUNCEMENT VIDEO HYDRATES -->
         <div class="video-showcase-slide active">
-          <img src="https://images.unsplash.com/photo-1523821741446-edb2b68bb7a0?auto=format&fit=crop&w=1400&q=80" alt="Featured Announcements">
-          <div class="video-carousel-overlay"></div>
+          <div class="video-skeleton-frame cinema-skeleton"></div>
           <div class="video-carousel-content">
             <span class="badge">PLATFORM PREMIERE</span>
             <h3>New Stories Added Weekly</h3>
@@ -1050,7 +1106,7 @@
     </div>
   </section>
 
-  <!-- ================= TRENDING CONTENT GRID (LIVE EPISODE VIDEO HOOKS) ================= -->
+  <!-- ================= TRENDING CONTENT GRID (PORTABLE CARDS + LOW-DATA SMART STREAM) ================= -->
   <section class="section-container" id="trending-now">
     <div class="flex flex-wrap items-end justify-between gap-4 mb-2">
       <div>
@@ -1061,31 +1117,26 @@
     </div>
     
     <div class="horizontal-scroll" id="trending-feed">
+      <!-- DARK CINEMA SKELETON CARDS UNTIL LIVE EPISODE VIDEOS HYDRATE (NO SERIES COVER FLASH) -->
       <div class="content-card text-left" data-open-auth="register">
-        <div class="card-media-box">
-          <img src="https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=600&q=80" alt="AfroStory Premium">
-          <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
-        </div>
+        <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 5px; display: block; text-transform: uppercase;">DRAMA • EP 1 FREE</span>
-          <h3 class="card-title">AfroStory Premium</h3>
+          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.1px; margin-bottom: 5px; display: block; text-transform: uppercase;">LOADING EPISODE</span>
+          <h3 class="card-title">AfroStory Original</h3>
           <div class="card-meta">
-            <span class="truncate pr-2">Original Series</span>
+            <span class="truncate pr-2">Preparing scene...</span>
             <span class="text-accent font-extrabold">Watch →</span>
           </div>
         </div>
       </div>
       
       <div class="content-card text-left" data-open-auth="register">
-        <div class="card-media-box">
-          <img src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=600&q=80" alt="African Rhythms">
-          <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
-        </div>
+        <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.2px; margin-bottom: 5px; display: block; text-transform: uppercase;">DOCUMENTARY • HD</span>
-          <h3 class="card-title">African Rhythms</h3>
+          <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1.1px; margin-bottom: 5px; display: block; text-transform: uppercase;">LOADING EPISODE</span>
+          <h3 class="card-title">AfroStory Original</h3>
           <div class="card-meta">
-            <span class="truncate pr-2">Original Series</span>
+            <span class="truncate pr-2">Preparing scene...</span>
             <span class="text-accent font-extrabold">Watch →</span>
           </div>
         </div>
@@ -1350,10 +1401,12 @@
   <!-- LOAD SEPARATE JS LOGIC -->
   <script src="/js/auth.js"></script>
 
-  <!-- ================= SWIPE, VISITOR PREVIEW LOCK, DISCOVER CLARITY & LIVE VIDEO CARDS ================= -->
+  <!-- ================= SWIPE, VISITOR PREVIEW LOCK, LOW-DATA STREAM GUARD & LIVE CARDS ================= -->
   <script>
     (function () {
       const VISITOR_PREVIEW_SECONDS = 6;
+      const CARD_PREVIEW_SECONDS = 4;
+      const SAVE_DATA_ENABLED = !!(navigator.connection && navigator.connection.saveData);
 
       function escHtml(val) {
         return String(val == null ? '' : val)
@@ -1384,7 +1437,40 @@
         }, { passive: true });
       }
 
-      /* 1. Visitor 6-Second Preview Lock on Watch Now */
+      /* 1. Low-Data Guard for Showcase Slides: Pause & stop buffering any hidden/inactive slide */
+      function optimizeShowcaseDataUsage(trackId) {
+        const track = document.getElementById(trackId);
+        if (!track) return;
+
+        const syncActiveVideoOnly = () => {
+          track.querySelectorAll('.video-showcase-slide').forEach(slide => {
+            const video = slide.querySelector('video');
+            if (!video) return;
+
+            // Remove static series poster flash so video renders directly on dark cinema canvas
+            if (video.hasAttribute('poster')) {
+              video.removeAttribute('poster');
+            }
+
+            const isActive = slide.classList.contains('active');
+            if (!isActive) {
+              try { video.pause(); } catch (e) {}
+              video.preload = 'none';
+            } else {
+              video.preload = SAVE_DATA_ENABLED ? 'none' : 'metadata';
+              if (!SAVE_DATA_ENABLED && video.paused && video.dataset.previewEnded !== 'true') {
+                video.play().catch(() => {});
+              }
+            }
+          });
+        };
+
+        syncActiveVideoOnly();
+        const obs = new MutationObserver(syncActiveVideoOnly);
+        obs.observe(track, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      }
+
+      /* 2. Visitor 6-Second Preview Lock on Watch Now */
       function enforceVisitorPreviewLimit() {
         const track = document.getElementById('trending-video-track');
         const lockOverlay = document.getElementById('visitor-preview-lock');
@@ -1395,6 +1481,7 @@
           if (!video || video.dataset.previewLocked === 'true') return;
           video.dataset.previewLocked = 'true';
           video.removeAttribute('controls');
+          video.removeAttribute('poster');
           video.loop = false;
 
           const rawSrc = video.currentSrc || video.src || video.querySelector('source')?.src || '';
@@ -1403,6 +1490,7 @@
           const cutoff = hookStart + VISITOR_PREVIEW_SECONDS;
 
           const triggerLock = () => {
+            video.dataset.previewEnded = 'true';
             try {
               video.pause();
               video.currentTime = hookStart;
@@ -1441,6 +1529,7 @@
         ['trend-vid-prev', 'trend-vid-next', 'trend-vid-dots'].forEach(id => {
           document.getElementById(id)?.addEventListener('click', () => {
             lockOverlay.classList.add('hidden');
+            track.querySelectorAll('video').forEach(v => { delete v.dataset.previewEnded; });
           });
         });
 
@@ -1449,6 +1538,7 @@
             lockOverlay.classList.add('hidden');
             const activeVideo = track.querySelector('.video-showcase-slide.active video') || track.querySelector('video');
             if (activeVideo) {
+              delete activeVideo.dataset.previewEnded;
               const hookStart = Number(activeVideo.dataset.hookStart || 0) || 0;
               try { activeVideo.currentTime = hookStart; } catch (e) {}
               activeVideo.play().catch(() => {});
@@ -1457,7 +1547,7 @@
         }
       }
 
-      /* 2. Sync Discover AfroStory mobile banner image so it sits in full clarity above text */
+      /* 3. Sync Discover AfroStory mobile banner image so it sits in full clarity above text */
       function syncDiscoverBannerImages() {
         const imageTrack = document.getElementById('image-slides-track');
         if (!imageTrack) return;
@@ -1487,14 +1577,14 @@
         obs.observe(imageTrack, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
       }
 
-      /* 3. Render Live Episode Video Clips in Trending Episodes instead of static series covers */
+      /* 4. Render Portable Trending Episode Cards with Ultra-Low-Data Single-Card Playback */
       async function upgradeTrendingEpisodesWithLiveVideos() {
         const feedEl = document.getElementById('trending-feed');
         if (!feedEl) return;
 
         let episodes = [];
         try {
-          const res = await fetch('/api/episodes/feed?sort=trending&limit=12', { cache: 'no-store' });
+          const res = await fetch('/api/episodes/feed?sort=trending&limit=6', { cache: 'no-store' });
           const json = await res.json().catch(() => ({}));
           episodes = json?.data?.episodes || json?.episodes || [];
         } catch (e) {}
@@ -1508,23 +1598,46 @@
         }
 
         if (!Array.isArray(episodes) || episodes.length === 0) return;
+        const limitedEpisodes = episodes.slice(0, 6);
+
+        let activeCardVideo = null;
+        const cardObserver = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            const video = entry.target.querySelector('video');
+            if (!video) return;
+
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.65 && !SAVE_DATA_ENABLED) {
+              if (activeCardVideo && activeCardVideo !== video) {
+                try { activeCardVideo.pause(); } catch (e) {}
+              }
+              activeCardVideo = video;
+              video.preload = 'metadata';
+              if (video.dataset.previewDone !== 'true') {
+                video.play().catch(() => {});
+              }
+            } else {
+              try { video.pause(); } catch (e) {}
+              if (activeCardVideo === video) activeCardVideo = null;
+            }
+          });
+        }, { root: feedEl, threshold: [0.25, 0.65] });
 
         const renderLiveCards = () => {
           if (feedEl.dataset.liveVideoHydrated === 'true') return;
           feedEl.dataset.liveVideoHydrated = 'true';
 
-          feedEl.innerHTML = episodes.map(ep => {
+          feedEl.innerHTML = limitedEpisodes.map(ep => {
             const series = ep.seriesId || {};
             const rawUrl = ep.mediaUrl || ep.videoUrl || ep.hlsUrl || '';
             const cleanUrl = String(rawUrl).split('#')[0];
             const hashMatch = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
             const hookStart = Number(ep.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
-            const posterUrl = series.coverImage || 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=600&q=80';
             const isDirectVideo = cleanUrl && !cleanUrl.includes('.m3u8');
 
+            // No poster attribute (prevents series image flash) & preload="none" (zero background data waste)
             const mediaMarkup = isDirectVideo
-              ? `<video src="${escHtml(`${cleanUrl}#t=${hookStart},${hookStart + 5}`)}" poster="${escHtml(posterUrl)}" muted autoplay loop playsinline preload="metadata"></video>`
-              : `<img src="${escHtml(posterUrl)}" alt="${escHtml(ep.title || 'Episode')}">`;
+              ? `<video src="${escHtml(`${cleanUrl}#t=${hookStart + 0.1},${hookStart + CARD_PREVIEW_SECONDS}`)}" data-hook-start="${hookStart}" muted playsinline preload="none"></video>`
+              : `<div class="w-full h-full cinema-skeleton"></div>`;
 
             const genreLabel = escHtml(ep.genre || series.genre || 'DRAMA');
             const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
@@ -1533,7 +1646,6 @@
               <div class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
                 <div class="card-media-box">
                   ${mediaMarkup}
-                  <span class="card-preview-badge">5S HOOK</span>
                   <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
                 </div>
                 <div class="card-overlay">
@@ -1547,6 +1659,21 @@
               </div>
             `;
           }).join('');
+
+          // Stop each card after 4 seconds so it never loops infinitely and drains user mobile data
+          feedEl.querySelectorAll('.content-card').forEach(card => {
+            const video = card.querySelector('video');
+            if (video) {
+              const startAt = Number(video.dataset.hookStart || 0) || 0;
+              video.addEventListener('timeupdate', () => {
+                if (video.currentTime >= startAt + CARD_PREVIEW_SECONDS) {
+                  video.dataset.previewDone = 'true';
+                  try { video.pause(); } catch (e) {}
+                }
+              });
+            }
+            cardObserver.observe(card);
+          });
 
           if (window.lucide && typeof window.lucide.createIcons === 'function') {
             window.lucide.createIcons();
@@ -1593,6 +1720,8 @@
         attachTouchSwipe('trending-video-slideshow', 'trend-vid-prev', 'trend-vid-next');
         attachTouchSwipe('promo-image-slideshow', 'img-slide-prev', 'img-slide-next');
         attachTouchSwipe('promo-video-slideshow', 'vid-slide-prev', 'vid-slide-next');
+        optimizeShowcaseDataUsage('trending-video-track');
+        optimizeShowcaseDataUsage('video-slides-track');
         enforceVisitorPreviewLimit();
         syncDiscoverBannerImages();
         upgradeTrendingEpisodesWithLiveVideos();
