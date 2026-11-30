@@ -30,6 +30,23 @@ function escHtml(val) {
         .replace(/'/g, '&#39;');
 }
 
+function resolveEpisodeVideoUrl(ep) {
+    if (!ep || typeof ep !== 'object') return '';
+    return (
+        ep.mediaUrl ||
+        ep.videoUrl ||
+        ep.hlsUrl ||
+        ep.streamUrl ||
+        ep.playbackUrl ||
+        ep.previewUrl ||
+        ep.trailerUrl ||
+        ep.fileUrl ||
+        (typeof ep.media === 'string' ? ep.media : ep.media?.url) ||
+        (typeof ep.video === 'string' ? ep.video : ep.video?.url) ||
+        ''
+    );
+}
+
 // ==========================================
 // UTILITY FUNCTIONS
 // ==========================================
@@ -69,7 +86,7 @@ async function checkSession() {
     } catch { /* Stay on public page */ }
 }
 
-const safeImage = (value, width = 640) => {
+const safeImage = (value, width = 800) => {
     if (!value) return `https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=${width}&q=65`;
     if (value.includes('unsplash.com')) {
         try {
@@ -84,7 +101,7 @@ const safeImage = (value, width = 640) => {
 };
 
 // ==========================================
-// CRASH-PROOF SINGLE-DECODER MEDIA ENGINE (LOW-DATA + ZERO BLACK BARS)
+// CRASH-PROOF SINGLE-DECODER MEDIA ENGINE (FULL-WIDTH FIT, LOCKED HEIGHT)
 // ==========================================
 const MUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
 const UNMUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
@@ -108,7 +125,7 @@ function syncSlidePlayButton(slideEl, video) {
     }
 }
 
-/* Release video decoder & HLS buffers so mobile RAM never overloads; preserves first frame for episode cards */
+/* Release video decoder & HLS buffers so mobile RAM never overloads; preserves first frame */
 function unloadVideoElement(video, preserveFirstFrame = false) {
     if (!video) return;
     video._manualPlaying = false;
@@ -195,30 +212,36 @@ function loadStreamIntoVideo(video, mediaUrl, maxSeconds = 0) {
     }
 }
 
-/* Vibrant full-bleed ambient canvas fill so there are NEVER black bars around any video */
-function bindAmbientBackdrop(stageEl, video) {
-    if (!stageEl || !video) return;
-    let canvas = stageEl.querySelector('.video-ambient-bg');
-    if (!canvas) {
-        canvas = document.createElement('canvas');
-        canvas.className = 'video-ambient-bg';
-        canvas.width = 48;
-        canvas.height = 84;
-        canvas.setAttribute('aria-hidden', 'true');
-        stageEl.prepend(canvas);
+/* Paint an immediate still opening frame so a paused video never shows an empty grey box */
+function primeStillOpeningFrame(video, mediaUrl, onReady) {
+    if (!video || !mediaUrl || isConstrainedNetwork()) return;
+    const cleanUrl = String(mediaUrl).split('#')[0];
+    if (cleanUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
+        loadStreamIntoVideo(video, mediaUrl, 2);
+        video.addEventListener('loadeddata', () => {
+            if (!video._manualPlaying && !video._cardPlaying) {
+                try { video.pause(); } catch (e) {}
+                if (typeof onReady === 'function') onReady();
+            }
+        }, { once: true });
+    } else {
+        video.muted = true;
+        video.preload = 'auto';
+        video.src = `${cleanUrl}#t=0.35`;
+        video.load();
+        video.addEventListener('loadeddata', () => {
+            if (!video._manualPlaying && !video._cardPlaying) {
+                video.play().then(() => {
+                    setTimeout(() => {
+                        if (!video._manualPlaying && !video._cardPlaying) {
+                            try { video.pause(); } catch (e) {}
+                            if (typeof onReady === 'function') onReady();
+                        }
+                    }, 80);
+                }).catch(() => {});
+            }
+        }, { once: true });
     }
-    const draw = () => {
-        if (video.readyState < 2 || video.videoWidth === 0) return;
-        try {
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-            ctx.filter = 'blur(4px) brightness(0.72) saturate(1.3)';
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        } catch (e) {}
-    };
-    ['loadedmetadata', 'loadeddata', 'canplay', 'playing'].forEach(evt => {
-        video.addEventListener(evt, draw);
-    });
 }
 
 function mountSingleMuteButton(stageEl) {
@@ -271,16 +294,10 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
     video.removeAttribute('autoplay');
     video.removeAttribute('controls');
 
-    bindAmbientBackdrop(stageEl, video);
-
     const getCutoff = () => (Number(video.dataset.hookStart || 0) || 0) + VISITOR_PREVIEW_SECONDS;
 
     const triggerPreviewLock = () => {
         video.dataset.previewEnded = 'true';
-        /* Lock stage height and pause in place so card NEVER shrinks or shifts text */
-        if (stageEl.offsetHeight > 0) {
-            stageEl.style.minHeight = stageEl.offsetHeight + 'px';
-        }
         try { video.pause(); } catch (e) {}
         video.muted = true;
         syncSlidePlayButton(slideEl, video);
@@ -299,7 +316,6 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
             unloadVideoElement(video, false);
             return;
         }
-        stageEl.style.minHeight = '';
         claimSingleDecoder(video);
         syncSlidePlayButton(slideEl, video);
     });
@@ -318,7 +334,6 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
         e.stopPropagation();
         if (video.paused) {
             delete video.dataset.previewEnded;
-            stageEl.style.minHeight = '';
             if (lockOverlay) lockOverlay.classList.add('hidden');
             claimSingleDecoder(video);
             loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
@@ -383,7 +398,7 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
 }
 
 // ==========================================
-// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (AUTO-HIDING PLAY ICON, ZERO BLACK BARS)
+// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (AUTO-HIDING PLAY ICON, FULL-WIDTH FIT)
 // ==========================================
 function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
     if (!video || !mediaUrl) return;
@@ -400,17 +415,8 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
     video.removeAttribute('autoplay');
     video.removeAttribute('controls');
 
-    bindAmbientBackdrop(stageEl, video);
-
-    /* Prime first frame for active slide so it renders sharply with zero black bars */
-    if (isActive && !isConstrainedNetwork()) {
-        loadStreamIntoVideo(video, mediaUrl, 2);
-        video.addEventListener('loadeddata', () => {
-            if (!video._manualPlaying) {
-                try { video.pause(); } catch (e) {}
-                syncSlidePlayButton(slideEl, video);
-            }
-        }, { once: true });
+    if (isActive) {
+        primeStillOpeningFrame(video, mediaUrl, () => syncSlidePlayButton(slideEl, video));
     }
 
     ['play', 'playing', 'timeupdate', 'pause', 'ended', 'emptied'].forEach(evt => {
@@ -419,7 +425,6 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
 
     video.addEventListener('play', () => {
         if (!slideEl.classList.contains('active') || !video._manualPlaying) {
-            unloadVideoElement(video, true);
             return;
         }
         claimSingleDecoder(video);
@@ -465,6 +470,8 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
             entries.forEach(entry => {
                 if (!entry.isIntersecting) {
                     unloadVideoElement(video, false);
+                } else if (slideEl.classList.contains('active') && !video.getAttribute('src')) {
+                    primeStillOpeningFrame(video, mediaUrl, () => syncSlidePlayButton(slideEl, video));
                 }
             });
         }, { threshold: 0.35 });
@@ -789,7 +796,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return sharedTrendingPromise;
     }
 
-    // 1. WATCH NOW VIDEO CAROUSEL (15-SECOND VIP PREVIEW, LOCKED STAGE HEIGHT)
+    // 1. WATCH NOW VIDEO CAROUSEL (15-SECOND VIP PREVIEW, LOCKED HEIGHT, FULL WIDTH)
     class TrendingVideoCarousel {
         constructor() {
             this.slides = [];
@@ -805,7 +812,7 @@ document.addEventListener('DOMContentLoaded', () => {
         async init() {
             if (!this.track) return;
             const episodes = await getTrendingEpisodesOnce();
-            this.slides = episodes.filter(ep => ep.mediaUrl || ep.hlsUrl || ep.videoUrl).slice(0, 5);
+            this.slides = episodes.filter(ep => resolveEpisodeVideoUrl(ep)).slice(0, 5);
             if (this.slides.length > 0) {
                 this.render();
             }
@@ -819,7 +826,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const slideEl = document.createElement('div');
                 slideEl.className = `video-showcase-slide ${idx === 0 ? 'active' : ''}`;
                 
-                const mediaUrl = slide.mediaUrl || slide.hlsUrl || slide.videoUrl || '';
+                const mediaUrl = resolveEpisodeVideoUrl(slide);
                 
                 slideEl.innerHTML = `
                     <div class="video-media-stage">
@@ -844,7 +851,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 `;
                 this.track.appendChild(slideEl);
 
-                const stageEl = slideEl.querySelector('.video-media-stage');
                 const video = slideEl.querySelector('video');
                 const playBtn = slideEl.querySelector('.play-pause-btn');
                 const lockOverlay = slideEl.querySelector('.visitor-preview-lock');
@@ -855,7 +861,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 replayBtn?.addEventListener('click', (e) => {
                     e.stopPropagation();
                     lockOverlay?.classList.add('hidden');
-                    stageEl.style.minHeight = '';
                     delete video.dataset.previewEnded;
                     delete video.dataset.userPaused;
                     const hookStart = Number(video.dataset.hookStart || 0) || 0;
@@ -871,7 +876,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (video.paused) {
                         delete video.dataset.userPaused;
                         delete video.dataset.previewEnded;
-                        stageEl.style.minHeight = '';
                         lockOverlay?.classList.add('hidden');
                         claimSingleDecoder(video);
                         loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
@@ -900,12 +904,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const dotEls = this.dotsContainer.querySelectorAll('.carousel-dot');
 
             const currentSlide = slideEls[this.currentIndex];
-            const currentStage = currentSlide?.querySelector('.video-media-stage');
             const currentLock = currentSlide?.querySelector('.visitor-preview-lock');
             const currentVideo = currentSlide?.querySelector('video');
             const keepSoundOn = Boolean(currentVideo && !currentVideo.muted);
 
-            if (currentStage) currentStage.style.minHeight = '';
             if (currentLock) currentLock.classList.add('hidden');
             if (currentVideo) {
                 delete currentVideo.dataset.previewEnded;
@@ -918,11 +920,9 @@ document.addEventListener('DOMContentLoaded', () => {
             this.currentIndex = (idx + this.slides.length) % this.slides.length;
 
             const nextSlide = slideEls[this.currentIndex];
-            const nextStage = nextSlide?.querySelector('.video-media-stage');
             const nextLock = nextSlide?.querySelector('.visitor-preview-lock');
             nextSlide?.classList.add('active');
             dotEls[this.currentIndex]?.classList.add('active');
-            if (nextStage) nextStage.style.minHeight = '';
             if (nextLock) nextLock.classList.add('hidden');
 
             const nextVideo = nextSlide?.querySelector('video');
@@ -945,7 +945,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // 2. ADMIN IMAGE SLIDESHOW (DISCOVER AFROSTORY — FULL IMAGE + AMBIENT FILL, ZERO BLACK BARS)
+    // 2. ADMIN IMAGE SLIDESHOW (DISCOVER AFROSTORY — FULL WIDTH, ZERO BLACK BARS)
     class ImageCarousel {
         constructor() {
             this.slides = [];
@@ -985,7 +985,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 slideEl.innerHTML = `
                     <div class="carousel-img-stage">
-                        <img class="carousel-img-backdrop" src="${imgUrl}" alt="" loading="lazy" aria-hidden="true">
                         <img class="carousel-stage-img" src="${imgUrl}" alt="${escHtml(slide.title || 'Discover AfroStory')}" loading="${idx === 0 ? 'eager' : 'lazy'}">
                     </div>
                     <div class="carousel-content text-left">
@@ -1025,7 +1024,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (AUTO-HIDING PLAY ICON, ZERO BLACK BARS)
+    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (AUTO-HIDING PLAY ICON, FULL-WIDTH FIT)
     class AdminVideoCarousel {
         constructor() {
             this.slides = [];
@@ -1141,27 +1140,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (nextVideo) {
                 unloadVideoElement(nextVideo, false);
                 const mediaUrl = nextVideo.dataset.mediaUrl || '';
-                if (mediaUrl && !isConstrainedNetwork()) {
-                    claimSingleDecoder(nextVideo);
-                    loadStreamIntoVideo(nextVideo, mediaUrl, 2);
-                    nextVideo.addEventListener('loadeddata', () => {
-                        if (!nextVideo._manualPlaying) {
-                            try { nextVideo.pause(); } catch (e) {}
-                            syncSlidePlayButton(nextSlide, nextVideo);
-                        }
-                    }, { once: true });
+                if (mediaUrl) {
+                    primeStillOpeningFrame(nextVideo, mediaUrl, () => syncSlidePlayButton(nextSlide, nextVideo));
                 }
             }
         }
     }
 
-    // 4. TRENDING EPISODES ROW (DISPLAYS ACTUAL EPISODE VIDEOS ONLY — NEVER SERIES POSTER IMAGES)
+    // 4. TRENDING EPISODES ROW (ACTUAL EPISODE VIDEOS ONLY — ZERO SERIES POSTERS)
     const renderContentCard = (ep) => {
         const seriesTitle = escHtml(ep.seriesId?.title || 'AfroStory Original');
         const genreLabel = escHtml(ep.genre || ep.seriesId?.genre || 'DRAMA');
         const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
         const safeTitle = escHtml(ep.title || 'Featured Episode');
-        const rawMedia = ep.mediaUrl || ep.hlsUrl || ep.videoUrl || '';
+        const rawMedia = resolveEpisodeVideoUrl(ep);
 
         return `
           <button type="button" class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
@@ -1200,33 +1192,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const cards = [...feed.querySelectorAll('.content-card')];
 
-        /* Prime the actual episode video frame for each card (never series cover poster) */
-        const primeEpisodeVideoFrame = (card) => {
-            if (!card || card.dataset.framePrimed === 'true') return;
+        /* Decode and paint the real opening scene frame from each episode's video */
+        cards.forEach((card, i) => {
             const mediaBox = card.querySelector('.card-media-box');
             const videoSrc = mediaBox?.dataset.videoSrc;
             const v = mediaBox?.querySelector('video');
             if (!videoSrc || !v) return;
-            card.dataset.framePrimed = 'true';
-
-            const cleanUrl = String(videoSrc).split('#')[0];
-            if (cleanUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
-                loadStreamIntoVideo(v, videoSrc, 2);
-                v.addEventListener('loadeddata', () => {
-                    if (!v._cardPlaying) {
-                        try { v.pause(); } catch (e) {}
-                    }
-                }, { once: true });
-            } else {
-                v.preload = 'metadata';
-                v.src = `${cleanUrl}#t=0.5`;
-                v.load();
-            }
-        };
-
-        /* Prime visible cards first, then stagger the rest lightly so zero RAM spike occurs */
-        cards.forEach((card, i) => {
-            setTimeout(() => primeEpisodeVideoFrame(card), i * 180);
+            setTimeout(() => primeStillOpeningFrame(v, videoSrc), i * 220);
         });
 
         if (!('IntersectionObserver' in window) || isConstrainedNetwork()) return;
