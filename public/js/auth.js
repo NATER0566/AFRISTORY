@@ -121,8 +121,34 @@ function redirect() { window.location.assign('/app.html'); }
 async function checkSession() {
     try { 
         const { response } = await request('/auth/me', null, 'GET'); 
-        if (response.ok) redirect(); 
-    } catch { /* Stay on public page */ }
+        if (response.ok) {
+            redirect();
+            return;
+        }
+    } catch { /* Proceed to check remembered login */ }
+
+    const justLoggedOutFromApp =
+        (document.referrer && document.referrer.includes('/app.html')) ||
+        new URLSearchParams(window.location.search).has('loggedOut');
+
+    if (justLoggedOutFromApp) return;
+
+    try {
+        const raw = localStorage.getItem(REMEMBER_STORAGE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (saved && saved.remember && saved.email && saved.password) {
+            const { response } = await request('/auth/login', {
+                email: saved.email,
+                password: saved.password,
+                rememberMe: true,
+                remember: true
+            }, 'POST');
+            if (response.ok) {
+                redirect();
+            }
+        }
+    } catch { /* Stay on public page if auto-login fails */ }
 }
 
 const safeImage = (value, width = 800) => {
