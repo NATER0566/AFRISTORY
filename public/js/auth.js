@@ -1,5 +1,6 @@
 const API = '/api';
 const jsonHeaders = { 'Content-Type': 'application/json' };
+const REMEMBER_STORAGE_KEY = 'afrostory_remember_login';
 
 const $ = id => document.getElementById(id);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -59,11 +60,49 @@ async function request(path, body = null, method = 'POST') {
     return { response, data };
 }
 
+function saveRememberedLogin(email, password, remember) {
+    try {
+        if (remember) {
+            localStorage.setItem(REMEMBER_STORAGE_KEY, JSON.stringify({
+                remember: true,
+                email,
+                password
+            }));
+        } else {
+            localStorage.removeItem(REMEMBER_STORAGE_KEY);
+        }
+    } catch (e) {}
+}
+
+function restoreRememberedLogin() {
+    try {
+        const raw = localStorage.getItem(REMEMBER_STORAGE_KEY);
+        const checkbox = $('remember-me');
+        const emailInput = $('login-email');
+        const passwordInput = $('login-password');
+        if (!raw) {
+            if (checkbox) checkbox.checked = false;
+            return;
+        }
+        const saved = JSON.parse(raw);
+        if (saved && saved.remember) {
+            if (checkbox) checkbox.checked = true;
+            if (emailInput && saved.email) emailInput.value = saved.email;
+            if (passwordInput && saved.password) passwordInput.value = saved.password;
+        } else {
+            if (checkbox) checkbox.checked = false;
+        }
+    } catch (e) {}
+}
+
 function show(mode) {
     ['login', 'register', 'forgot', 'reset', 'verify', 'pin'].forEach(name => {
         const form = $(`${name}-form`);
         if (form) form.classList.toggle('hidden', name !== mode);
     });
+    if (mode === 'login') {
+        restoreRememberedLogin();
+    }
 }
 
 function alertMessage(icon, title) {
@@ -483,7 +522,8 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
 // DOM CONTENT LOADED - INITIALIZE ALL
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
-    
+    restoreRememberedLogin();
+
     if (window.location.pathname === '/' || window.location.pathname === '/index.html') {
         checkSession();
     }
@@ -570,6 +610,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // --- Remember Me Checkbox Toggle ---
+    $('remember-me')?.addEventListener('change', event => {
+        if (!event.target.checked) {
+            saveRememberedLogin('', '', false);
+        }
+    });
+
     // --- Form Submissions ---
     $('reg-password')?.addEventListener('input', event => {
         const value = event.target.value;
@@ -596,6 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
         event.preventDefault();
         const email = $('login-email').value.trim().toLowerCase();
         const password = $('login-password').value;
+        const rememberMe = Boolean($('remember-me')?.checked);
         
         if (!emailOk(email)) {
             alertMessage('error', 'Please enter a valid email address.');
@@ -612,9 +660,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if(btn) { btn.disabled = true; btn.innerHTML = 'Signing in...'; }
         
         try {
-            const { response, data } = await request('/auth/login', { email, password, rememberMe: $('remember-me')?.checked }, 'POST');
+            const { response, data } = await request('/auth/login', { email, password, rememberMe, remember: rememberMe }, 'POST');
             
             if (response.ok) {
+                saveRememberedLogin(email, password, rememberMe);
                 redirect();
             } else if (response.status === 403 && data.code === 'UNVERIFIED') {
                 show('verify');
@@ -716,6 +765,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const { response, data } = await request('/auth/reset-password', { email: currentAuthEmail, code, newPassword }, 'POST');
             
             if (response.ok) {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(REMEMBER_STORAGE_KEY) || 'null');
+                    if (saved && saved.remember && saved.email === currentAuthEmail) {
+                        saveRememberedLogin(currentAuthEmail, newPassword, true);
+                    }
+                } catch (e) {}
                 show('login');
                 alertMessage('success', data.message || 'Password updated');
             } else {
