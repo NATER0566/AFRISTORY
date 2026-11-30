@@ -41,8 +41,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700;800;900&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   
   <script>
@@ -137,9 +137,9 @@
       align-items: center;
       justify-content: space-between;
       padding: 12px 24px;
-      background: rgba(11, 11, 13, 0.9);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: rgba(11, 11, 13, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       gap: 16px;
     }
@@ -162,7 +162,7 @@
       min-height: 44px; padding: 0 22px; border-radius: 10px;
       font-size: 14px; font-weight: 800; letter-spacing: 0.02em;
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: all 0.2s ease;
     }
     .btn-outline { border: 1.5px solid var(--gold); color: var(--gold); background: rgba(245, 184, 46, 0.06); }
     .btn-outline:hover { background: var(--gold); color: #0B0B0D; transform: translateY(-1px); }
@@ -189,7 +189,7 @@
       .btn-outline, .btn-solid { padding: 0 10px; font-size: 11px; }
     }
 
-    /* ================= MAIN HERO (FULL-WIDTH WITH SMALL MARGIN) ================= */
+    /* ================= MAIN HERO (ALMOST FULL SCREEN WIDTH) ================= */
     .afrostory-hero {
       position: relative; width: 100%; min-height: 540px;
       padding: 76px 24px 64px;
@@ -251,7 +251,7 @@
       background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
       color: #fff; font-size: 16px; font-weight: 900; letter-spacing: 0.01em;
       box-shadow: 0 14px 34px rgba(249, 115, 22, 0.42);
-      transition: all 0.22s ease;
+      transition: all 0.2s ease;
     }
     .hero-primary:hover { transform: translateY(-2px); box-shadow: 0 18px 40px rgba(249, 115, 22, 0.58); }
     .hero-primary svg { width: 19px; height: 19px; }
@@ -259,7 +259,7 @@
     .hero-secondary {
       display: inline-flex; align-items: center; gap: 9px;
       padding: 14px 22px; border: 1.5px solid rgba(255, 255, 255, 0.28);
-      background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(8px);
+      background: rgba(255, 255, 255, 0.05);
       border-radius: 10px; color: #FFFFFF; text-decoration: none;
       font-size: 15px; font-weight: 800; transition: 0.2s ease;
     }
@@ -276,14 +276,10 @@
     .hero-brand-panel {
       width: 360px; min-width: 360px; display: flex; flex-direction: column; gap: 20px;
       padding: 28px; border: 1px solid rgba(245, 184, 46, 0.32); border-radius: 20px;
-      background: linear-gradient(155deg, rgba(28, 28, 34, 0.92), rgba(15, 15, 19, 0.96));
-      backdrop-filter: blur(16px);
+      background: linear-gradient(155deg, rgba(28, 28, 34, 0.94), rgba(15, 15, 19, 0.98));
       box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
     }
     .hero-brand-top { display: flex; align-items: center; gap: 18px; }
-    .hero-brand-name { font-family: 'Space Grotesk', sans-serif; font-size: 27px; font-weight: 900; letter-spacing: 0.5px; }
-    .hero-brand-name span { color: #fff; }
-    .hero-brand-name strong { color: var(--gold); }
     .hero-inside-list {
       list-style: none; padding: 16px 0 0; margin: 0;
       border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -304,7 +300,7 @@
       .hero-primary, .hero-secondary { width: 100%; justify-content: center; }
     }
 
-    /* ================= 2. PROMOTIONAL IMAGE SLIDESHOW (ALMOST FULL SCREEN WIDTH + PORTABLE HEIGHT) ================= */
+    /* ================= 2. PROMOTIONAL IMAGE SLIDESHOW (FULL WIDTH + PORTABLE HEIGHT + ZERO BLACK BARS) ================= */
     .carousel-section { padding: 36px 24px; background: var(--bg-base); }
     .carousel-header {
       width: 100%; max-width: 1360px; margin: 0 auto 16px;
@@ -328,14 +324,10 @@
       align-items: stretch;
       width: 100%;
       background: #141418;
-      background-image: none !important;
     }
     .carousel-slide.active {
       display: flex;
       z-index: 2;
-    }
-    .carousel-overlay {
-      display: none !important;
     }
     .carousel-img-stage {
       position: relative;
@@ -357,8 +349,7 @@
       z-index: 1;
       pointer-events: none;
     }
-    .carousel-stage-img,
-    .carousel-mobile-banner {
+    .carousel-stage-img {
       position: relative;
       z-index: 2;
       display: block;
@@ -399,7 +390,7 @@
 
     .carousel-nav {
       position: absolute; top: 12px; z-index: 12;
-      background: rgba(11,11,13,0.84);
+      background: rgba(11,11,13,0.86);
       color: #FFFFFF; border: 1.5px solid rgba(255,255,255,0.32);
       width: 38px; height: 38px; display: flex; align-items: center; justify-content: center;
       border-radius: 50%; transition: 0.2s;
@@ -414,23 +405,14 @@
 
     @media (max-width: 768px) {
       .carousel-section { padding: 28px 8px; }
-      .carousel-stage-img,
-      .carousel-mobile-banner {
-        max-height: 300px;
-      }
-      .carousel-content {
-        padding: 16px 14px 38px;
-      }
-      .carousel-nav {
-        top: 10px;
-        width: 34px;
-        height: 34px;
-      }
+      .carousel-stage-img { max-height: 300px; }
+      .carousel-content { padding: 16px 14px 38px; }
+      .carousel-nav { top: 10px; width: 34px; height: 34px; }
       .carousel-nav.prev { right: 50px; }
       .carousel-nav.next { right: 10px; }
     }
 
-    /* ================= 1 & 3. FEATURED VIDEO SHOWCASE (PORTABLE HEIGHT, UNCROPPED + LIGHTWEIGHT AMBIENT FILL) ================= */
+    /* ================= 1 & 3. FEATURED VIDEO SHOWCASE (PORTABLE HEIGHT, UNCROPPED, AUTO-HIDE PLAY) ================= */
     .video-showcase-section { padding: 36px 24px; background: var(--bg-base); }
     .video-showcase-heading {
       width: 100%; max-width: 1360px; margin: 0 auto 18px;
@@ -483,7 +465,6 @@
       z-index: 2;
     }
 
-    /* Portable height video stage: 100% of video visible + static one-shot ambient fill (zero GPU blur strain) */
     .video-media-stage {
       position: relative;
       width: 100%;
@@ -492,6 +473,7 @@
       align-items: center;
       justify-content: center;
       background: radial-gradient(circle at 50% 45%, #231d13 0%, #141418 75%);
+      cursor: pointer;
     }
     .video-ambient-bg {
       position: absolute;
@@ -522,11 +504,6 @@
       display: block;
     }
 
-    .video-carousel-overlay,
-    .video-showcase-slide::after {
-      display: none !important;
-    }
-
     /* Visitor 15-Second Preview Gate Lock Overlay */
     .visitor-preview-lock {
       position: absolute;
@@ -548,11 +525,10 @@
       display: none !important;
     }
 
-    /* Guaranteed Play Button Auto-Hide When Video Is Playing (Watch Now & Featured Announcements) */
+    /* Hide center play button completely while video is playing */
     .video-showcase-slide.video-playing .play-pause-btn,
-    .video-showcase-slide.video-playing .video-play-btn,
-    .video-showcase-slide[data-is-playing="true"] .play-pause-btn,
-    .video-showcase-slide[data-is-playing="true"] .video-play-btn {
+    .video-showcase-slide.video-playing .video-play-btn {
+      display: none !important;
       opacity: 0 !important;
       visibility: hidden !important;
       pointer-events: none !important;
@@ -575,7 +551,7 @@
       justify-content: center;
       border: 3px solid rgba(255,255,255,0.65);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
-      transition: background-color 0.18s ease, opacity 0.18s ease, visibility 0.18s ease;
+      transition: background-color 0.18s ease;
     }
     .play-pause-btn:hover,
     .video-play-btn:hover { background: #FFFFFF; }
@@ -678,7 +654,7 @@
       font-weight: 900;
       letter-spacing: 0.02em;
       box-shadow: 0 8px 22px rgba(249, 115, 22, 0.35);
-      transition: all 0.22s ease;
+      transition: all 0.2s ease;
     }
     .showcase-trap-btn:hover {
       transform: translateY(-2px);
@@ -712,18 +688,11 @@
       .video-showcase-section { padding: 30px 8px; }
       .video-showcase { border-radius: 14px; }
       .video-showcase-slide video,
-      .video-showcase-slide img {
-        max-height: 350px;
-      }
+      .video-showcase-slide img { max-height: 350px; }
       .video-skeleton-frame,
-      .visitor-preview-lock {
-        height: 350px;
-      }
+      .visitor-preview-lock { height: 350px; }
       .play-pause-btn,
-      .video-play-btn {
-        width: 50px;
-        height: 50px;
-      }
+      .video-play-btn { width: 50px; height: 50px; }
       .video-carousel-content,
       .video-showcase-content { padding: 14px 14px 10px; }
       .showcase-trap-cta {
@@ -735,7 +704,7 @@
       .showcase-trap-sub { text-align: center; }
     }
 
-    /* ================= 4. TRENDING EPISODES CARDS (PORTABLE HEIGHT + ON-DEMAND SINGLE DECODER) ================= */
+    /* ================= 4. TRENDING EPISODES CARDS ================= */
     .section-container { padding: 26px 24px 36px; max-width: 1360px; margin: 0 auto; width: 100%; }
     .section-title {
       font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.55rem, 3vw, 2.15rem);
@@ -751,7 +720,7 @@
       flex: 0 0 225px; 
       scroll-snap-align: start; 
       cursor: pointer; 
-      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease; 
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease; 
       position: relative; 
       border-radius: 14px; 
       overflow: hidden;
@@ -766,7 +735,7 @@
     .card-media-box {
       position: relative;
       width: 100%;
-      height: 290px;
+      height: 280px;
       overflow: hidden;
       display: flex;
       align-items: center;
@@ -777,20 +746,15 @@
     .content-card video {
       position: relative;
       z-index: 2;
-      width: auto;
-      max-width: 100%;
-      height: auto;
-      max-height: 290px;
+      width: 100%;
+      height: 100%;
       display: block;
-      margin: 0 auto;
-      object-fit: contain;
+      object-fit: cover;
     }
     .content-card.is-card-playing .card-play-btn {
-      opacity: 0 !important;
-      visibility: hidden !important;
+      display: none !important;
     }
 
-    /* Compact bottom card body */
     .card-overlay { 
       position: relative;
       background: #141418; 
@@ -813,7 +777,7 @@
       background: rgba(245, 184, 46, 0.92); color: #0B0B0D;
       width: 44px; height: 44px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      opacity: 0.94; transition: 0.25s;
+      opacity: 0.94; transition: 0.2s;
       box-shadow: 0 8px 22px rgba(0,0,0,0.65);
       pointer-events: none;
     }
@@ -822,15 +786,12 @@
     @media (max-width: 768px) {
       .section-container { padding: 24px 8px 32px; }
       .content-card { flex: 0 0 198px; min-width: 194px; }
-      .card-media-box { height: 270px; }
-      .content-card img,
-      .content-card video { max-height: 270px; }
+      .card-media-box { height: 260px; }
       .card-title { font-size: 15px; }
       .card-overlay { padding: 11px 12px 13px; }
       .card-play-btn { width: 42px; height: 42px; }
     }
 
-    /* Dark cinema skeleton pulse while live video loads */
     @keyframes cinemaPulse {
       0%, 100% { background-color: #121216; }
       50% { background-color: #1B1B22; }
@@ -843,7 +804,7 @@
     .category-card {
       background: #16161A; border: 1.5px solid rgba(255, 255, 255, 0.12);
       padding: 22px 16px; border-radius: 14px; text-align: center;
-      cursor: pointer; transition: 0.22s; display: flex; flex-direction: column; align-items: center;
+      cursor: pointer; transition: 0.2s; display: flex; flex-direction: column; align-items: center;
     }
     .category-card:hover { border-color: var(--gold); background: #1F1F26; transform: translateY(-4px); }
     .category-card svg { margin-bottom: 10px; color: var(--gold); transition: transform 0.2s; }
@@ -851,7 +812,7 @@
     .category-card span { font-weight: 800; font-size: 14.5px; color: #FFFFFF; }
 
     /* ================= AUTH MODAL ================= */
-    .auth-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); backdrop-filter: blur(10px); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 12px; opacity: 0; transition: opacity 0.3s ease; }
+    .auth-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); backdrop-filter: blur(8px); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 12px; opacity: 0; transition: opacity 0.25s ease; }
     .auth-modal-overlay.active { display: flex; opacity: 1; }
     .auth-modal-box { background: #16161A; border: 1.5px solid rgba(245, 184, 46, 0.3); border-radius: 18px; width: 100%; max-width: 920px; display: flex; overflow: hidden; position: relative; box-shadow: 0 28px 65px rgba(0, 0, 0, 0.9); max-height: 92vh; }
     
@@ -868,7 +829,7 @@
     }
 
     /* AUTH FORMS CSS */
-    .auth-form{animation:rise .35s ease}@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+    .auth-form{animation:rise .3s ease}@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
     .field{background:#0B0B0D;border:1.5px solid #333;border-radius:8px;padding:.9rem 1rem;width:100%;color:#FFFFFF;font-weight:500;display: block; box-sizing: border-box;}
     .field:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,184,46,0.18)}
     .password-field{position:relative}
@@ -882,35 +843,18 @@
     .bar{height:5px;flex:1;background:#333;border-radius:9px}
     
     /* MOBILE-SAFE SWEETALERT2 POPUPS */
-    .swal2-container {
-      z-index: 9999 !important;
-      padding: 12px !important;
+    .swal2-container { z-index: 9999 !important; padding: 12px !important; }
+    .swal2-popup, .swal2-popup.big-alert {
+      width: auto !important; max-width: min(440px, calc(100vw - 24px)) !important;
+      padding: 1.25rem 1.35rem !important; font-size: 0.95rem !important;
+      border-radius: 14px !important; box-sizing: border-box !important;
+      overflow-wrap: anywhere !important; word-break: break-word !important;
     }
-    .swal2-popup,
-    .swal2-popup.big-alert {
-      width: auto !important;
-      max-width: min(440px, calc(100vw - 24px)) !important;
-      padding: 1.25rem 1.35rem !important;
-      font-size: 0.95rem !important;
-      border-radius: 14px !important;
-      box-sizing: border-box !important;
-      overflow-wrap: anywhere !important;
-      word-break: break-word !important;
+    .swal2-title, .swal2-title.big-title {
+      font-size: 1.15rem !important; line-height: 1.38 !important; padding: 0.4rem 0 0 !important;
+      overflow-wrap: anywhere !important; word-break: break-word !important;
     }
-    .swal2-title,
-    .swal2-title.big-title {
-      font-size: 1.15rem !important;
-      line-height: 1.38 !important;
-      padding: 0.4rem 0 0 !important;
-      overflow-wrap: anywhere !important;
-      word-break: break-word !important;
-    }
-    .swal2-html-container {
-      font-size: 0.92rem !important;
-      line-height: 1.45 !important;
-      overflow-wrap: anywhere !important;
-      word-break: break-word !important;
-    }
+    .swal2-html-container { font-size: 0.92rem !important; line-height: 1.45 !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 
     /* ================= FOOTER ================= */
     .public-footer { background: #070709; border-top: 1px solid rgba(255,255,255,0.1); padding: 56px 24px 60px; margin-top: 32px; }
@@ -937,11 +881,11 @@
 </head>
 <body>
 
-  <!-- ================= PREMIERE WELCOME RIBBON ================= -->
+  <!-- ================= PREMIERE RIBBON ================= -->
   <div class="premiere-ribbon">
-    <span class="ribbon-pill">FREE ACCESS</span>
-    <span>Join AfroStory free &amp; unlock full episodes<span class="hide-xs"> + daily Story Coin rewards</span></span>
-    <button type="button" data-open-auth="register" data-track-cta="top-ribbon">Enter Inside →</button>
+    <span class="ribbon-pill">ORIGINAL CINEMA</span>
+    <span>Stream African original series, films &amp; cultural epics<span class="hide-xs"> across the continent</span></span>
+    <button type="button" data-open-auth="register">Create Account →</button>
   </div>
 
   <!-- ================= HEADER ================= -->
@@ -953,8 +897,8 @@
       </div>
     </a>
     <div class="header-actions">
-      <button class="btn-outline" data-open-auth="login" data-track-cta="header-login">Sign In</button>
-      <button class="btn-solid" data-open-auth="register" data-track-cta="header-register">Join Free</button>
+      <button class="btn-outline" data-open-auth="login">Sign In</button>
+      <button class="btn-solid" data-open-auth="register">Join Free</button>
     </div>
   </header>
 
@@ -971,7 +915,7 @@
           Stream gripping African originals, serialized dramas, folklore, and documentaries created directly by storytellers across the continent.
         </p>
         <div class="hero-actions">
-          <button class="hero-primary" data-open-auth="register" data-track-cta="hero-primary">
+          <button class="hero-primary" data-open-auth="register">
             <i data-lucide="play" fill="currentColor"></i>
             Start Watching Free
           </button>
@@ -981,8 +925,8 @@
           </button>
         </div>
         <div class="hero-proof-strip">
-          <span><i data-lucide="check-circle-2" width="16"></i> Free Instant Sign-Up</span>
-          <span><i data-lucide="coins" width="16"></i> Earn Free Daily Coins</span>
+          <span><i data-lucide="check-circle-2" width="16"></i> Free Registration</span>
+          <span><i data-lucide="coins" width="16"></i> Daily Story Coin Rewards</span>
           <span><i data-lucide="film" width="16"></i> New Episodes Weekly</span>
         </div>
       </div>
@@ -994,28 +938,28 @@
             <div class="brand-text" style="font-size: 26px; line-height: 1;">
               <span class="brand-text-afro">AFRO</span><span class="brand-text-story">STORY</span>
             </div>
-            <p class="mt-1 text-slate-300 text-xs font-bold uppercase tracking-wider">Inside Member Vault</p>
+            <p class="mt-1 text-slate-300 text-xs font-bold uppercase tracking-wider">Member Streaming Pass</p>
           </div>
         </div>
         <ul class="hero-inside-list">
           <li><i data-lucide="unlock" class="text-accent" width="16"></i> Full episodes &amp; serialized cliffhangers</li>
-          <li><i data-lucide="gift" class="text-accent" width="16"></i> Daily check-in &amp; ad-unlock Story Coins</li>
+          <li><i data-lucide="gift" class="text-accent" width="16"></i> Daily check-in &amp; Story Coin rewards</li>
           <li><i data-lucide="tv" class="text-accent" width="16"></i> Tiv, Yoruba, Igbo, Hausa &amp; Pan-African cinema</li>
         </ul>
-        <button class="btn-solid w-full" data-open-auth="register" data-track-cta="hero-vault-card">Create Free Account</button>
+        <button class="btn-solid w-full" data-open-auth="register">Create Free Account</button>
       </div>
     </div>
   </section>
 
-  <!-- ================= 1. WATCH NOW (15-SECOND VIP PREVIEW, SMART LOW-DATA ENGINE) ================= -->
+  <!-- ================= 1. WATCH NOW (15-SECOND SCENE PREVIEW, CRASH-PROOF SINGLE DECODER) ================= -->
   <section class="video-showcase-section" id="top-trending-videos">
     <div class="video-showcase-heading">
       <div>
         <span class="showcase-eyebrow">LIVE PREMIERE PREVIEW</span>
         <h2>Watch Now</h2>
-        <p>15-second exclusive scene previews — create a free VIP account to watch full episodes inside.</p>
+        <p>15-second scene previews — sign in or create an account to watch full episodes.</p>
       </div>
-      <button class="btn-outline" data-open-auth="register" data-track-cta="trending-heading-cta">Unlock Full Library →</button>
+      <button class="btn-outline" data-open-auth="register">Explore Full Catalog →</button>
     </div>
 
     <div class="video-showcase" id="trending-video-slideshow">
@@ -1032,24 +976,24 @@
         </div>
       </div>
 
-      <!-- VISITOR 15-SECOND FULL-EPISODE UNLOCK GATE -->
+      <!-- VISITOR 15-SECOND FULL-EPISODE UNLOCK OVERLAY -->
       <div id="visitor-preview-lock" class="visitor-preview-lock hidden">
-        <span style="padding: 5px 12px; border-radius: 999px; background: rgba(245, 184, 46, 0.2); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">15S SCENE PREVIEW</span>
+        <span style="padding: 5px 12px; border-radius: 999px; background: rgba(245, 184, 46, 0.2); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">15S EXCLUSIVE PREVIEW</span>
         <h3 style="font-family: 'Space Grotesk', sans-serif; font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 900; color: #fff; margin: 0;">Continue Watching the Full Episode</h3>
-        <p style="max-width: 440px; color: #E2E8F0; font-size: 13px; line-height: 1.45; margin: 0;">Unlock the complete episode and full AfroStory originals library free with your member pass.</p>
+        <p style="max-width: 440px; color: #E2E8F0; font-size: 13px; line-height: 1.45; margin: 0;">Join AfroStory to watch the complete episode and explore our full originals catalog.</p>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px;">
-          <button type="button" class="btn-solid" data-open-auth="register" data-track-cta="preview-lock-register">Unlock Full Episode →</button>
-          <button type="button" class="btn-outline" data-open-auth="login" data-track-cta="preview-lock-login">Sign In</button>
+          <button type="button" class="btn-solid" data-open-auth="register">Unlock Full Episode →</button>
+          <button type="button" class="btn-outline" data-open-auth="login">Sign In</button>
           <button type="button" id="replay-visitor-preview-btn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); color: #CBD5E1; border-radius: 10px; padding: 0 12px; min-height: 38px; font-size: 12px; font-weight: 700;">↻ Replay</button>
         </div>
       </div>
 
       <div class="showcase-trap-cta">
-        <button type="button" class="showcase-trap-btn" data-open-auth="register" data-track-cta="trending-video-trap">
+        <button type="button" class="showcase-trap-btn" data-open-auth="register">
           <i data-lucide="play" fill="currentColor" width="17" height="17"></i>
-          Watch Full Episode Inside
+          Watch Full Episode
         </button>
-        <span class="showcase-trap-sub">VIP Member Pass • Free Instant Access</span>
+        <span class="showcase-trap-sub">AfroStory Originals • Member Access</span>
       </div>
 
       <button class="video-showcase-nav prev" id="trend-vid-prev" aria-label="Previous video"><i data-lucide="chevron-left"></i></button>
@@ -1066,14 +1010,14 @@
       <div id="image-slides-track" class="carousel-track">
         <div class="carousel-slide active">
           <div class="carousel-img-stage">
-            <img class="carousel-img-backdrop" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=1400&q=80" alt="" aria-hidden="true">
-            <img class="carousel-stage-img" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=1400&q=80" alt="Explore African Stories">
+            <img class="carousel-img-backdrop" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=960&q=65" alt="" aria-hidden="true">
+            <img class="carousel-stage-img" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=960&q=65" alt="Explore African Stories">
           </div>
           <div class="carousel-content text-left">
             <span class="inline-block w-fit mb-2 px-3 py-1 rounded bg-accent/20 border border-accent/50 text-accent text-xs font-black tracking-widest uppercase">EXCLUSIVE ORIGINALS</span>
             <h2>Explore African Stories</h2>
             <p>Join thousands of viewers discovering original series, cultural epics, and bold filmmakers across Africa.</p>
-            <button class="btn-solid inline-flex self-start" data-open-auth="register" data-track-cta="promo-image-cta">Join Free &amp; Explore</button>
+            <button class="btn-solid inline-flex self-start" data-open-auth="register">Join Free &amp; Explore</button>
           </div>
         </div>
       </div>
@@ -1084,13 +1028,13 @@
     </div>
   </section>
 
-  <!-- ================= 3. FEATURED ANNOUNCEMENTS (AUTO-HIDING PLAY ACTION + CRASH-PROOF SINGLE DECODER) ================= -->
+  <!-- ================= 3. FEATURED ANNOUNCEMENTS (AUTO-HIDING PLAY ACTION, SINGLE DECODER) ================= -->
   <section class="video-showcase-section" style="padding-top: 24px; border-top: 1px solid rgba(255,255,255,0.08);" id="featured-announcements">
     <div class="video-showcase-heading">
       <div>
         <span class="showcase-eyebrow">SPOTLIGHT TRAILERS</span>
         <h2>Featured Announcements</h2>
-        <p>Official trailers, creator premieres, and exclusive drops happening inside AfroStory.</p>
+        <p>Official trailers, creator premieres, and exclusive drops across AfroStory.</p>
       </div>
     </div>
 
@@ -1103,17 +1047,17 @@
           <div class="video-carousel-content">
             <span class="badge">PLATFORM PREMIERE</span>
             <h3>New Stories Added Weekly</h3>
-            <p>Sign up free to unlock full episodes, earn reward coins, and follow your favorite African creators.</p>
+            <p>Sign up free to watch full episodes, earn Story Coins, and follow your favorite African creators.</p>
           </div>
         </div>
       </div>
 
       <div class="showcase-trap-cta">
-        <button type="button" class="showcase-trap-btn" data-open-auth="register" data-track-cta="promo-video-trap">
+        <button type="button" class="showcase-trap-btn" data-open-auth="register">
           <i data-lucide="unlock" width="17" height="17"></i>
-          Unlock Inside Now
+          Explore Full Series
         </button>
-        <span class="showcase-trap-sub">Instant VIP Access • Free</span>
+        <span class="showcase-trap-sub">Official Spotlight • AfroStory</span>
       </div>
 
       <button class="video-showcase-nav prev" id="vid-slide-prev" aria-label="Previous video"><i data-lucide="chevron-left"></i></button>
@@ -1122,24 +1066,24 @@
     </div>
   </section>
 
-  <!-- ================= 4. TRENDING CONTENT GRID (ZERO-DATA LAZY SINGLE-DECODER CARDS) ================= -->
+  <!-- ================= 4. TRENDING EPISODES ================= -->
   <section class="section-container" id="trending-now">
     <div class="flex flex-wrap items-end justify-between gap-3 mb-2">
       <div>
         <h2 class="section-title"><i data-lucide="trending-up" class="text-accent"></i> Trending Episodes</h2>
-        <p class="scroll-hint"><i data-lucide="arrow-right-circle" width="16" class="text-accent"></i> Tap any story card to preview &amp; unlock inside</p>
+        <p class="scroll-hint"><i data-lucide="arrow-right-circle" width="16" class="text-accent"></i> Select any episode to start watching</p>
       </div>
-      <button class="btn-solid mb-3" data-open-auth="register" data-track-cta="trending-grid-cta">See All Inside →</button>
+      <button class="btn-solid mb-3" data-open-auth="register">Browse All Episodes →</button>
     </div>
     
     <div class="horizontal-scroll" id="trending-feed">
       <div class="content-card text-left" data-open-auth="register">
         <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">LOADING EPISODE</span>
-          <h3 class="card-title">AfroStory Original</h3>
+          <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">AFROSTORY</span>
+          <h3 class="card-title">Featured Episode</h3>
           <div class="card-meta">
-            <span class="truncate pr-2">Preparing scene...</span>
+            <span class="truncate pr-2">Loading series...</span>
             <span class="text-accent font-extrabold">Watch →</span>
           </div>
         </div>
@@ -1148,10 +1092,10 @@
       <div class="content-card text-left" data-open-auth="register">
         <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
-          <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">LOADING EPISODE</span>
-          <h3 class="card-title">AfroStory Original</h3>
+          <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">AFROSTORY</span>
+          <h3 class="card-title">Featured Episode</h3>
           <div class="card-meta">
-            <span class="truncate pr-2">Preparing scene...</span>
+            <span class="truncate pr-2">Loading series...</span>
             <span class="text-accent font-extrabold">Watch →</span>
           </div>
         </div>
@@ -1162,7 +1106,7 @@
   <!-- ================= BROWSE CATEGORIES ================= -->
   <section class="section-container">
     <h2 class="section-title"><i data-lucide="compass" class="text-accent"></i> Browse Categories</h2>
-    <p class="scroll-hint">Select a genre to jump straight into our full member catalog</p>
+    <p class="scroll-hint">Select a genre to explore our full streaming catalog</p>
     <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
       <div class="category-card" data-open-auth="register"><i data-lucide="theater" width="30" height="30"></i><span>Drama</span></div>
       <div class="category-card" data-open-auth="register"><i data-lucide="smile" width="30" height="30"></i><span>Comedy</span></div>
@@ -1177,18 +1121,18 @@
   <section class="section-container my-4">
     <div class="w-full bg-surface p-6 md:p-10 rounded-2xl border border-gray-800 relative overflow-hidden">
       <div class="absolute top-0 right-0 opacity-5 w-64 h-64 pointer-events-none"><i data-lucide="play-circle" width="100%" height="100%"></i></div>
-      <span class="inline-block mb-3 text-xs font-black tracking-widest uppercase text-accent">WHY MILLIONS LOVE AFRICAN CINEMA</span>
+      <span class="inline-block mb-3 text-xs font-black tracking-widest uppercase text-accent">AFRICAN DIGITAL STORYTELLING</span>
       <h2 class="text-2xl md:text-4xl font-display font-black mb-5 text-white relative z-10">Your Story, Your Platform</h2>
       <div class="text-slate-200 text-base md:text-lg font-medium leading-relaxed space-y-4 relative z-10">
         <p>
           AfroStory is a digital streaming platform dedicated entirely to authentic African narratives. We believe that the stories of the continent deserve a global stage, untainted by stereotypes.
         </p>
         <p>
-          From urban thrillers to rich traditional folklore and insightful documentaries, AfroStory connects you directly with talented African creators. Watch original series, unlock episodes with free daily coins, and explore a growing library of continental cinema.
+          From urban thrillers to rich traditional folklore and insightful documentaries, AfroStory connects you directly with talented African creators. Watch original series, unlock episodes with daily Story Coins, and explore a growing library of continental cinema.
         </p>
       </div>
       <div class="mt-6 relative z-10">
-        <button class="btn-solid" data-open-auth="register" data-track-cta="about-cta">Create Your Free Account</button>
+        <button class="btn-solid" data-open-auth="register">Create Free Account</button>
       </div>
     </div>
   </section>
@@ -1199,9 +1143,9 @@
       <div class="mb-5 md:mb-0 text-center md:text-left">
         <span class="inline-block mb-2 px-3 py-1 rounded-full bg-black/25 text-white text-xs font-black tracking-wider uppercase">CREATOR STUDIO</span>
         <h2 class="text-2xl md:text-4xl font-display font-black text-white mb-2">Are you a Storyteller?</h2>
-        <p class="text-white font-semibold text-base md:text-lg">Publish your series, grow your fanbase, and monetize every view on AfroStory.</p>
+        <p class="text-white font-semibold text-base md:text-lg">Publish your series, grow your audience, and monetize every view on AfroStory.</p>
       </div>
-      <button class="bg-black text-white px-7 py-4 rounded-xl font-black text-base whitespace-nowrap hover:bg-gray-900 transition shadow-xl" data-open-auth="register" data-track-cta="creator-banner-cta">Join Creator Studio →</button>
+      <button class="bg-black text-white px-7 py-4 rounded-xl font-black text-base whitespace-nowrap hover:bg-gray-900 transition shadow-xl" data-open-auth="register">Join Creator Studio →</button>
     </div>
   </section>
 
@@ -1216,11 +1160,11 @@
         </div>
         <div class="bg-surface p-5 md:p-6 rounded-xl border border-gray-800">
           <h3 class="font-extrabold text-lg text-accent mb-2">Is it free to register and watch?</h3>
-          <p class="text-base text-slate-300 font-medium">Yes. Creating an account is completely free, and you can watch free previews, earn daily Story Coins, or unlock premium episodes anytime inside the app.</p>
+          <p class="text-base text-slate-300 font-medium">Yes. Creating an account is completely free, and you can watch previews, earn daily Story Coins, or unlock full episodes anytime on AfroStory.</p>
         </div>
         <div class="bg-surface p-5 md:p-6 rounded-xl border border-gray-800">
           <h3 class="font-extrabold text-lg text-accent mb-2">How do I become a creator?</h3>
-          <p class="text-base text-slate-300 font-medium">Create a free user account, navigate to the Creator Studio section inside, and submit your creator application for fast admin approval.</p>
+          <p class="text-base text-slate-300 font-medium">Create a free user account, navigate to the Creator Studio section, and submit your creator application for admin approval.</p>
         </div>
       </div>
     </div>
@@ -1293,11 +1237,11 @@
               <span class="brand-text-afro">AFRO</span><span class="brand-text-story">STORY</span>
             </div>
           </div>
-          <span class="inline-block mb-3 px-3 py-1 rounded bg-accent/20 border border-accent/40 text-accent text-xs font-black uppercase tracking-wider">FREE VIP MEMBER ACCESS</span>
+          <span class="inline-block mb-3 px-3 py-1 rounded bg-accent/20 border border-accent/40 text-accent text-xs font-black uppercase tracking-wider">MEMBER ACCESS</span>
           <h2 class="text-2xl font-display font-black text-white mb-2">The Home of African Stories.</h2>
           <ul class="space-y-3 mt-6 text-slate-200 text-sm font-semibold">
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="text-accent" width="18"></i> Full HD Serialized Dramas</li>
-            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="text-accent" width="18"></i> Earn Free Daily Story Coins</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="text-accent" width="18"></i> Serialized African Dramas</li>
+            <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="text-accent" width="18"></i> Earn Daily Story Coins</li>
             <li class="flex items-center gap-2"><i data-lucide="check-circle-2" class="text-accent" width="18"></i> Direct Support for African Creators</li>
           </ul>
         </div>
@@ -1403,594 +1347,6 @@
   
   <!-- LOAD SEPARATE JS LOGIC -->
   <script src="/js/auth.js"></script>
-
-  <!-- ================= 15S VIP PREVIEW, CRASH-PROOF SINGLE-DECODER ENGINE & ULTRA-LOW-DATA STREAMING ================= -->
-  <script>
-    (function () {
-      const VISITOR_PREVIEW_SECONDS = 15;
-      const CARD_PREVIEW_SECONDS = 4;
-      const CONN = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
-
-      function isLowDataMode() {
-        if (!CONN) return false;
-        if (CONN.saveData) return true;
-        const type = String(CONN.effectiveType || '').toLowerCase();
-        return type === 'slow-2g' || type === '2g';
-      }
-
-      function escHtml(val) {
-        return String(val == null ? '' : val)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-      }
-
-      /* Global Single-Decoder Media Arbiter: prevents multiple simultaneous video decoders (zero crashes & minimal data) */
-      const MediaArbiter = {
-        activeVideo: null,
-        claim(video) {
-          if (!video) return;
-          if (this.activeVideo && this.activeVideo !== video) {
-            try { this.activeVideo.pause(); } catch (e) {}
-          }
-          this.activeVideo = video;
-        },
-        release(video) {
-          if (this.activeVideo === video) {
-            this.activeVideo = null;
-          }
-        },
-        pauseAll(exceptVideo) {
-          document.querySelectorAll('video').forEach(v => {
-            if (v !== exceptVideo && !v.paused) {
-              try { v.pause(); } catch (e) {}
-            }
-          });
-        }
-      };
-
-      /* Capture any video play event globally so 2 videos can NEVER decode simultaneously */
-      document.addEventListener('play', (e) => {
-        const video = e.target;
-        if (video && video.tagName === 'VIDEO') {
-          MediaArbiter.claim(video);
-          MediaArbiter.pauseAll(video);
-        }
-      }, true);
-
-      /* Pause active playback immediately when tab/app goes to background */
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-          MediaArbiter.pauseAll(null);
-        }
-      });
-
-      function attachTouchSwipe(wrapperId, prevBtnId, nextBtnId) {
-        const wrapper = document.getElementById(wrapperId);
-        const prevBtn = document.getElementById(prevBtnId);
-        const nextBtn = document.getElementById(nextBtnId);
-        if (!wrapper || !prevBtn || !nextBtn) return;
-
-        let startX = 0;
-        wrapper.addEventListener('touchstart', (e) => {
-          startX = e.changedTouches[0].screenX;
-        }, { passive: true });
-
-        wrapper.addEventListener('touchend', (e) => {
-          const deltaX = e.changedTouches[0].screenX - startX;
-          if (Math.abs(deltaX) > 45) {
-            if (deltaX < 0) nextBtn.click();
-            else prevBtn.click();
-          }
-        }, { passive: true });
-      }
-
-      /* One-Shot Ambient Canvas: paints a single lightweight blurred frame once so 0% continuous CPU/GPU is used */
-      function attachOneShotAmbientCanvas(stage, video) {
-        if (!stage || !video) return;
-        let canvas = stage.querySelector('.video-ambient-bg');
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.className = 'video-ambient-bg';
-          canvas.width = 24;
-          canvas.height = 42;
-          canvas.setAttribute('aria-hidden', 'true');
-          stage.prepend(canvas);
-        }
-        if (video.dataset.ambientBound === 'true') return;
-        video.dataset.ambientBound = 'true';
-
-        let painted = false;
-        const paintOnce = () => {
-          if (painted || video.readyState < 2) return;
-          try {
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-            ctx.filter = 'blur(3px)';
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            painted = true;
-          } catch (e) {}
-        };
-
-        video.addEventListener('loadeddata', paintOnce, { once: true });
-        video.addEventListener('seeked', paintOnce, { once: true });
-      }
-
-      /* Sync Play/Pause Button Visibility on Showcase Slides (Fixes Featured Announcements & Watch Now play icon) */
-      function bindSlidePlaybackState(slide, video) {
-        if (!slide || !video || video.dataset.playStateBound === 'true') return;
-        video.dataset.playStateBound = 'true';
-
-        const updatePlayUi = () => {
-          const isPlaying = !video.paused && !video.ended && video.readyState >= 2;
-          slide.classList.toggle('video-playing', isPlaying);
-          slide.dataset.isPlaying = isPlaying ? 'true' : 'false';
-
-          slide.querySelectorAll('.play-pause-btn, .video-play-btn').forEach(btn => {
-            btn.style.opacity = isPlaying ? '0' : '1';
-            btn.style.visibility = isPlaying ? 'hidden' : 'visible';
-            btn.style.pointerEvents = isPlaying ? 'none' : 'auto';
-          });
-        };
-
-        ['play', 'playing', 'pause', 'ended', 'emptied', 'loadeddata'].forEach(evt => {
-          video.addEventListener(evt, updatePlayUi);
-        });
-
-        /* Crash & network error guard */
-        video.addEventListener('error', () => {
-          try { video.pause(); } catch (e) {}
-          MediaArbiter.release(video);
-          updatePlayUi();
-        });
-
-        /* Allow tapping directly on a playing video to pause cleanly without conflicting with auth.js */
-        video.addEventListener('click', (e) => {
-          if (!video.paused) {
-            e.stopPropagation();
-            try { video.pause(); } catch (err) {}
-          }
-        });
-
-        updatePlayUi();
-      }
-
-      /* Wrap each showcase video in .video-media-stage with portable height, low-data buffer & auto-hide play UI */
-      function wrapAndSizeShowcaseSlides(showcaseId, trackId) {
-        const showcase = document.getElementById(showcaseId);
-        const track = document.getElementById(trackId);
-        if (!showcase || !track) return;
-
-        let isShowcaseVisible = showcaseId === 'trending-video-slideshow';
-
-        const syncLockHeight = () => {
-          const lockOverlay = document.getElementById('visitor-preview-lock');
-          if (showcaseId === 'trending-video-slideshow' && lockOverlay && !lockOverlay.classList.contains('hidden')) {
-            const activeStage = track.querySelector('.video-showcase-slide.active .video-media-stage');
-            if (activeStage && activeStage.offsetHeight > 0) {
-              lockOverlay.style.height = activeStage.offsetHeight + 'px';
-            }
-          }
-        };
-
-        const syncSlides = () => {
-          track.querySelectorAll('.video-showcase-slide').forEach(slide => {
-            const video = slide.querySelector('video');
-            if (video) {
-              if (video.hasAttribute('poster')) video.removeAttribute('poster');
-              video.setAttribute('playsinline', '');
-              video.setAttribute('webkit-playsinline', '');
-              video.setAttribute('disablepictureinpicture', '');
-
-              let stage = slide.querySelector('.video-media-stage');
-              if (!stage) {
-                stage = document.createElement('div');
-                stage.className = 'video-media-stage';
-                slide.prepend(stage);
-                stage.appendChild(video);
-              }
-              attachOneShotAmbientCanvas(stage, video);
-              bindSlidePlaybackState(slide, video);
-
-              const playBtn = slide.querySelector('.play-pause-btn, .video-play-btn');
-              if (playBtn && playBtn.parentElement !== stage) stage.appendChild(playBtn);
-              const soundBtn = slide.querySelector('.slide-sound-btn');
-              if (soundBtn && soundBtn.parentElement !== stage) stage.appendChild(soundBtn);
-
-              if (video.dataset.aspectBound !== 'true') {
-                video.dataset.aspectBound = 'true';
-                video.addEventListener('loadedmetadata', syncLockHeight);
-              }
-            }
-
-            const isActive = slide.classList.contains('active');
-            if (video) {
-              if (!isActive || !isShowcaseVisible) {
-                try { video.pause(); } catch (e) {}
-                MediaArbiter.release(video);
-                video.preload = 'none';
-              } else {
-                video.preload = isLowDataMode() ? 'none' : 'metadata';
-                if (!isLowDataMode() && video.paused && video.dataset.previewEnded !== 'true' && video.dataset.userPaused !== 'true') {
-                  MediaArbiter.claim(video);
-                  video.play().catch(() => {});
-                }
-              }
-            }
-          });
-
-          syncLockHeight();
-        };
-
-        /* Viewport observer: pauses section video automatically when user scrolls away to save data & memory */
-        const sectionObserver = new IntersectionObserver((entries) => {
-          entries.forEach(entry => {
-            isShowcaseVisible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
-            const activeVideo = track.querySelector('.video-showcase-slide.active video');
-            if (!activeVideo) return;
-
-            if (isShowcaseVisible) {
-              if (!isLowDataMode() && activeVideo.paused && activeVideo.dataset.previewEnded !== 'true' && activeVideo.dataset.userPaused !== 'true') {
-                MediaArbiter.claim(activeVideo);
-                activeVideo.play().catch(() => {});
-              }
-            } else {
-              try { activeVideo.pause(); } catch (e) {}
-              MediaArbiter.release(activeVideo);
-            }
-          });
-        }, { threshold: [0.1, 0.3] });
-        sectionObserver.observe(showcase);
-
-        syncSlides();
-        window.addEventListener('resize', syncLockHeight, { passive: true });
-        const obs = new MutationObserver(syncSlides);
-        obs.observe(track, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-      }
-
-      /* Visitor 15-Second Preview Gate on Watch Now (with Byte-Range Limiting) */
-      function enforceVisitorPreviewLimit() {
-        const track = document.getElementById('trending-video-track');
-        const lockOverlay = document.getElementById('visitor-preview-lock');
-        const replayBtn = document.getElementById('replay-visitor-preview-btn');
-        if (!track || !lockOverlay) return;
-
-        const bindVideo = (video) => {
-          if (!video || video.dataset.previewLocked === 'true') return;
-          video.dataset.previewLocked = 'true';
-          video.removeAttribute('controls');
-          video.removeAttribute('poster');
-          video.loop = false;
-
-          const rawSrc = video.currentSrc || video.getAttribute('src') || video.querySelector('source')?.src || '';
-          const cleanSrc = String(rawSrc).split('#')[0];
-          const hashMatch = String(rawSrc).match(/#t=(\d+(?:\.\d+)?)/i);
-          const hookStart = Number(video.dataset.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
-          const cutoff = hookStart + VISITOR_PREVIEW_SECONDS;
-
-          /* Restrict MP4 HTTP range fetch to the exact 15s preview window so minimal data is consumed */
-          if (cleanSrc && !cleanSrc.includes('.m3u8') && !String(rawSrc).includes('#t=')) {
-            video.src = `${cleanSrc}#t=${hookStart},${cutoff}`;
-          }
-
-          const triggerLock = () => {
-            video.dataset.previewEnded = 'true';
-            try {
-              video.pause();
-              video.currentTime = hookStart;
-            } catch (e) {}
-            MediaArbiter.release(video);
-            const activeStage = track.querySelector('.video-showcase-slide.active .video-media-stage');
-            if (activeStage && activeStage.offsetHeight > 0) {
-              lockOverlay.style.height = activeStage.offsetHeight + 'px';
-            }
-            lockOverlay.classList.remove('hidden');
-          };
-
-          video.addEventListener('loadedmetadata', () => {
-            if (hookStart > 0 && Number.isFinite(video.duration) && hookStart < video.duration - 2) {
-              try { video.currentTime = hookStart; } catch (e) {}
-            }
-          });
-
-          video.addEventListener('timeupdate', () => {
-            if (video.currentTime >= cutoff) {
-              triggerLock();
-            }
-          });
-
-          video.addEventListener('seeking', () => {
-            if (video.currentTime >= cutoff || video.currentTime < hookStart) {
-              triggerLock();
-            }
-          });
-
-          video.addEventListener('ended', triggerLock);
-        };
-
-        track.querySelectorAll('video').forEach(bindVideo);
-
-        const observer = new MutationObserver(() => {
-          track.querySelectorAll('video').forEach(bindVideo);
-        });
-        observer.observe(track, { childList: true, subtree: true });
-
-        ['trend-vid-prev', 'trend-vid-next', 'trend-vid-dots'].forEach(id => {
-          document.getElementById(id)?.addEventListener('click', () => {
-            lockOverlay.classList.add('hidden');
-            track.querySelectorAll('video').forEach(v => { delete v.dataset.previewEnded; });
-          });
-        });
-
-        if (replayBtn) {
-          replayBtn.addEventListener('click', () => {
-            lockOverlay.classList.add('hidden');
-            const activeVideo = track.querySelector('.video-showcase-slide.active video') || track.querySelector('video');
-            if (activeVideo) {
-              delete activeVideo.dataset.previewEnded;
-              const hookStart = Number(activeVideo.dataset.hookStart || 0) || 0;
-              try { activeVideo.currentTime = hookStart; } catch (e) {}
-              MediaArbiter.claim(activeVideo);
-              activeVideo.play().catch(() => {});
-            }
-          });
-        }
-      }
-
-      /* Sync Discover AfroStory slideshow images with portable height + blurred ambient fill */
-      function syncDiscoverBannerImages() {
-        const imageTrack = document.getElementById('image-slides-track');
-        if (!imageTrack) return;
-
-        const hydrateSlideImg = () => {
-          imageTrack.querySelectorAll('.carousel-slide').forEach(slide => {
-            const bg = slide.style.backgroundImage || '';
-            const match = bg.match(/url\(["']?([^"')]+)["']?\)/i);
-            const existingImg = slide.querySelector('.carousel-stage-img, .carousel-mobile-banner');
-            const imgUrl = (match ? match[1] : '') || (existingImg ? existingImg.getAttribute('src') : '');
-
-            if (imgUrl) {
-              let imgStage = slide.querySelector('.carousel-img-stage');
-              if (!imgStage) {
-                imgStage = document.createElement('div');
-                imgStage.className = 'carousel-img-stage';
-                slide.prepend(imgStage);
-              }
-
-              let backdrop = imgStage.querySelector('.carousel-img-backdrop');
-              if (!backdrop) {
-                backdrop = document.createElement('img');
-                backdrop.className = 'carousel-img-backdrop';
-                backdrop.alt = '';
-                backdrop.loading = 'lazy';
-                backdrop.setAttribute('aria-hidden', 'true');
-                imgStage.prepend(backdrop);
-              }
-              if (backdrop.getAttribute('src') !== imgUrl) {
-                backdrop.setAttribute('src', imgUrl);
-              }
-
-              let stageImg = imgStage.querySelector('.carousel-stage-img, .carousel-mobile-banner') || existingImg;
-              if (!stageImg) {
-                stageImg = document.createElement('img');
-                stageImg.className = 'carousel-stage-img';
-                stageImg.loading = 'lazy';
-                stageImg.alt = slide.querySelector('h2, h3')?.textContent || 'Discover AfroStory';
-                imgStage.appendChild(stageImg);
-              } else if (stageImg.parentElement !== imgStage) {
-                imgStage.appendChild(stageImg);
-              }
-              stageImg.className = 'carousel-stage-img';
-              if (stageImg.getAttribute('src') !== imgUrl) {
-                stageImg.setAttribute('src', imgUrl);
-              }
-              slide.style.backgroundImage = 'none';
-            }
-          });
-        };
-
-        hydrateSlideImg();
-        const obs = new MutationObserver(hydrateSlideImg);
-        obs.observe(imageTrack, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
-      }
-
-      /* Render Portable Trending Episode Cards: On-Demand Single Decoder (0 KB until visible & centered) */
-      async function upgradeTrendingEpisodesWithLiveVideos() {
-        const feedEl = document.getElementById('trending-feed');
-        const sectionEl = document.getElementById('trending-now');
-        if (!feedEl) return;
-
-        let episodes = [];
-        try {
-          const res = await fetch('/api/episodes/feed?sort=trending&limit=6', { cache: 'no-store' });
-          const json = await res.json().catch(() => ({}));
-          episodes = json?.data?.episodes || json?.episodes || [];
-        } catch (e) {}
-
-        if (!Array.isArray(episodes) || episodes.length === 0) {
-          try {
-            const res2 = await fetch('/api/search/trending', { cache: 'no-store' });
-            const json2 = await res2.json().catch(() => ({}));
-            episodes = json2?.data?.trending || json2?.trending || [];
-          } catch (e) {}
-        }
-
-        if (!Array.isArray(episodes) || episodes.length === 0) return;
-        const limitedEpisodes = episodes.slice(0, 6);
-
-        let isTrendingRowVisible = false;
-        let activeCard = null;
-
-        function unloadCardVideo(card) {
-          if (!card) return;
-          card.classList.remove('is-card-playing');
-          const video = card.querySelector('video');
-          if (video) {
-            try { video.pause(); } catch (e) {}
-            MediaArbiter.release(video);
-            video.removeAttribute('src');
-            try { video.load(); } catch (e) {}
-            video.remove();
-          }
-        }
-
-        function mountAndPlayCard(card) {
-          if (!card || !isTrendingRowVisible || isLowDataMode()) return;
-          const mediaBox = card.querySelector('.card-media-box');
-          if (!mediaBox) return;
-          const videoUrl = mediaBox.dataset.videoSrc;
-          if (!videoUrl || card.dataset.previewDone === 'true') return;
-
-          if (activeCard && activeCard !== card) {
-            unloadCardVideo(activeCard);
-          }
-          activeCard = card;
-
-          let video = mediaBox.querySelector('video');
-          if (!video) {
-            const hookStart = Number(mediaBox.dataset.hookStart || 0) || 0;
-            video = document.createElement('video');
-            video.muted = true;
-            video.playsInline = true;
-            video.setAttribute('playsinline', '');
-            video.setAttribute('webkit-playsinline', '');
-            video.preload = 'metadata';
-            video.src = `${videoUrl}#t=${hookStart},${hookStart + CARD_PREVIEW_SECONDS}`;
-            mediaBox.prepend(video);
-
-            attachOneShotAmbientCanvas(mediaBox, video);
-
-            video.addEventListener('playing', () => card.classList.add('is-card-playing'));
-            video.addEventListener('pause', () => card.classList.remove('is-card-playing'));
-            video.addEventListener('ended', () => {
-              card.dataset.previewDone = 'true';
-              unloadCardVideo(card);
-            });
-            video.addEventListener('error', () => {
-              card.dataset.previewDone = 'true';
-              unloadCardVideo(card);
-            });
-            video.addEventListener('timeupdate', () => {
-              if (video.currentTime >= hookStart + CARD_PREVIEW_SECONDS) {
-                card.dataset.previewDone = 'true';
-                unloadCardVideo(card);
-              }
-            });
-          }
-
-          MediaArbiter.claim(video);
-          video.play().catch(() => {});
-        }
-
-        const rowVisibilityObserver = new IntersectionObserver((entries) => {
-          entries.forEach(entry => {
-            isTrendingRowVisible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
-            if (!isTrendingRowVisible && activeCard) {
-              unloadCardVideo(activeCard);
-              activeCard = null;
-            }
-          });
-        }, { threshold: [0.1, 0.25] });
-
-        if (sectionEl) rowVisibilityObserver.observe(sectionEl);
-
-        const cardObserver = new IntersectionObserver((entries) => {
-          entries.forEach(entry => {
-            const card = entry.target;
-            if (entry.isIntersecting && entry.intersectionRatio >= 0.65 && isTrendingRowVisible) {
-              mountAndPlayCard(card);
-            } else if (activeCard === card) {
-              unloadCardVideo(card);
-              activeCard = null;
-            }
-          });
-        }, { root: feedEl, threshold: [0.25, 0.65] });
-
-        const renderLiveCards = () => {
-          if (feedEl.dataset.liveVideoHydrated === 'true') return;
-          feedEl.dataset.liveVideoHydrated = 'true';
-
-          feedEl.innerHTML = limitedEpisodes.map(ep => {
-            const series = ep.seriesId || {};
-            const rawUrl = ep.mediaUrl || ep.videoUrl || ep.hlsUrl || '';
-            const cleanUrl = String(rawUrl).split('#')[0];
-            const hashMatch = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
-            const hookStart = Number(ep.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
-            const isDirectVideo = cleanUrl && !cleanUrl.includes('.m3u8');
-
-            const genreLabel = escHtml(ep.genre || series.genre || 'DRAMA');
-            const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
-            const safeTitle = escHtml(ep.title || 'Featured Episode');
-
-            return `
-              <div class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
-                <div class="card-media-box" ${isDirectVideo ? `data-video-src="${escHtml(cleanUrl)}" data-hook-start="${hookStart}"` : ''}>
-                  <div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none opacity-35">
-                    <span class="text-[10px] font-black tracking-[0.2em] text-accent uppercase mb-1">AFROSTORY</span>
-                    <span class="text-xs font-bold text-slate-300 line-clamp-2">${safeTitle}</span>
-                  </div>
-                  <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
-                </div>
-                <div class="card-overlay">
-                  <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">${epTag}</span>
-                  <h3 class="card-title">${safeTitle}</h3>
-                  <div class="card-meta">
-                    <span class="truncate pr-2">${escHtml(series.title || 'AfroStory Original')}</span>
-                    <span class="text-accent font-extrabold shrink-0">Watch →</span>
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('');
-
-          feedEl.querySelectorAll('.content-card').forEach(card => cardObserver.observe(card));
-
-          if (window.lucide && typeof window.lucide.createIcons === 'function') {
-            window.lucide.createIcons();
-          }
-        };
-
-        renderLiveCards();
-        const obs = new MutationObserver(() => {
-          if (!feedEl.querySelector('.card-media-box')) {
-            delete feedEl.dataset.liveVideoHydrated;
-            renderLiveCards();
-          }
-        });
-        obs.observe(feedEl, { childList: true });
-      }
-
-      function initCtaAnalytics() {
-        document.addEventListener('click', (e) => {
-          const cta = e.target.closest('[data-track-cta]');
-          if (!cta) return;
-          try {
-            const key = 'afrostory_cta_events';
-            const events = JSON.parse(localStorage.getItem(key) || '[]');
-            events.push({ cta: cta.dataset.trackCta, ts: Date.now() });
-            localStorage.setItem(key, JSON.stringify(events.slice(-25)));
-          } catch (err) {}
-        });
-      }
-
-      document.addEventListener('DOMContentLoaded', () => {
-        attachTouchSwipe('trending-video-slideshow', 'trend-vid-prev', 'trend-vid-next');
-        attachTouchSwipe('promo-image-slideshow', 'img-slide-prev', 'img-slide-next');
-        attachTouchSwipe('promo-video-slideshow', 'vid-slide-prev', 'vid-slide-next');
-        wrapAndSizeShowcaseSlides('trending-video-slideshow', 'trending-video-track');
-        wrapAndSizeShowcaseSlides('promo-video-slideshow', 'video-slides-track');
-        enforceVisitorPreviewLimit();
-        syncDiscoverBannerImages();
-        upgradeTrendingEpisodesWithLiveVideos();
-        initCtaAnalytics();
-        if (window.lucide && typeof window.lucide.createIcons === 'function') {
-          window.lucide.createIcons();
-        }
-      });
-    })();
-  </script>
 
 </body>
 </html>
