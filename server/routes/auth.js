@@ -25,6 +25,7 @@ const createCodeVerifier = () => crypto.randomBytes(32).toString('base64url');
 const createCodeChallenge = verifier => crypto.createHash('sha256').update(verifier).digest('base64url');
 
 const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 600, path: '/' };
+const clearAuthCookieOptions = { ...authCookieOptions, maxAge: undefined, expires: undefined };
 
 const googleJWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const appleJWKS = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
@@ -323,8 +324,9 @@ export default async function authRoutes(fastify, opts) {
 
   fastify.post('/login', async (request, reply) => {
     try {
-      const { email, password } = request.body || {};
+      const { email, password, rememberMe, remember } = request.body || {};
       const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const shouldRemember = Boolean(rememberMe ?? remember);
 
       if (!normalizedEmail) return sendError(reply, 'Email address is missing. Please enter your email.', 400);
       if (!password) return sendError(reply, 'Password is missing. Please enter your password.', 400);
@@ -381,7 +383,10 @@ export default async function authRoutes(fastify, opts) {
       await user.save();
 
       const token = generateToken(user._id);
-      reply.setCookie('token', token, authCookieOptions);
+      const loginCookieOptions = shouldRemember
+        ? authCookieOptions
+        : { ...authCookieOptions, maxAge: undefined, expires: undefined };
+      reply.setCookie('token', token, loginCookieOptions);
 
       fastify.log.info(`[LOGIN_SUCCESS] User logged in securely: ${user.email}`);
       return sendSuccess(reply, { userId: user._id, username: user.username, email: user.email, role: user.role }, 'Login successful! Welcome back.');
@@ -392,7 +397,10 @@ export default async function authRoutes(fastify, opts) {
   });
 
   fastify.post('/logout', async (request, reply) => {
-    reply.clearCookie('token', { path: '/' });
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    reply.header('Pragma', 'no-cache');
+    reply.header('Expires', '0');
+    reply.clearCookie('token', clearAuthCookieOptions);
     fastify.log.info('[LOGOUT_SUCCESS] User logged out and cookie cleared.');
     return sendSuccess(reply, null, 'Logout successful');
   });
@@ -555,11 +563,15 @@ export default async function authRoutes(fastify, opts) {
 
   fastify.get('/me', async (request, reply) => {
     try {
+      reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      reply.header('Pragma', 'no-cache');
+      reply.header('Expires', '0');
+
       await verifyAuth(request, reply);
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
 
       if (isUserBlockedOrDeleted(request.user)) {
-        reply.clearCookie('token', { path: '/' });
+        reply.clearCookie('token', clearAuthCookieOptions);
         return sendError(reply, 'This account has been deleted or deactivated.', 403);
       }
 
@@ -593,10 +605,10 @@ export default async function authRoutes(fastify, opts) {
             }
           }
           // Clear stale cookie if the user was deleted or deactivated
-          reply.clearCookie('token', { path: '/' });
+          reply.clearCookie('token', clearAuthCookieOptions);
         }
       } catch (err) {
-        reply.clearCookie('token', { path: '/' });
+        reply.clearCookie('token', clearAuthCookieOptions);
       }
 
       const config = providerConfig(provider);
@@ -703,7 +715,7 @@ export default async function authRoutes(fastify, opts) {
           reply.setCookie('token', generateToken(user._id), authCookieOptions);
           return reply.redirect('/app.html');
         } catch (error) {
-          reply.clearCookie('token', { path: '/' });
+          reply.clearCookie('token', clearAuthCookieOptions);
           fastify.log.error(`[OAUTH_CRITICAL_ERROR] Provider: ${provider}. Details: ${error.message}\nStack: ${error.stack}`);
           return oauthError(reply, error.message || 'Social login failed.');
         }
