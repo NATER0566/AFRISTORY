@@ -10,6 +10,25 @@ const usernameOk = value => /^[a-zA-Z0-9_]{5,30}$/.test(value);
 const passwordOk = value => value.length >= 8 && /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value);
 
 let currentAuthEmail = '';
+const VISITOR_PREVIEW_SECONDS = 15;
+const CARD_PREVIEW_SECONDS = 5;
+
+const CONN = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+function isConstrainedNetwork() {
+    if (!CONN) return false;
+    if (CONN.saveData) return true;
+    const type = String(CONN.effectiveType || '').toLowerCase();
+    return type === 'slow-2g' || type === '2g';
+}
+
+function escHtml(val) {
+    return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 // ==========================================
 // UTILITY FUNCTIONS
@@ -50,17 +69,22 @@ async function checkSession() {
     } catch { /* Stay on public page */ }
 }
 
-const safeImage = value => {
-    if (!value) return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=800&q=70';
+const safeImage = (value, width = 640) => {
+    if (!value) return `https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=${width}&q=65`;
     if (value.includes('unsplash.com')) {
-        try { const u = new URL(value); u.searchParams.set('w', '800'); return u.toString(); } catch(e){}
+        try {
+            const u = new URL(value);
+            u.searchParams.set('w', String(width));
+            u.searchParams.set('q', '65');
+            return u.toString();
+        } catch(e){}
     }
-    if (value.includes('cloudinary.com')) return value.replace('/upload/', '/upload/q_auto,w_800/');
+    if (value.includes('cloudinary.com')) return value.replace('/upload/', `/upload/f_auto,q_auto:eco,w_${width}/`);
     return value;
 };
 
 // ==========================================
-// SINGLE STATIONARY MUTE/UNMUTE ICON & SECTION ISOLATION
+// CRASH-PROOF SINGLE-DECODER MEDIA ENGINE (LOW-DATA)
 // ==========================================
 const MUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
 const UNMUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
@@ -74,122 +98,235 @@ function updateMuteIcon(slideEl, isUnmuted) {
     btn.setAttribute('title', isUnmuted ? 'Mute' : 'Unmute');
 }
 
-function stopOtherSectionVideos(activeSectionId) {
-    document.querySelectorAll('.video-showcase-track').forEach(track => {
-        if (track.id === activeSectionId) return;
-        track.querySelectorAll('video').forEach(v => {
-            v._manualPlaying = false;
-            v.pause();
-            v.muted = true;
-            v.defaultMuted = true;
-            const slide = v.closest('.video-showcase-slide');
-            if (slide) {
-                slide.classList.remove('video-playing');
-                updateMuteIcon(slide, false);
-            }
-        });
-    });
+function syncSlidePlayButton(slideEl, video) {
+    if (!slideEl || !video) return;
+    const isPlaying = !video.paused && !video.ended;
+    slideEl.classList.toggle('video-playing', isPlaying);
+    const playBtn = slideEl.querySelector('.play-pause-btn, .video-play-btn');
+    if (playBtn) {
+        playBtn.style.display = isPlaying ? 'none' : 'flex';
+    }
 }
 
-function stopSiblingVideosInTrack(trackEl, keepVideo) {
-    if (!trackEl) return;
-    trackEl.querySelectorAll('video').forEach(v => {
-        if (v === keepVideo) return;
-        v._manualPlaying = false;
-        v.pause();
-        v.muted = true;
-        v.defaultMuted = true;
-        const slide = v.closest('.video-showcase-slide');
-        if (slide) {
-            slide.classList.remove('video-playing');
-            updateMuteIcon(slide, false);
+/* Completely release video decoder & HLS buffers so mobile RAM never crashes and 0 background data leaks */
+function unloadVideoElement(video, preserveFirstFrame = false) {
+    if (!video) return;
+    video._manualPlaying = false;
+    try { video.pause(); } catch (e) {}
+    video.muted = true;
+    video.defaultMuted = true;
+
+    const slide = video.closest('.video-showcase-slide');
+    if (slide) {
+        syncSlidePlayButton(slide, video);
+        updateMuteIcon(slide, false);
+    }
+
+    if (video._hls) {
+        try { video._hls.destroy(); } catch (e) {}
+        video._hls = null;
+    }
+
+    if (!preserveFirstFrame && video.getAttribute('src')) {
+        video.removeAttribute('src');
+        try { video.load(); } catch (e) {}
+    }
+}
+
+/* Enforce strictly ONE active video decoder across the entire page */
+function claimSingleDecoder(activeVideo) {
+    document.querySelectorAll('video').forEach(v => {
+        if (v !== activeVideo) {
+            unloadVideoElement(v, false);
         }
     });
 }
 
-function mountSingleMuteButton(slideEl) {
-    slideEl.querySelectorAll('.slide-sound-btn, .video-sound-pill').forEach(el => el.remove());
+function loadStreamIntoVideo(video, mediaUrl, maxSeconds = 0) {
+    if (!video || !mediaUrl) return;
+    const cleanUrl = String(mediaUrl).split('#')[0];
+    const hashMatch = String(mediaUrl).match(/#t=(\d+(?:\.\d+)?)/i);
+    const hookStart = Number(video.dataset.hookStart || (hashMatch ? hashMatch[1] : 0)) || 0;
+    video.dataset.hookStart = String(hookStart);
+
+    if (video._hls) {
+        try { video._hls.destroy(); } catch (e) {}
+        video._hls = null;
+    }
+
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    video.setAttribute('disablepictureinpicture', '');
+
+    if (cleanUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
+        const hls = new window.Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            startLevel: 0,
+            capLevelToPlayerSize: true,
+            maxBufferLength: 6,
+            maxMaxBufferLength: 12,
+            maxBufferSize: 2 * 1000 * 1000,
+            backBufferLength: 0
+        });
+        video._hls = hls;
+        hls.loadSource(cleanUrl);
+        hls.attachMedia(video);
+        hls.on(window.Hls.Events.ERROR, (_, data) => {
+            if (data && data.fatal) {
+                unloadVideoElement(video, false);
+            }
+        });
+    } else {
+        const rangeUrl = maxSeconds > 0
+            ? `${cleanUrl}#t=${hookStart},${hookStart + maxSeconds}`
+            : cleanUrl;
+        if (video.getAttribute('src') !== rangeUrl) {
+            video.preload = 'metadata';
+            video.src = rangeUrl;
+            video.load();
+        }
+    }
+}
+
+/* One-shot ambient canvas fill (paints once on loadeddata; 0 continuous GPU overhead) */
+function paintOneShotAmbient(stageEl, video) {
+    if (!stageEl || !video) return;
+    let canvas = stageEl.querySelector('.video-ambient-bg');
+    if (!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.className = 'video-ambient-bg';
+        canvas.width = 24;
+        canvas.height = 42;
+        canvas.setAttribute('aria-hidden', 'true');
+        stageEl.prepend(canvas);
+    }
+    const draw = () => {
+        if (video.readyState < 2) return;
+        try {
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.filter = 'blur(3px)';
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        } catch (e) {}
+    };
+    video.addEventListener('loadeddata', draw, { once: true });
+}
+
+function mountSingleMuteButton(stageEl) {
+    stageEl.querySelectorAll('.slide-sound-btn, .video-sound-pill').forEach(el => el.remove());
     const soundBtn = document.createElement('button');
     soundBtn.type = 'button';
     soundBtn.className = 'slide-sound-btn';
     soundBtn.innerHTML = MUTE_ICON_SVG;
     soundBtn.setAttribute('aria-label', 'Unmute video');
     soundBtn.setAttribute('title', 'Unmute');
-    slideEl.appendChild(soundBtn);
+    stageEl.appendChild(soundBtn);
     return soundBtn;
 }
 
+function attachTouchSwipe(wrapperId, prevBtnId, nextBtnId) {
+    const wrapper = document.getElementById(wrapperId);
+    const prevBtn = document.getElementById(prevBtnId);
+    const nextBtn = document.getElementById(nextBtnId);
+    if (!wrapper || !prevBtn || !nextBtn) return;
+
+    let startX = 0;
+    wrapper.addEventListener('touchstart', (e) => {
+        startX = e.changedTouches[0].screenX;
+    }, { passive: true });
+
+    wrapper.addEventListener('touchend', (e) => {
+        const deltaX = e.changedTouches[0].screenX - startX;
+        if (Math.abs(deltaX) > 45) {
+            if (deltaX < 0) nextBtn.click();
+            else prevBtn.click();
+        }
+    }, { passive: true });
+}
+
 // ==========================================
-// SECTION 1: WATCH NOW VIDEO CONTROLLER (AUTOPLAY MUTED, ISOLATED)
+// SECTION 1: WATCH NOW VIDEO CONTROLLER (15S VIP PREVIEW, SINGLE DECODER)
 // ==========================================
 function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
     if (!video || !mediaUrl) return;
-    const trackEl = slideEl.closest('#trending-video-track');
+    const stageEl = slideEl.querySelector('.video-media-stage') || slideEl;
+    const lockOverlay = document.getElementById('visitor-preview-lock');
 
+    video.dataset.mediaUrl = mediaUrl;
     video.muted = true;
     video.defaultMuted = true;
     video.volume = 1;
-    video.loop = true;
+    video.loop = false;
     video.playsInline = true;
-    video.preload = isActive ? 'auto' : 'metadata';
+    video.preload = 'none';
     video.removeAttribute('autoplay');
-    video.setAttribute('muted', '');
-    video.setAttribute('playsinline', '');
+    video.removeAttribute('controls');
 
-    if (mediaUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
-        const hls = new window.Hls({ enableWorker: true });
-        hls.loadSource(mediaUrl);
-        hls.attachMedia(video);
-        hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-            if (isActive && slideEl.classList.contains('active')) {
-                video.play().catch(() => {});
+    paintOneShotAmbient(stageEl, video);
+
+    const getCutoff = () => (Number(video.dataset.hookStart || 0) || 0) + VISITOR_PREVIEW_SECONDS;
+
+    const triggerPreviewLock = () => {
+        video.dataset.previewEnded = 'true';
+        unloadVideoElement(video, false);
+        if (lockOverlay) {
+            if (stageEl.offsetHeight > 0) {
+                lockOverlay.style.height = stageEl.offsetHeight + 'px';
             }
-        });
-    } else {
-        video.src = mediaUrl;
-        video.load();
-    }
-
-    const primeFirstFrame = () => {
-        if (video.currentTime === 0 && Number.isFinite(video.duration) && video.duration > 0.5) {
-            try { video.currentTime = 0.25; } catch (e) {}
+            lockOverlay.classList.remove('hidden');
         }
     };
 
-    video.addEventListener('loadedmetadata', primeFirstFrame, { once: true });
-    video.addEventListener('loadeddata', primeFirstFrame, { once: true });
+    ['play', 'playing', 'timeupdate', 'pause', 'ended', 'emptied'].forEach(evt => {
+        video.addEventListener(evt, () => syncSlidePlayButton(slideEl, video));
+    });
 
     video.addEventListener('playing', () => {
         if (!slideEl.classList.contains('active')) {
-            video.pause();
-            video.muted = true;
-            slideEl.classList.remove('video-playing');
-            updateMuteIcon(slideEl, false);
+            unloadVideoElement(video, false);
             return;
         }
-        stopSiblingVideosInTrack(trackEl, video);
-        slideEl.classList.add('video-playing');
+        claimSingleDecoder(video);
+        syncSlidePlayButton(slideEl, video);
     });
 
-    video.addEventListener('pause', () => {
-        slideEl.classList.remove('video-playing');
+    video.addEventListener('timeupdate', () => {
+        if (video.currentTime >= getCutoff()) {
+            triggerPreviewLock();
+        }
     });
 
-    const soundBtn = mountSingleMuteButton(slideEl);
+    video.addEventListener('ended', triggerPreviewLock);
+    video.addEventListener('error', () => unloadVideoElement(video, false));
+
+    const soundBtn = mountSingleMuteButton(stageEl);
     soundBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (video.muted) {
-            stopOtherSectionVideos('trending-video-track');
-            stopSiblingVideosInTrack(trackEl, video);
+        if (video.paused) {
+            delete video.dataset.previewEnded;
+            if (lockOverlay) lockOverlay.classList.add('hidden');
+            claimSingleDecoder(video);
+            loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
             video.muted = false;
             video.defaultMuted = false;
             video.volume = 1;
             updateMuteIcon(slideEl, true);
-            if (video.paused) {
-                video.play().then(() => {
-                    slideEl.classList.add('video-playing');
-                }).catch(() => {});
-            }
+            video.play().catch(() => {
+                video.muted = true;
+                updateMuteIcon(slideEl, false);
+                video.play().catch(() => {});
+            });
+            return;
+        }
+
+        if (video.muted) {
+            claimSingleDecoder(video);
+            video.muted = false;
+            video.defaultMuted = false;
+            video.volume = 1;
+            updateMuteIcon(slideEl, true);
         } else {
             video.muted = true;
             video.defaultMuted = true;
@@ -201,16 +338,21 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
                 if (!entry.isIntersecting) {
-                    video.muted = true;
-                    video.pause();
-                    slideEl.classList.remove('video-playing');
-                    updateMuteIcon(slideEl, false);
-                } else if (slideEl.classList.contains('active') && video.paused) {
-                    const announcementPlaying = [...document.querySelectorAll('#video-slides-track video')].some(v => !v.paused);
-                    if (!announcementPlaying) {
+                    unloadVideoElement(video, false);
+                } else if (
+                    slideEl.classList.contains('active') &&
+                    video.paused &&
+                    video.dataset.previewEnded !== 'true' &&
+                    video.dataset.userPaused !== 'true' &&
+                    !isConstrainedNetwork()
+                ) {
+                    const announcementActive = [...document.querySelectorAll('#video-slides-track video')].some(v => !v.paused);
+                    if (!announcementActive) {
+                        claimSingleDecoder(video);
+                        loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
                         video.muted = true;
                         updateMuteIcon(slideEl, false);
-                        video.play().then(() => slideEl.classList.add('video-playing')).catch(() => {});
+                        video.play().catch(() => {});
                     }
                 }
             });
@@ -218,84 +360,80 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
         observer.observe(slideEl);
     }
 
-    if (isActive) {
-        stopSiblingVideosInTrack(trackEl, video);
-        video.play().then(() => slideEl.classList.add('video-playing')).catch(() => {});
+    if (isActive && !isConstrainedNetwork()) {
+        claimSingleDecoder(video);
+        loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
+        video.play().catch(() => {});
     }
 }
 
 // ==========================================
-// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (MANUAL PLAY ONLY, ISOLATED)
+// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (AUTO-HIDING PLAY ICON, ZERO CRASH)
 // ==========================================
 function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
     if (!video || !mediaUrl) return;
-    const trackEl = slideEl.closest('#video-slides-track');
+    const stageEl = slideEl.querySelector('.video-media-stage') || slideEl;
 
+    video.dataset.mediaUrl = mediaUrl;
     video.muted = true;
     video.defaultMuted = true;
     video.volume = 1;
     video.loop = true;
     video.playsInline = true;
-    video.preload = isActive ? 'auto' : 'metadata';
+    video.preload = 'none';
     video._manualPlaying = false;
     video.removeAttribute('autoplay');
-    video.setAttribute('muted', '');
-    video.setAttribute('playsinline', '');
+    video.removeAttribute('controls');
 
-    if (mediaUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
-        const hls = new window.Hls({ enableWorker: true });
-        hls.loadSource(mediaUrl);
-        hls.attachMedia(video);
-    } else {
-        video.src = mediaUrl;
-        video.load();
+    paintOneShotAmbient(stageEl, video);
+
+    /* Prime only first frame for active slide so it looks crisp without downloading the whole video */
+    if (isActive && !isConstrainedNetwork()) {
+        loadStreamIntoVideo(video, mediaUrl, 2);
+        video.addEventListener('loadeddata', () => {
+            if (!video._manualPlaying) {
+                try { video.pause(); } catch (e) {}
+                syncSlidePlayButton(slideEl, video);
+            }
+        }, { once: true });
     }
 
-    const primePreviewFrame = () => {
-        if (video.currentTime === 0 && Number.isFinite(video.duration) && video.duration > 0.5) {
-            try { video.currentTime = 0.25; } catch (e) {}
-        }
-    };
-
-    video.addEventListener('loadedmetadata', primePreviewFrame, { once: true });
-    video.addEventListener('loadeddata', primePreviewFrame, { once: true });
+    ['play', 'playing', 'timeupdate', 'pause', 'ended', 'emptied'].forEach(evt => {
+        video.addEventListener(evt, () => syncSlidePlayButton(slideEl, video));
+    });
 
     video.addEventListener('play', () => {
         if (!slideEl.classList.contains('active') || !video._manualPlaying) {
-            video.pause();
-            video.muted = true;
-            slideEl.classList.remove('video-playing');
-            updateMuteIcon(slideEl, false);
+            unloadVideoElement(video, true);
             return;
         }
-        stopOtherSectionVideos('video-slides-track');
-        stopSiblingVideosInTrack(trackEl, video);
-        slideEl.classList.add('video-playing');
+        claimSingleDecoder(video);
+        syncSlidePlayButton(slideEl, video);
     });
 
-    video.addEventListener('pause', () => {
-        slideEl.classList.remove('video-playing');
-    });
+    video.addEventListener('error', () => unloadVideoElement(video, false));
 
-    const soundBtn = mountSingleMuteButton(slideEl);
+    const soundBtn = mountSingleMuteButton(stageEl);
     soundBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (video.paused) {
             video._manualPlaying = true;
-            stopOtherSectionVideos('video-slides-track');
-            stopSiblingVideosInTrack(trackEl, video);
+            claimSingleDecoder(video);
+            loadStreamIntoVideo(video, mediaUrl, 0);
             video.muted = false;
             video.defaultMuted = false;
             video.volume = 1;
             updateMuteIcon(slideEl, true);
-            video.play().then(() => {
-                slideEl.classList.add('video-playing');
-            }).catch(() => {});
+            video.play().then(() => syncSlidePlayButton(slideEl, video)).catch(() => {
+                video.muted = true;
+                updateMuteIcon(slideEl, false);
+                video.play().then(() => syncSlidePlayButton(slideEl, video)).catch(() => {});
+            });
             return;
         }
 
         if (video.muted) {
-            stopOtherSectionVideos('video-slides-track');
+            claimSingleDecoder(video);
             video.muted = false;
             video.defaultMuted = false;
             video.volume = 1;
@@ -311,11 +449,7 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
         const observer = new IntersectionObserver((entries) => {
             entries.forEach(entry => {
                 if (!entry.isIntersecting) {
-                    video._manualPlaying = false;
-                    video.muted = true;
-                    video.pause();
-                    slideEl.classList.remove('video-playing');
-                    updateMuteIcon(slideEl, false);
+                    unloadVideoElement(video, false);
                 }
             });
         }, { threshold: 0.35 });
@@ -336,6 +470,13 @@ document.addEventListener('DOMContentLoaded', () => {
         window.lucide.createIcons();
     }
 
+    /* Pause all videos when browser tab or app goes into background */
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            claimSingleDecoder(null);
+        }
+    });
+
     // --- Header Scroll Effect ---
     window.addEventListener('scroll', () => {
         const header = $('main-header');
@@ -343,7 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (window.scrollY > 50) header.classList.add('scrolled');
             else header.classList.remove('scrolled');
         }
-    });
+    }, { passive: true });
 
     // --- Auth Modal Triggers ---
     const authModal = $('auth-modal');
@@ -352,6 +493,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (openBtn) {
             e.preventDefault();
             if (authModal) {
+                claimSingleDecoder(null);
                 authModal.classList.add('active');
                 document.body.style.overflow = 'hidden';
                 show(openBtn.dataset.openAuth || 'register');
@@ -619,35 +761,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ==========================================
-    // HOMEPAGE CAROUSELS & CONTENT
+    // SHARED TRENDING DATA + HOMEPAGE CAROUSELS
     // ==========================================
+    let sharedTrendingPromise = null;
+    function getTrendingEpisodesOnce() {
+        if (!sharedTrendingPromise) {
+            sharedTrendingPromise = fetch('/api/episodes/feed?sort=trending&limit=6')
+                .then(res => (res.ok ? res.json() : {}))
+                .then(data => data?.data?.episodes || data?.episodes || [])
+                .catch(() => []);
+        }
+        return sharedTrendingPromise;
+    }
 
-    // 1. WATCH NOW VIDEO CAROUSEL (COMPLETELY SEPARATE FROM ANNOUNCEMENTS)
+    // 1. WATCH NOW VIDEO CAROUSEL (15-SECOND VIP PREVIEW, SINGLE DECODER)
     class TrendingVideoCarousel {
         constructor() {
             this.slides = [];
             this.currentIndex = 0;
             this.track = document.getElementById('trending-video-track');
             this.dotsContainer = document.getElementById('trend-vid-dots');
+            this.lockOverlay = document.getElementById('visitor-preview-lock');
             
             document.getElementById('trend-vid-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('trend-vid-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
+            document.getElementById('replay-visitor-preview-btn')?.addEventListener('click', () => this.replayCurrent());
+            attachTouchSwipe('trending-video-slideshow', 'trend-vid-prev', 'trend-vid-next');
         }
 
         async init() {
-            if(!this.track) return;
-            try {
-                const res = await fetch('/api/episodes/feed?sort=trending&limit=5');
-                if (!res.ok) return;
-                const data = await res.json();
-                
-                if (data && data.success && data.data && data.data.episodes) {
-                    this.slides = data.data.episodes.filter(ep => ep.mediaUrl || ep.hlsUrl || ep.videoUrl);
-                    if (this.slides.length > 0) {
-                        this.render();
-                    }
-                }
-            } catch(e) { console.error('Trending video carousel failed', e); }
+            if (!this.track) return;
+            const episodes = await getTrendingEpisodesOnce();
+            this.slides = episodes.filter(ep => ep.mediaUrl || ep.hlsUrl || ep.videoUrl).slice(0, 5);
+            if (this.slides.length > 0) {
+                this.render();
+            }
+        }
+
+        replayCurrent() {
+            if (this.lockOverlay) this.lockOverlay.classList.add('hidden');
+            const activeSlide = this.track?.querySelector('.video-showcase-slide.active');
+            const video = activeSlide?.querySelector('video');
+            if (!video) return;
+            delete video.dataset.previewEnded;
+            delete video.dataset.userPaused;
+            const mediaUrl = video.dataset.mediaUrl || '';
+            const hookStart = Number(video.dataset.hookStart || 0) || 0;
+            claimSingleDecoder(video);
+            loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
+            try { video.currentTime = hookStart; } catch (e) {}
+            video.play().catch(() => {});
         }
 
         render() {
@@ -659,18 +822,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 slideEl.className = `video-showcase-slide ${idx === 0 ? 'active' : ''}`;
                 
                 const mediaUrl = slide.mediaUrl || slide.hlsUrl || slide.videoUrl || '';
-                const posterAttr = (slide.thumbnailUrl || slide.seriesId?.coverImage)
-                    ? `poster="${safeImage(slide.thumbnailUrl || slide.seriesId?.coverImage)}"`
-                    : '';
                 
                 slideEl.innerHTML = `
-                    <video ${posterAttr} muted playsinline loop preload="${idx === 0 ? 'auto' : 'metadata'}"></video>
-                    <div class="video-carousel-overlay"></div>
-                    <button type="button" class="play-pause-btn" aria-label="Play video"><i data-lucide="play" fill="currentColor"></i></button>
+                    <div class="video-media-stage">
+                        <video muted playsinline preload="none"></video>
+                        <button type="button" class="play-pause-btn" aria-label="Play preview"><i data-lucide="play" fill="currentColor"></i></button>
+                    </div>
                     <div class="video-carousel-content">
-                        <span class="badge">${slide.genre ? slide.genre.toUpperCase() : 'TRENDING NOW'}</span>
-                        <h3>${slide.title}</h3>
-                        <p>${slide.seriesId?.title || ''}</p>
+                        <span class="badge">${escHtml(slide.genre ? slide.genre.toUpperCase() : 'TRENDING NOW')}</span>
+                        <h3>${escHtml(slide.title || 'Featured Story')}</h3>
+                        <p>${escHtml(slide.seriesId?.title || 'AfroStory Original')}</p>
                     </div>
                 `;
                 this.track.appendChild(slideEl);
@@ -680,15 +841,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 attachWatchNowVideo(slideEl, video, mediaUrl, idx === 0);
 
-                playBtn.addEventListener('click', (e) => {
+                const togglePlay = (e) => {
                     e.stopPropagation();
                     if (video.paused) {
-                        stopSiblingVideosInTrack(this.track, video);
-                        video.play().then(() => slideEl.classList.add('video-playing')).catch(() => {});
+                        delete video.dataset.userPaused;
+                        delete video.dataset.previewEnded;
+                        if (this.lockOverlay) this.lockOverlay.classList.add('hidden');
+                        claimSingleDecoder(video);
+                        loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
+                        video.play().catch(() => {});
                     } else {
+                        video.dataset.userPaused = 'true';
                         video.pause();
                     }
-                });
+                };
+
+                playBtn.addEventListener('click', togglePlay);
+                video.addEventListener('click', togglePlay);
 
                 const dot = document.createElement('div');
                 dot.className = `carousel-dot ${idx === 0 ? 'active' : ''}`;
@@ -700,6 +869,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         goToSlide(idx) {
             if (this.slides.length === 0) return;
+            if (this.lockOverlay) this.lockOverlay.classList.add('hidden');
+
             const slideEls = this.track.querySelectorAll('.video-showcase-slide');
             const dotEls = this.dotsContainer.querySelectorAll('.carousel-dot');
 
@@ -708,10 +879,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const keepSoundOn = Boolean(currentVideo && !currentVideo.muted);
 
             if (currentVideo) {
-                currentVideo.pause();
-                currentVideo.muted = true;
-                currentSlide.classList.remove('video-playing');
-                updateMuteIcon(currentSlide, false);
+                unloadVideoElement(currentVideo, false);
             }
 
             currentSlide?.classList.remove('active');
@@ -725,18 +893,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const nextVideo = nextSlide?.querySelector('video');
             if (nextVideo) {
-                if (keepSoundOn) stopOtherSectionVideos('trending-video-track');
-                stopSiblingVideosInTrack(this.track, nextVideo);
+                delete nextVideo.dataset.previewEnded;
+                delete nextVideo.dataset.userPaused;
+                const mediaUrl = nextVideo.dataset.mediaUrl || '';
+                claimSingleDecoder(nextVideo);
+                loadStreamIntoVideo(nextVideo, mediaUrl, VISITOR_PREVIEW_SECONDS);
                 nextVideo.muted = !keepSoundOn;
                 nextVideo.defaultMuted = !keepSoundOn;
                 nextVideo.volume = 1;
                 updateMuteIcon(nextSlide, keepSoundOn);
-                nextVideo.play().then(() => nextSlide.classList.add('video-playing')).catch(() => {});
+                nextVideo.play().catch(() => {
+                    nextVideo.muted = true;
+                    updateMuteIcon(nextSlide, false);
+                    nextVideo.play().catch(() => {});
+                });
             }
         }
     }
 
-    // 2. ADMIN IMAGE SLIDESHOW
+    // 2. ADMIN IMAGE SLIDESHOW (DISCOVER AFROSTORY — FULL IMAGE + AMBIENT FILL, ZERO BLACK BARS)
     class ImageCarousel {
         constructor() {
             this.slides = [];
@@ -747,6 +922,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             document.getElementById('img-slide-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('img-slide-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
+            attachTouchSwipe('promo-image-slideshow', 'img-slide-prev', 'img-slide-next');
         }
 
         async init() {
@@ -771,13 +947,17 @@ document.addEventListener('DOMContentLoaded', () => {
             this.slides.forEach((slide, idx) => {
                 const slideEl = document.createElement('div');
                 slideEl.className = `carousel-slide ${idx === 0 ? 'active' : ''}`;
-                slideEl.style.backgroundImage = `url('${safeImage(slide.mediaUrl)}')`;
+                const imgUrl = safeImage(slide.mediaUrl, 960);
+
                 slideEl.innerHTML = `
-                    <div class="carousel-overlay"></div>
+                    <div class="carousel-img-stage">
+                        <img class="carousel-img-backdrop" src="${imgUrl}" alt="" loading="lazy" aria-hidden="true">
+                        <img class="carousel-stage-img" src="${imgUrl}" alt="${escHtml(slide.title || 'Discover AfroStory')}" loading="${idx === 0 ? 'eager' : 'lazy'}">
+                    </div>
                     <div class="carousel-content text-left">
-                        <h2>${slide.title || ''}</h2>
-                        <p>${slide.description || ''}</p>
-                        ${slide.targetUrl ? `<a href="${slide.targetUrl}" class="btn-solid inline-flex self-start" ${slide.targetUrl.startsWith('/') ? 'data-open-auth="register"' : ''}>${slide.buttonText || 'Learn More'}</a>` : ''}
+                        <h2>${escHtml(slide.title || '')}</h2>
+                        <p>${escHtml(slide.description || '')}</p>
+                        ${slide.targetUrl ? `<a href="${escHtml(slide.targetUrl)}" class="btn-solid inline-flex self-start" ${slide.targetUrl.startsWith('/') ? 'data-open-auth="register"' : ''}>${escHtml(slide.buttonText || 'Learn More')}</a>` : ''}
                     </div>
                 `;
                 this.track.appendChild(slideEl);
@@ -807,11 +987,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         start() {
-            this.interval = setInterval(() => this.goToSlide(this.currentIndex + 1), 6000);
+            this.interval = setInterval(() => this.goToSlide(this.currentIndex + 1), 6500);
         }
     }
 
-    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (COMPLETELY SEPARATE, MANUAL PLAY ONLY)
+    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (AUTO-HIDING PLAY ICON, SINGLE DECODER)
     class AdminVideoCarousel {
         constructor() {
             this.slides = [];
@@ -821,6 +1001,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             document.getElementById('vid-slide-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('vid-slide-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
+            attachTouchSwipe('promo-video-slideshow', 'vid-slide-prev', 'vid-slide-next');
         }
 
         async init() {
@@ -846,16 +1027,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 slideEl.className = `video-showcase-slide ${idx === 0 ? 'active' : ''}`;
                 
                 const mediaUrl = slide.mediaUrl || '';
-                const posterAttr = slide.thumbnailUrl ? `poster="${safeImage(slide.thumbnailUrl)}"` : '';
                 
                 slideEl.innerHTML = `
-                    <video ${posterAttr} muted playsinline loop preload="${idx === 0 ? 'auto' : 'metadata'}"></video>
-                    <div class="video-carousel-overlay"></div>
-                    <button type="button" class="play-pause-btn" aria-label="Play announcement video"><i data-lucide="play" fill="currentColor"></i></button>
+                    <div class="video-media-stage">
+                        <video muted playsinline loop preload="none"></video>
+                        <button type="button" class="play-pause-btn" aria-label="Play announcement video"><i data-lucide="play" fill="currentColor"></i></button>
+                    </div>
                     <div class="video-carousel-content">
-                        <span class="badge">${slide.badgeText || 'FEATURED'}</span>
-                        <h3>${slide.title || 'Promotional Video'}</h3>
-                        <p>${slide.description || ''}</p>
+                        <span class="badge">${escHtml(slide.badgeText || 'FEATURED')}</span>
+                        <h3>${escHtml(slide.title || 'Promotional Video')}</h3>
+                        <p>${escHtml(slide.description || '')}</p>
                     </div>
                 `;
                 this.track.appendChild(slideEl);
@@ -869,25 +1050,24 @@ document.addEventListener('DOMContentLoaded', () => {
                     e.stopPropagation();
                     if (video.paused) {
                         video._manualPlaying = true;
-                        stopOtherSectionVideos('video-slides-track');
-                        stopSiblingVideosInTrack(this.track, video);
+                        claimSingleDecoder(video);
+                        loadStreamIntoVideo(video, mediaUrl, 0);
                         video.muted = false;
                         video.defaultMuted = false;
                         video.volume = 1;
                         updateMuteIcon(slideEl, true);
+                        syncSlidePlayButton(slideEl, video);
                         video.play().then(() => {
-                            slideEl.classList.add('video-playing');
+                            syncSlidePlayButton(slideEl, video);
                         }).catch(() => {
                             video.muted = true;
                             updateMuteIcon(slideEl, false);
-                            video.play().then(() => slideEl.classList.add('video-playing')).catch(() => {});
+                            video.play().then(() => syncSlidePlayButton(slideEl, video)).catch(() => {});
                         });
                     } else {
                         video._manualPlaying = false;
                         video.pause();
-                        video.muted = true;
-                        slideEl.classList.remove('video-playing');
-                        updateMuteIcon(slideEl, false);
+                        syncSlidePlayButton(slideEl, video);
                     }
                 };
 
@@ -911,11 +1091,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const currentVideo = currentSlide?.querySelector('video');
 
             if (currentVideo) {
-                currentVideo._manualPlaying = false;
-                currentVideo.pause();
-                currentVideo.muted = true;
-                currentSlide.classList.remove('video-playing');
-                updateMuteIcon(currentSlide, false);
+                unloadVideoElement(currentVideo, false);
             }
 
             currentSlide?.classList.remove('active');
@@ -929,29 +1105,50 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const nextVideo = nextSlide?.querySelector('video');
             if (nextVideo) {
-                nextVideo._manualPlaying = false;
-                nextVideo.pause();
-                nextVideo.muted = true;
-                nextSlide.classList.remove('video-playing');
-                updateMuteIcon(nextSlide, false);
-                if (nextVideo.readyState === 0) nextVideo.load();
+                unloadVideoElement(nextVideo, false);
+                const mediaUrl = nextVideo.dataset.mediaUrl || '';
+                if (mediaUrl && !isConstrainedNetwork()) {
+                    claimSingleDecoder(nextVideo);
+                    loadStreamIntoVideo(nextVideo, mediaUrl, 2);
+                    nextVideo.addEventListener('loadeddata', () => {
+                        if (!nextVideo._manualPlaying) {
+                            try { nextVideo.pause(); } catch (e) {}
+                            syncSlidePlayButton(nextSlide, nextVideo);
+                        }
+                    }, { once: true });
+                }
             }
         }
     }
 
-    // 4. TRENDING CONTENT GRID
+    // 4. TRENDING EPISODES ROW (PORTABLE CARDS + ZERO-DATA LAZY THUMBNAILS + SINGLE ON-DEMAND DECODER)
     const renderContentCard = (ep) => {
-        const seriesTitle = ep.seriesId?.title || 'Story';
+        const seriesTitle = escHtml(ep.seriesId?.title || 'AfroStory Original');
+        const genreLabel = escHtml(ep.genre || ep.seriesId?.genre || 'DRAMA');
+        const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
+        const safeTitle = escHtml(ep.title || 'Featured Episode');
+        const rawMedia = ep.mediaUrl || ep.videoUrl || '';
+        const cleanMedia = String(rawMedia).split('#')[0];
+        const canPreviewVideo = cleanMedia && !cleanMedia.includes('.m3u8');
+        const thumbUrl = ep.thumbnailUrl || ep.seriesId?.coverImage || '';
+
         return `
-          <button class="content-card text-left" data-open-auth="register">
-            <img src="${safeImage(ep.thumbnailUrl || ep.seriesId?.coverImage)}" alt="${ep.title}">
-            <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+          <button type="button" class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
+            <div class="card-media-box" ${canPreviewVideo ? `data-video-src="${escHtml(cleanMedia)}"` : ''}>
+              ${thumbUrl ? `<img src="${safeImage(thumbUrl, 420)}" alt="${safeTitle}" loading="lazy" decoding="async">` : `
+                <div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none opacity-45">
+                  <span class="text-[10px] font-black tracking-[0.2em] text-accent uppercase mb-1">AFROSTORY</span>
+                  <span class="text-xs font-bold text-slate-300 line-clamp-2">${safeTitle}</span>
+                </div>
+              `}
+              <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
+            </div>
             <div class="card-overlay">
-                <span style="color: #F5B82E; font-size: 11px; font-weight: 900; letter-spacing: 1px; margin-bottom: 8px; display: block; text-transform: uppercase;">${ep.genre || 'TRENDING'}</span>
-                <h3 class="card-title">${ep.title}</h3>
+                <span style="color: #F5B82E; font-size: 10.5px; font-weight: 900; letter-spacing: 1px; margin-bottom: 4px; display: block; text-transform: uppercase;">${epTag}</span>
+                <h3 class="card-title">${safeTitle}</h3>
                 <div class="card-meta">
-                    <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%;">${seriesTitle}</span>
-                    <span class="text-accent font-extrabold">Watch →</span>
+                    <span class="truncate pr-2">${seriesTitle}</span>
+                    <span class="text-accent font-extrabold shrink-0">Watch →</span>
                 </div>
             </div>
           </button>
@@ -960,19 +1157,103 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadTrendingContent() {
         const feed = document.getElementById('trending-feed');
-        if(!feed) return;
+        const sectionEl = document.getElementById('trending-now');
+        if (!feed) return;
         
-        try {
-            const response = await fetch('/api/episodes/feed?sort=trending&limit=10');
-            if(!response.ok) return;
-            const data = await response.json();
-            
-            if (data && data.success && data.data && data.data.episodes) {
-                const episodes = data.data.episodes;
-                feed.innerHTML = episodes.map(renderContentCard).join('');
-                if (window.lucide) window.lucide.createIcons();
+        const episodes = await getTrendingEpisodesOnce();
+        if (!Array.isArray(episodes) || episodes.length === 0) return;
+
+        feed.innerHTML = episodes.slice(0, 6).map(renderContentCard).join('');
+        if (window.lucide) window.lucide.createIcons();
+
+        if (!('IntersectionObserver' in window) || isConstrainedNetwork()) return;
+
+        let isRowVisible = false;
+        let activeCard = null;
+
+        const detachCardVideo = (card) => {
+            if (!card) return;
+            card.classList.remove('is-card-playing');
+            const v = card.querySelector('video');
+            if (v) {
+                unloadVideoElement(v, false);
+                v.remove();
             }
-        } catch (error) { console.error("Failed to load trending content", error); }
+        };
+
+        const previewCard = (card) => {
+            if (!card || !isRowVisible || card.dataset.previewDone === 'true') return;
+            const mediaBox = card.querySelector('.card-media-box');
+            const videoSrc = mediaBox?.dataset.videoSrc;
+            if (!videoSrc) return;
+
+            if (activeCard && activeCard !== card) {
+                detachCardVideo(activeCard);
+            }
+            activeCard = card;
+
+            let v = mediaBox.querySelector('video');
+            if (!v) {
+                v = document.createElement('video');
+                v.muted = true;
+                v.playsInline = true;
+                v.setAttribute('playsinline', '');
+                v.setAttribute('webkit-playsinline', '');
+                v.style.position = 'absolute';
+                v.style.inset = '0';
+                v.style.width = '100%';
+                v.style.height = '100%';
+                v.style.objectFit = 'contain';
+                v.style.zIndex = '3';
+                mediaBox.appendChild(v);
+
+                v.addEventListener('playing', () => card.classList.add('is-card-playing'));
+                v.addEventListener('pause', () => card.classList.remove('is-card-playing'));
+                v.addEventListener('ended', () => {
+                    card.dataset.previewDone = 'true';
+                    detachCardVideo(card);
+                });
+                v.addEventListener('error', () => {
+                    card.dataset.previewDone = 'true';
+                    detachCardVideo(card);
+                });
+                v.addEventListener('timeupdate', () => {
+                    if (v.currentTime >= CARD_PREVIEW_SECONDS) {
+                        card.dataset.previewDone = 'true';
+                        detachCardVideo(card);
+                    }
+                });
+            }
+
+            claimSingleDecoder(v);
+            loadStreamIntoVideo(v, videoSrc, CARD_PREVIEW_SECONDS);
+            v.play().catch(() => {});
+        };
+
+        const rowObs = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                isRowVisible = entry.isIntersecting && entry.intersectionRatio >= 0.3;
+                if (!isRowVisible && activeCard) {
+                    detachCardVideo(activeCard);
+                    activeCard = null;
+                }
+            });
+        }, { threshold: [0.1, 0.3] });
+
+        if (sectionEl) rowObs.observe(sectionEl);
+
+        const cardObs = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting && entry.intersectionRatio >= 0.7 && isRowVisible) {
+                    previewCard(entry.target);
+                } else if (activeCard === entry.target) {
+                    detachCardVideo(entry.target);
+                    activeCard = null;
+                }
+            });
+        }, { root: feed, threshold: [0.25, 0.7] });
+
+        feed.querySelectorAll('.content-card').forEach(card => cardObs.observe(card));
     }
 
     // Trigger Initializers
@@ -981,3 +1262,4 @@ document.addEventListener('DOMContentLoaded', () => {
     if(document.getElementById('video-slides-track')) new AdminVideoCarousel().init();
     if(document.getElementById('trending-feed')) loadTrendingContent();
 });
+
