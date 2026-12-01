@@ -4,6 +4,7 @@
   const MAX_POLL_DURATION_MS = 4 * 60 * 1000; // 4 minutes max per session
 
   let activeSession = null;
+  let activeImmediateCheck = null;
 
   function getAuthHeaders() {
     const headers = { 'Content-Type': 'application/json' };
@@ -22,8 +23,18 @@
     if (!region) return;
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<span class="toast-icon"></span><span class="toast-message">${message}</span>`;
+
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'toast-message';
+    msgSpan.textContent = String(message || '');
+
+    toast.appendChild(icon);
+    toast.appendChild(msgSpan);
     region.appendChild(toast);
+
     setTimeout(() => {
       toast.style.animation = 'fadeOutToast 0.3s ease forwards';
       setTimeout(() => toast.remove(), 320);
@@ -32,6 +43,46 @@
 
   function isTelegramWebApp() {
     return Boolean(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+  }
+
+  function isWatchModeActive() {
+    const watchSection = document.getElementById('section-watch');
+    if (watchSection) {
+      return !watchSection.classList.contains('hidden');
+    }
+    return (window.location.hash.slice(1).split('?')[0]) === 'watch';
+  }
+
+  function isLowDataMode() {
+    try {
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!conn) return false;
+      return Boolean(conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /**
+   * Hides passive display/banner ad slots during full-screen vertical Watch mode
+   * and avoids reloading heavy banner scripts on Data Saver / 2G connections.
+   */
+  function syncPassiveAdSlots() {
+    const hideBanners = isWatchModeActive() || isLowDataMode();
+    document
+      .querySelectorAll('[data-ad-slot], [data-robins-banner], [data-rs-banner], .ad-banner-slot')
+      .forEach((slot) => {
+        if (hideBanners) {
+          if (!slot.dataset.prevDisplay) {
+            slot.dataset.prevDisplay = slot.style.display || '';
+          }
+          slot.style.display = 'none';
+          slot.setAttribute('aria-hidden', 'true');
+        } else if (slot.getAttribute('aria-hidden') === 'true') {
+          slot.style.display = slot.dataset.prevDisplay || '';
+          slot.removeAttribute('aria-hidden');
+        }
+      });
   }
 
   function emitLifecycleEvent(name, trigger, detail = {}) {
@@ -113,9 +164,11 @@
     return new Promise((resolve, reject) => {
       let finished = false;
       let closedCheckCount = 0;
+      let inFlight = false;
 
       const cleanup = (timer) => {
         finished = true;
+        activeImmediateCheck = null;
         clearInterval(timer);
         activeSession = null;
         resetTriggerButton(trigger);
@@ -124,8 +177,8 @@
         } catch (_) {}
       };
 
-      const timer = setInterval(async () => {
-        if (finished) return;
+      const checkStatus = async () => {
+        if (finished || inFlight) return;
 
         if (Date.now() - startedAt > MAX_POLL_DURATION_MS) {
           cleanup(timer);
@@ -134,6 +187,7 @@
           return;
         }
 
+        inFlight = true;
         try {
           const res = await fetch(
             `/api/ads/rewards/${encodeURIComponent(rewardId)}/status`,
@@ -193,8 +247,13 @@
           }
         } catch (_) {
           // Keep polling on transient network hiccup
+        } finally {
+          inFlight = false;
         }
-      }, POLL_INTERVAL_MS);
+      };
+
+      activeImmediateCheck = checkStatus;
+      const timer = setInterval(checkStatus, POLL_INTERVAL_MS);
     });
   }
 
@@ -361,9 +420,16 @@
   }
 
   async function refresh() {
+    syncPassiveAdSlots();
     document.querySelectorAll('[data-robins-rewarded], [data-rs-rewarded]').forEach((el) => {
-      if (!el.dataset.robinsLoading && !el.dataset.robinsVerifying) {
-        el.disabled = false;
+      // Only reset buttons that were left in an active Robins loading state;
+      // preserve disabled state set by main.js when daily rewards are CLAIMED/LOCKED.
+      if (
+        (el.dataset.robinsLoading === 'true' || el.dataset.rsLoading === 'true') &&
+        !activeSession &&
+        !el.dataset.robinsVerifying
+      ) {
+        resetTriggerButton(el);
       }
     });
   }
@@ -371,6 +437,8 @@
   function initAds() {
     if (window.__afriStoryAdsInitialized) return;
     window.__afriStoryAdsInitialized = true;
+
+    syncPassiveAdSlots();
 
     document.addEventListener('click', (event) => {
       const trigger = event.target.closest('[data-robins-rewarded], [data-rs-rewarded]');
@@ -381,6 +449,31 @@
       window.__lastRobinsTrigger = trigger;
       launchRewardedAd({ trigger }).catch(() => {});
     });
+
+    // Immediate status re-check when returning from mobile ad tab or receiving postMessage
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && typeof activeImmediateCheck === 'function') {
+        activeImmediateCheck();
+      }
+    });
+
+    window.addEventListener('focus', () => {
+      if (typeof activeImmediateCheck === 'function') {
+        activeImmediateCheck();
+      }
+    });
+
+    window.addEventListener('message', (event) => {
+      if (typeof activeImmediateCheck !== 'function') return;
+      const data = event?.data;
+      if (!data) return;
+      const serialized = typeof data === 'string' ? data : JSON.stringify(data);
+      if (/robin|verified|reward|completed/i.test(serialized)) {
+        activeImmediateCheck();
+      }
+    });
+
+    window.addEventListener('hashchange', syncPassiveAdSlots);
   }
 
   window.AfriStoryAds = {
