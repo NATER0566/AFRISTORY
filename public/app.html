@@ -28,8 +28,8 @@
   <style>
     /* ==============================================================
        1. DESIGN TOKENS & LAYER ORDER
-       Base Feed/Grid: 10 | Save Button: 400 | Sidebar: 450
-       Mobile Watch: 460 | Desktop Watch: 520 | Header: 560
+       Base Feed/Grid: 10 | Save Button: 400 | Desktop Sidebar: 450
+       Watch Section: 520 | Topbar: 560 | Mobile Bottom Nav: 575
        Upload Pill: 580 | Bottom Sheet: 600 | Comments: 650
        Modals: 700 | Toasts: 9999
     ============================================================== */
@@ -267,7 +267,7 @@
     }
 
     /* ==============================================================
-       3. DISCOVER SERIES & EPISODE CARDS (CLEAN PROFESSIONAL LAYOUT)
+       3. COMPACT SERIES CARDS (FULL PHOTO, ZERO CROP) & VIDEO EPISODE CARDS
     ============================================================== */
     .discover-hero-banner {
       background:
@@ -287,100 +287,144 @@
       margin: 8px 0 0;
     }
 
-    /* Series Grid: Portrait Poster Ratio (2:3) */
+    /* Compact ReelShort/DramaBox-sized Series Grid */
     #series-grid.content-grid,
     #favorites-list.content-grid,
     #trending-list.content-grid,
-    #search-results.content-grid {
+    #search-results.content-grid,
+    #my-series-grid.content-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+      gap: 14px;
     }
 
-    /* Episodes Grid: Distinct Vertical/Mobile Clip Ratio (9:16) with Clean Spacing */
+    /* Vertical 9:16 Video Episode Grid */
     #episodes-grid.episodes-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
+      gap: 14px;
+    }
+
+    @media (max-width: 640px) {
+      #series-grid.content-grid,
+      #favorites-list.content-grid,
+      #trending-list.content-grid,
+      #search-results.content-grid,
+      #my-series-grid.content-grid,
+      #episodes-grid.episodes-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
     }
 
     .series-card,
     .episode-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-md);
       overflow: hidden;
       display: flex;
       flex-direction: column;
       cursor: pointer;
-      transition: transform 0.24s var(--ease-spring), border-color 0.22s ease, box-shadow 0.24s ease;
+      transition: transform 0.22s var(--ease-spring), border-color 0.2s ease, box-shadow 0.22s ease;
     }
 
     .series-card:hover,
     .episode-card:hover {
-      transform: translateY(-4px);
+      transform: translateY(-3px);
       border-color: var(--border-gold);
-      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.46);
     }
 
+    /* Full uncropped Series Poster Frame */
     .series-card .card-image {
       position: relative;
-      aspect-ratio: 2 / 3;
+      aspect-ratio: 3 / 4;
       width: 100%;
-      background: #111115;
+      background: #0a0a0d;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
+    .series-card .card-image img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: center;
+      display: block;
+    }
+
+    /* Real Video Episode Frame (9:15 Vertical DramaBox / ReelShort Card) */
     .episode-card .card-image {
       position: relative;
-      aspect-ratio: 9 / 14;
+      aspect-ratio: 9 / 15;
       width: 100%;
-      background: #0d0d10;
+      background: #070709;
       overflow: hidden;
     }
 
-    .series-card .card-image img,
-    .episode-card .card-image img,
-    .episode-card .card-preview-video {
+    .episode-card .card-image video.card-preview-video,
+    .episode-card .card-image img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
     }
 
+    .episode-play-pill {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      z-index: 3;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(12, 12, 16, 0.78);
+      border: 1px solid rgba(243, 202, 82, 0.55);
+      color: var(--gold-bright);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+
     .card-tag {
       position: absolute;
-      top: 10px;
-      left: 10px;
+      top: 8px;
+      left: 8px;
       z-index: 2;
-      padding: 4px 9px;
+      padding: 3px 8px;
       border-radius: 999px;
-      background: rgba(12, 12, 15, 0.82);
+      background: rgba(12, 12, 15, 0.84);
       border: 1px solid rgba(212, 160, 23, 0.45);
       color: var(--gold-bright);
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.35px;
       backdrop-filter: blur(6px);
     }
 
     .series-card .card-body,
     .episode-card .card-body {
-      padding: 13px 14px 14px;
+      padding: 10px 11px 11px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
       flex: 1;
     }
 
     .series-card .card-title,
     .episode-card .card-title {
       font-family: 'Space Grotesk', sans-serif;
-      font-size: 15px;
+      font-size: 13.5px;
       font-weight: 700;
       color: var(--text-primary);
       margin: 0;
-      line-height: 1.3;
+      line-height: 1.28;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -390,13 +434,13 @@
     .series-card .card-meta,
     .episode-card .card-meta {
       margin-top: auto;
-      padding-top: 6px;
+      padding-top: 4px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       color: var(--text-muted);
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
     }
 
@@ -483,7 +527,7 @@
     }
 
     /* ==============================================================
-       4. TOPBAR, SIDEBAR & WATCH FEED (CREATOR PROFILE TRIGGER)
+       4. TOPBAR, WATCH FEED & BOTTOM NAV VISIBILITY
     ============================================================== */
     .topbar {
       display: flex;
@@ -606,12 +650,23 @@
 
     #section-watch {
       position: fixed;
-      inset: 0;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
       width: 100vw;
       height: 100dvh;
       background: #000;
       z-index: 520;
       overflow: hidden;
+    }
+
+    /* Keep mobile bottom navigation bar visible and above Watch section */
+    @media (max-width: 800px) {
+      #section-watch {
+        bottom: 74px;
+        height: calc(100dvh - 74px);
+      }
     }
 
     #section-watch.hidden,
@@ -647,73 +702,40 @@
       object-fit: cover;
     }
 
+    /* Hide any duplicate "Profile ->" pill; users tap the circular creator avatar on the right instead */
+    .feed-creator-trigger {
+      display: none !important;
+    }
+
     .feed-overlay {
       position: absolute;
-      left: 20px;
+      left: 18px;
       right: 78px;
-      bottom: 28px;
+      bottom: 20px;
       z-index: 110;
       color: #fff;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
-    }
-
-    /* Clickable Creator Profile Trigger on Feed Card */
-    .feed-creator-trigger {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      width: fit-content;
-      padding: 5px 12px 5px 6px;
-      border-radius: 999px;
-      background: rgba(16, 16, 20, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      color: #ffffff;
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      backdrop-filter: blur(8px);
-      transition: border-color 0.2s ease, background 0.2s ease, transform 0.18s ease;
-    }
-
-    .feed-creator-trigger:hover {
-      border-color: var(--gold-bright);
-      background: rgba(212, 160, 23, 0.2);
-      transform: translateY(-1px);
-    }
-
-    .feed-creator-avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: var(--gold-primary);
-      color: #111;
-      font-weight: 800;
-      font-size: 12px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      flex-shrink: 0;
-    }
-
-    .feed-creator-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
     }
 
     .feed-sidebar {
       position: absolute;
-      right: 16px;
-      bottom: 32px;
+      right: 14px;
+      bottom: 24px;
       z-index: 110;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* Make the circular creator profile avatar on the right bar clearly tappable like TikTok/FB */
+    .feed-sidebar .feed-avatar,
+    .feed-sidebar .creator-avatar,
+    .feed-sidebar [data-creator-id] {
+      cursor: pointer;
     }
 
     .feed-action-btn {
@@ -1400,6 +1422,7 @@
         flex-direction: column;
       }
 
+      /* z-index 575 keeps the bottom navigation bar visible even inside Watch mode (z-index 520) */
       .sidebar {
         position: fixed;
         bottom: 0;
@@ -1409,7 +1432,7 @@
         background: rgba(14, 14, 17, 0.96);
         backdrop-filter: blur(16px);
         border-top: 1px solid var(--border-subtle);
-        z-index: 500;
+        z-index: 575;
         display: flex;
         align-items: center;
         padding: 6px 8px 12px;
@@ -1533,7 +1556,7 @@
   </header>
 
   <div class="app-layout">
-    <!-- SIDEBAR NAVIGATION -->
+    <!-- SIDEBAR / MOBILE BOTTOM NAVIGATION -->
     <aside class="sidebar">
       <nav class="side-nav" aria-label="Main navigation">
         <button class="nav-item active" data-section="discover" type="button" aria-label="Discover"><span>⌂</span><span>Discover</span></button>
@@ -1591,7 +1614,7 @@
       </div>
 
       <!-- ============================================================
-           1. DISCOVER SECTION (SERIES + EPISODES + CREATORS)
+           1. DISCOVER SECTION (SERIES + REAL VIDEO EPISODES + CREATORS)
       ============================================================ -->
       <section id="section-discover" class="app-section">
         <div class="discover-hero-banner">
@@ -1622,14 +1645,14 @@
 
         <div id="featured-series" class="featured-strip"></div>
 
-        <!-- Series Showcase Grid -->
+        <!-- Compact Series Showcase Grid (Full Uncropped Cover Photo) -->
         <div class="section-heading">
           <div><p class="eyebrow">ORIGINAL SERIES</p><h2>Featured series</h2></div>
           <button class="text-button" data-action="refresh-discover" type="button">Refresh ↻</button>
         </div>
         <div id="series-grid" class="content-grid"></div>
 
-        <!-- Dedicated Episodes Showcase Grid -->
+        <!-- Real Video Episodes Showcase Grid (DramaBox / ReelShort Style) -->
         <div class="section-heading" style="margin-top:34px;">
           <div><p class="eyebrow">FRESH CLIPS &amp; CHAPTERS</p><h2>Trending episodes</h2></div>
           <button class="text-button" data-section="watch" type="button">Open Watch feed →</button>
@@ -1672,7 +1695,7 @@
       </section>
 
       <!-- ============================================================
-           2. WATCH SECTION (FEED WITH CLICKABLE CREATOR PROFILE)
+           2. WATCH SECTION (TIKTOK-STYLE CREATOR CIRCLE + BOTTOM NAV)
       ============================================================ -->
       <section id="section-watch" class="app-section hidden">
         <button class="watch-home-btn desktop-only" data-section="discover" type="button" aria-label="Back to Home">
@@ -1859,7 +1882,7 @@
       </section>
 
       <!-- ============================================================
-           7. USER & CREATOR PROFILE SECTION (ORGANIZED + LOG OUT)
+           7. USER & CREATOR PROFILE SECTION
       ============================================================ -->
       <section id="section-profile" class="app-section hidden">
         <div class="profile-shell">
@@ -2264,12 +2287,13 @@
   <div id="modal-root" class="modal-root hidden"></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-  <!-- Lightweight UI Bridge for Watch-Mode, Creator Profile Navigation & Low-Data Media Control -->
+  <!-- UI Bridge: TikTok-style Creator Avatar Tap, Episode Real Video Previews & Watch Mode Sync -->
   <script>
     (function () {
       const watchSection = document.getElementById('section-watch');
       const discoverSection = document.getElementById('section-discover');
       const tiktokFeed = document.getElementById('tiktok-feed');
+      const episodesGrid = document.getElementById('episodes-grid');
 
       function syncSectionFlags() {
         const isWatch = Boolean(watchSection && !watchSection.classList.contains('hidden'));
@@ -2277,7 +2301,6 @@
         document.body.classList.toggle('watch-mode-active', isWatch);
         document.body.classList.toggle('discover-view-active', isDiscover);
 
-        // Conserve mobile data: pause & release non-active videos when leaving Watch feed
         if (!isWatch && tiktokFeed) {
           tiktokFeed.querySelectorAll('video').forEach((v) => {
             try { v.pause(); } catch (_) {}
@@ -2296,23 +2319,166 @@
         }
       });
 
-      // Clicking a creator profile trigger on a video in the Watch feed opens that owner's profile
-      document.addEventListener('click', (event) => {
-        const creatorTrigger = event.target.closest('[data-open-creator-profile], [data-creator-id]');
-        if (!creatorTrigger) return;
-        const creatorId =
-          creatorTrigger.getAttribute('data-open-creator-profile') ||
-          creatorTrigger.getAttribute('data-creator-id');
+      function openCreatorProfileById(creatorId) {
         if (!creatorId) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-
         document.querySelector('.nav-item[data-section="profile"]')?.click();
         window.dispatchEvent(new CustomEvent('afristory:open-creator-profile', {
           detail: { creatorId }
         }));
+      }
+
+      // 1. Remove redundant "Profile ->" pills and let users tap the circular creator avatar on the right bar (TikTok / FB style)
+      function cleanFeedCreatorControls() {
+        if (!tiktokFeed) return;
+        tiktokFeed.querySelectorAll('.feed-creator-trigger').forEach((pill) => pill.remove());
+      }
+
+      document.addEventListener('click', (event) => {
+        // Ignore clicks on the '+' follow badge itself so following still works independently
+        const isFollowBadge = event.target.closest(
+          '[data-action="follow"], [data-action="toggle-follow"], .follow-badge, .feed-follow-btn, .avatar-plus'
+        );
+        if (isFollowBadge) return;
+
+        // Check if user tapped the circular creator avatar on the Watch right-hand action bar
+        const avatarCircle = event.target.closest(
+          '.feed-sidebar .feed-avatar, .feed-sidebar .creator-avatar, .feed-sidebar [data-creator-id], .feed-sidebar [data-open-creator-profile], .feed-avatar-wrap'
+        );
+        if (!avatarCircle) return;
+
+        const card = avatarCircle.closest('.feed-video-card');
+        const creatorId =
+          avatarCircle.getAttribute('data-open-creator-profile') ||
+          avatarCircle.getAttribute('data-creator-id') ||
+          card?.getAttribute('data-creator-id') ||
+          card?.dataset?.creatorId;
+
+        if (!creatorId) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        openCreatorProfileById(creatorId);
       }, true);
+
+      // 2. Upgrade #episodes-grid cards to show real video previews (DramaBox / ReelShort style) instead of series cover photo
+      let episodeVideoCache = null;
+
+      async function getEpisodeVideoMap() {
+        if (episodeVideoCache) return episodeVideoCache;
+        episodeVideoCache = new Map();
+        try {
+          const token =
+            localStorage.getItem('token') ||
+            localStorage.getItem('authToken') ||
+            localStorage.getItem('afristory_token');
+          const headers = token ? { Authorization: `Bearer ${token}` } : {};
+          const res = await fetch('/api/episodes?limit=40', { credentials: 'include', headers });
+          if (!res.ok) return episodeVideoCache;
+          const json = await res.json();
+          const list = Array.isArray(json)
+            ? json
+            : json?.episodes || json?.data?.episodes || json?.data || [];
+          list.forEach((ep) => {
+            const id = String(ep._id || ep.id || '');
+            const src = ep.videoUrl || ep.hlsUrl || ep.streamUrl || ep.mediaUrl || '';
+            if (id && src) episodeVideoCache.set(id, src);
+          });
+        } catch (_) {}
+        return episodeVideoCache;
+      }
+
+      const cardVideoObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            const video = entry.target;
+            if (entry.isIntersecting && !discoverSection?.classList.contains('hidden')) {
+              video.play().catch(() => {});
+            } else {
+              try { video.pause(); } catch (_) {}
+            }
+          });
+        },
+        { threshold: 0.55 }
+      );
+
+      async function upgradeEpisodeCardsToVideo() {
+        if (!episodesGrid) return;
+        const cards = Array.from(episodesGrid.querySelectorAll('.episode-card'));
+        if (!cards.length) return;
+
+        const videoMap = await getEpisodeVideoMap();
+
+        cards.forEach((card) => {
+          const mediaBox = card.querySelector('.card-image');
+          if (!mediaBox || mediaBox.dataset.videoUpgraded === 'true') return;
+
+          const epId = String(
+            card.dataset.episodeId ||
+            card.dataset.id ||
+            card.getAttribute('data-episode-id') ||
+            card.getAttribute('data-id') ||
+            ''
+          );
+
+          const rawSrc =
+            card.dataset.videoUrl ||
+            card.dataset.hlsUrl ||
+            card.getAttribute('data-video-url') ||
+            videoMap.get(epId) ||
+            '';
+
+          if (!rawSrc) return;
+          mediaBox.dataset.videoUpgraded = 'true';
+
+          const posterImg = mediaBox.querySelector('img');
+          const posterUrl = posterImg ? posterImg.getAttribute('src') || '' : '';
+
+          const video = document.createElement('video');
+          video.className = 'card-preview-video';
+          video.muted = true;
+          video.defaultMuted = true;
+          video.loop = true;
+          video.playsInline = true;
+          video.setAttribute('muted', '');
+          video.setAttribute('playsinline', '');
+          video.preload = 'metadata';
+          if (posterUrl) video.poster = posterUrl;
+
+          if (/\.m3u8(\?|$)/i.test(rawSrc) && window.Hls && window.Hls.isSupported()) {
+            const hls = new window.Hls({ capLevelToPlayerSize: true, maxBufferLength: 6 });
+            hls.loadSource(rawSrc);
+            hls.attachMedia(video);
+          } else {
+            // #t=0.5 forces mobile browsers to render a real video scene frame immediately instead of blank/series cover
+            video.src = rawSrc.includes('#') ? rawSrc : `${rawSrc}#t=0.5`;
+          }
+
+          if (posterImg) posterImg.remove();
+          mediaBox.prepend(video);
+
+          if (!mediaBox.querySelector('.episode-play-pill')) {
+            const playBadge = document.createElement('span');
+            playBadge.className = 'episode-play-pill';
+            playBadge.textContent = '▶';
+            mediaBox.appendChild(playBadge);
+          }
+
+          cardVideoObserver.observe(video);
+        });
+      }
+
+      if (tiktokFeed) {
+        new MutationObserver(cleanFeedCreatorControls).observe(tiktokFeed, {
+          childList: true,
+          subtree: true
+        });
+      }
+
+      if (episodesGrid) {
+        new MutationObserver(() => {
+          upgradeEpisodeCardsToVideo();
+        }).observe(episodesGrid, { childList: true, subtree: true });
+      }
 
       // Quick genre & search pills
       const genreFilter = document.getElementById('genre-filter');
