@@ -3,13 +3,23 @@ const PREVIEW_LIMIT = 5; // Seconds of gripping hook preview before the video lo
 const PENDING_PAYSTACK_KEY = 'afrostory_pending_paystack';
 const DEFAULT_CANCELLED_PAYMENT_MSG = 'Your payment was closed before completion, so your coins could not be credited.';
 
-const state = { 
-    user: null, profile: null, wallet: null, rewards: null, series: [], 
+const state = {
+    user: null,
+    profile: null,
+    wallet: null,
+    rewards: null,
+    series: [],
+    discoverEpisodes: [],
     creatorSeries: [],
-    currentSeries: null, currentEpisode: null, hls: null, 
-    recommendedEpisodes: [], feedEpisodes: [],
+    currentSeries: null,
+    currentEpisode: null,
+    hls: null,
+    recommendedEpisodes: [],
+    feedEpisodes: [],
     coinRateNaira: 2,
-    viewingSeriesId: null
+    viewingSeriesId: null,
+    viewingCreatorId: null,
+    viewingCreatorData: null
 };
 
 const $ = selector => document.querySelector(selector);
@@ -29,7 +39,6 @@ function emitAppEvent(name, detail = {}) {
 function refreshAdsBridge() {
     try {
         window.AfriStoryAds?.refresh?.().catch?.(() => {});
-        window.AfriStoryAds?.refresh?.().catch?.(() => {});
     } catch (e) {}
 }
 
@@ -38,7 +47,7 @@ function refreshAdsBridge() {
 /* ============================================================================ */
 function applyAdminVisibility() {
     let isAdmin = false;
-    
+
     if (state.user && String(state.user.role).toUpperCase() === 'ADMIN') {
         isAdmin = true;
     } else {
@@ -75,13 +84,13 @@ async function logFrontendError(type, message, stack) {
         await fetch('/api/admin/log-client-error', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-                type, 
-                message, 
-                stack, 
+            body: JSON.stringify({
+                type,
+                message,
+                stack,
                 userId: state.user._id,
-                url: window.location.href, 
-                time: new Date().toISOString() 
+                url: window.location.href,
+                time: new Date().toISOString()
             })
         });
     } catch (e) { /* Silent fail if network is down */ }
@@ -105,7 +114,7 @@ const api = async (path, options = {}) => {
     const timeoutMs = Number(options.timeout) > 0 ? Number(options.timeout) : 15000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const method = (options.method || 'GET').toUpperCase();
-    
+
     const startTime = performance.now();
 
     try {
@@ -116,29 +125,28 @@ const api = async (path, options = {}) => {
             ...restOptions
         };
 
-        // Prevent stale browser caching on dynamic GET requests (notifications, balances, feeds)
         if (method === 'GET' && !fetchOptions.cache) {
             fetchOptions.cache = 'no-store';
         }
 
         const response = await fetch(`${API}${path}`, fetchOptions);
-        
+
         const duration = performance.now() - startTime;
         if (duration > 3000) {
             logFrontendError('performance_warning', `Slow API call: ${path} took ${Math.round(duration)}ms`, '');
         }
 
         const data = await response.json().catch(() => ({}));
-        
-        if (response.status === 401) { 
+
+        if (response.status === 401) {
             if (isExplicitLogout) window.location.replace('/');
-            return null; 
+            return null;
         }
-        
+
         if (!response.ok || data.success === false) {
             throw new Error(data.message || 'Request failed');
         }
-        
+
         return data.data !== undefined ? data.data : data;
     } catch (error) {
         if (error.name === 'AbortError') throw new Error('Request timeout');
@@ -159,7 +167,9 @@ const esc = value => {
 };
 
 const image = value => {
-    if (!value || typeof value !== 'string') return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=400&q=70';
+    if (!value || typeof value !== 'string') {
+        return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=400&q=70';
+    }
     if (value.includes('unsplash.com')) {
         try {
             const url = new URL(value);
@@ -172,7 +182,7 @@ const image = value => {
             return value;
         }
     }
-    if (value.includes('cloudinary.com')) return value.replace('/upload/', '/upload/q_auto,w_400/');
+    if (value.includes('cloudinary.com')) return value.replace('/upload/', '/upload/q_auto,f_auto,w_400/');
     return value;
 };
 
@@ -270,8 +280,13 @@ function formatDurationSeconds(seconds) {
     return mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`;
 }
 
-function getUserDisplayName(user) { return user?.profile?.displayName || user?.displayName || user?.username || 'Account'; }
-function getUserAvatarUrl(user) { return user?.profile?.avatarUrl || user?.profileImage || user?.avatarUrl || null; }
+function getUserDisplayName(user) {
+    return user?.profile?.displayName || user?.displayName || user?.username || 'Account';
+}
+
+function getUserAvatarUrl(user) {
+    return user?.profile?.avatarUrl || user?.profileImage || user?.avatarUrl || null;
+}
 
 function renderHeaderUser(user = state.user) {
     const avatarWrap = $('#user-avatar');
@@ -279,7 +294,10 @@ function renderHeaderUser(user = state.user) {
     if (!avatarWrap) return;
     const displayName = getUserDisplayName(user);
     const avatarUrl = getUserAvatarUrl(user);
-    if (nameEl) { nameEl.textContent = displayName; nameEl.title = displayName; }
+    if (nameEl) {
+        nameEl.textContent = displayName;
+        nameEl.title = displayName;
+    }
     if (avatarUrl) {
         const cacheBust = `${avatarUrl}${avatarUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
         avatarWrap.innerHTML = `<img src="${image(cacheBust)}" alt="${esc(displayName)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"/>`;
@@ -294,19 +312,22 @@ function toast(message, type = 'info') {
     el.className = `toast ${type}`;
     el.innerHTML = `<span class="toast-icon"></span><span class="toast-message">${esc(message)}</span>`;
     $('#toast-region')?.appendChild(el);
-    setTimeout(() => { el.style.animation = 'fadeOutToast 0.4s ease-out forwards'; setTimeout(() => el.remove(), 400); }, 4000);
+    setTimeout(() => {
+        el.style.animation = 'fadeOutToast 0.4s ease-out forwards';
+        setTimeout(() => el.remove(), 400);
+    }, 4000);
 }
 
 function setupLazyLoading() {
     if ('IntersectionObserver' in window) {
-        const observer = new IntersectionObserver((entries) => { 
-            entries.forEach(entry => { 
-                if (entry.isIntersecting && entry.target.dataset.src) { 
-                    entry.target.src = entry.target.dataset.src; 
-                    delete entry.target.dataset.src; 
-                    observer.unobserve(entry.target); 
-                } 
-            }); 
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting && entry.target.dataset.src) {
+                    entry.target.src = entry.target.dataset.src;
+                    delete entry.target.dataset.src;
+                    observer.unobserve(entry.target);
+                }
+            });
         }, { rootMargin: '50px' });
         $$('[data-src]').forEach(el => observer.observe(el));
     }
@@ -340,9 +361,8 @@ function setSection(name) {
     $('#genre-filter')?.closest('.discover-filters')?.classList.toggle('hidden', cleanName !== 'discover');
     $('#save-current')?.classList.toggle('hidden', cleanName !== 'watch');
     $$('.modal-root').forEach(m => m.classList.add('hidden'));
-    
     $('#mobile-more-sheet')?.classList.add('hidden');
-    
+
     if ((location.hash.slice(1).split('?')[0]) !== cleanName) {
         suppressHashSync = true;
         location.hash = cleanName;
@@ -377,13 +397,37 @@ function ensureClassificationControls() {
     if (form && !$('#upload-genre')) {
         const access = form.querySelector('[name="access"]');
         if (access) {
-            const anchor = access.closest('label') || access;
-            anchor.insertAdjacentHTML('beforebegin', `<label>Genre<select id="upload-genre" name="genre" required><option value="">Choose genre</option>${options(episodeGenres)}</select></label><label>Cultural category<select id="upload-cultural-category" name="culturalCategory" required><option value="">Choose culture</option>${options(culturalCategories)}</select></label><label>Language<select id="upload-language" name="language" required><option value="">Choose language</option>${options(episodeLanguages)}</select></label><label>Tags<input name="tags" maxlength="300" placeholder="family, tradition, village"></label>`);
+            const anchor = access.closest('.studio-field') || access.closest('label') || access;
+            anchor.insertAdjacentHTML('beforebegin', `
+                <div class="studio-form-row">
+                    <div class="studio-field">
+                        <label class="studio-field-label" for="upload-genre"><span>Genre</span></label>
+                        <select id="upload-genre" name="genre" required><option value="">Choose genre</option>${options(episodeGenres)}</select>
+                    </div>
+                    <div class="studio-field">
+                        <label class="studio-field-label" for="upload-cultural-category"><span>Cultural Category</span></label>
+                        <select id="upload-cultural-category" name="culturalCategory" required><option value="">Choose culture</option>${options(culturalCategories)}</select>
+                    </div>
+                </div>
+                <div class="studio-form-row">
+                    <div class="studio-field">
+                        <label class="studio-field-label" for="upload-language"><span>Language</span></label>
+                        <select id="upload-language" name="language" required><option value="">Choose language</option>${options(episodeLanguages)}</select>
+                    </div>
+                    <div class="studio-field">
+                        <label class="studio-field-label" for="upload-tags"><span>Tags</span></label>
+                        <input id="upload-tags" name="tags" maxlength="300" placeholder="family, tradition, Lagos">
+                    </div>
+                </div>
+            `);
         }
     }
 }
 
-function card(series, opts = {}) { 
+/* ============================================================================ */
+/* SERIES & EPISODE CARDS (DATA-SMART PREVIEW ON INTERACTION) */
+/* ============================================================================ */
+function card(series, opts = {}) {
     const completed = isSeriesCompleted(series);
     const statusBadge = completed
         ? `<span class="card-tag" style="background: rgba(34, 197, 94, 0.92); color: #09150e; font-weight: 800;">✓ COMPLETED</span>`
@@ -399,38 +443,72 @@ function card(series, opts = {}) {
         : '';
 
     return `<article class="series-card" data-series-id="${esc(series._id)}">
-        <div class="card-image" style="background-image:url('${image(series.coverImage)}')">
+        <div class="card-image">
+            <img src="${image(series.coverImage)}" alt="${esc(series.title)}" loading="lazy" decoding="async">
             ${statusBadge}
         </div>
         <div class="card-body">
-            <h3>${esc(series.title)}</h3>
-            <p>${esc(series.language || 'English')} &nbsp; · &nbsp; ${esc(series.genre || 'Story')}${completed ? ' &nbsp; · &nbsp; <strong style="color:#22c55e;">Completed</strong>' : ''}</p>
+            <h3 class="card-title">${esc(series.title)}</h3>
+            <div class="card-meta">
+                <span>${esc(series.language || 'English')} · ${esc(series.genre || 'Story')}</span>
+                ${completed ? '<span style="color:#22c55e;">Completed</span>' : ''}
+            </div>
             ${creatorControls}
         </div>
-    </article>`; 
+    </article>`;
 }
 
-function episodeCard(episode, tagOverride = null) { 
-    const series = episode.seriesId || {}; 
-    const creator = series.creatorId || {}; 
+function episodeCard(episode, tagOverride = null) {
+    const series = (episode.seriesId && typeof episode.seriesId === 'object') ? episode.seriesId : {};
+    const creator = (series.creatorId && typeof series.creatorId === 'object') ? series.creatorId : {};
     const previewVideoUrl = getEpisodeCardVideoUrl(episode);
-    const tagLabel = tagOverride || esc(episode.genre || 'EPISODE');
-    const previewVideoHtml = previewVideoUrl 
-        ? `<video class="card-preview-video" src="${esc(previewVideoUrl)}" muted autoplay loop playsinline preload="metadata"></video>` 
+    const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
+    const coverSrc = image(episode.thumbnailUrl || series.coverImage);
+    const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
+
+    // Zero wasted mobile data: preload="none" and only attach preview src when hovered/touched
+    const previewVideoHtml = previewVideoUrl
+        ? `<video class="card-preview-video" data-preview-src="${esc(previewVideoUrl)}" muted loop playsinline preload="none" style="position:absolute; inset:0; opacity:0; transition:opacity 0.22s ease;"></video>`
         : '';
 
     return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}">
-        <div class="card-image" style="background-image:url('${image(series.coverImage)}')">
+        <div class="card-image">
+            <img src="${coverSrc}" alt="${esc(episode.title)}" loading="lazy" decoding="async">
             ${previewVideoHtml}
             <span class="card-tag">${tagLabel}</span>
         </div>
         <div class="card-body">
-            <h3>${esc(episode.title)}</h3>
-            <p>${esc(series.title || 'Story')} · ${esc(episode.culturalCategory || 'African story')}</p>
-            <p>${esc(creator.brandName || '')} · ${esc(episode.language || 'English')} · ${Math.max(1, Math.round(Number(episode.duration || 0) / 60))} min</p>
+            <h3 class="card-title">${esc(episode.title)}</h3>
+            <p style="margin:0; font-size:12.5px; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(series.title || 'Original Story')}${creator.brandName ? ` · @${esc(creator.brandName)}` : ''}</p>
+            <div class="card-meta">
+                <span>${esc(episode.language || 'English')} · ${durationMin}m</span>
+                <span style="color:var(--gold-bright);">👁 ${formatViews(episode.totalViews || 0)}</span>
+            </div>
         </div>
-    </article>`; 
+    </article>`;
 }
+
+// On-demand hover/touch preview without preloading grid videos over mobile data
+document.addEventListener('pointerenter', (event) => {
+    const epCard = event.target.closest?.('.episode-card');
+    if (!epCard) return;
+    const vid = epCard.querySelector('video[data-preview-src]');
+    if (!vid) return;
+    if (!vid.src) {
+        vid.src = vid.dataset.previewSrc;
+    }
+    vid.style.opacity = '1';
+    vid.play().catch(() => {});
+}, true);
+
+document.addEventListener('pointerleave', (event) => {
+    const epCard = event.target.closest?.('.episode-card');
+    if (!epCard) return;
+    const vid = epCard.querySelector('video[data-preview-src]');
+    if (!vid) return;
+    vid.pause();
+    vid.style.opacity = '0';
+}, true);
 
 async function loadDiscover() {
     try {
@@ -439,44 +517,71 @@ async function loadDiscover() {
         $$('#section-discover .section-heading').forEach(el => el.classList.remove('hidden'));
         const creatorGrid = $('#creator-grid');
         if (creatorGrid) creatorGrid.classList.remove('hidden');
+        const episodesGrid = $('#episodes-grid');
+        if (episodesGrid) episodesGrid.classList.remove('hidden');
 
         const genre = $('#genre-filter')?.value || '';
         const culturalCategory = $('#cultural-filter')?.value || '';
         const language = $('#language-filter')?.value || '';
         const sort = $('#sort-filter')?.value || 'trending';
-        
+
         const params = new URLSearchParams({ page: 1, limit: 12, sort });
         if (genre) params.set('genre', genre);
         if (culturalCategory) params.set('culturalCategory', culturalCategory);
         if (language) params.set('language', language);
 
-        const result = await api(`/series/discover/all?${params.toString()}`) || {};
+        const epParams = new URLSearchParams({ sort, limit: 10 });
+        if (genre) epParams.set('genre', genre);
+        if (language) epParams.set('language', language);
+
+        const [result = {}, epResult = {}] = await Promise.all([
+            api(`/series/discover/all?${params.toString()}`).catch(() => ({})),
+            api(`/episodes/feed?${epParams.toString()}`).catch(() => ({}))
+        ]);
+
         state.series = result.series || [];
-        
+        state.discoverEpisodes = epResult.episodes || [];
+
         const featured = $('#featured-series');
         if (featured) {
-            featured.innerHTML = `<div style="text-align: center; padding: 40px 20px; background: linear-gradient(135deg, #1b1b1b, #111); border: 1px solid #333; border-radius: 12px; margin-bottom: 24px;"><h2 style="margin: 0 0 8px; color: #d4a017; font-size: 22px;">Choose a Series</h2><p style="margin: 0; color: #999; font-size: 14px;">Select any story below, and all its episodes will be displayed for you to watch in order.</p></div>`;
+            featured.innerHTML = `<div style="text-align: center; padding: 28px 20px; background: linear-gradient(135deg, #1b1b1e, #121215); border: 1px solid rgba(212,160,23,0.28); border-radius: 16px; margin-bottom: 24px;"><h2 style="margin: 0 0 6px; color: #f3ca52; font-family: 'Space Grotesk', sans-serif; font-size: 20px;">Choose a Series</h2><p style="margin: 0; color: #b4b4be; font-size: 13.5px;">Select any series below to watch all its episodes in order, or jump straight into a trending chapter.</p></div>`;
         }
-        
+
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
-            seriesGrid.innerHTML = state.series.map(s => card(s)).join('') || '<p>No stories match this filter.</p>';
+            seriesGrid.innerHTML = state.series.map(s => card(s)).join('') || '<div class="empty-state" style="grid-column:1/-1;">No series match this filter yet.</div>';
         }
-        
+
+        if (episodesGrid) {
+            episodesGrid.innerHTML = state.discoverEpisodes.map(ep => episodeCard(ep)).join('') || '<div class="empty-state" style="grid-column:1/-1;">No episodes available right now.</div>';
+        }
+
         let creatorsList = [];
         try {
             const cRes = await api('/creators/top/creators?limit=6').catch(() => null) || await api('/creators?limit=6').catch(() => null);
             creatorsList = cRes?.creators || cRes?.data || cRes || [];
             if (!Array.isArray(creatorsList)) creatorsList = [];
-        } catch(e) {}
-        
+        } catch (e) {}
+
         if (creatorGrid) {
-            creatorGrid.innerHTML = creatorsList.length > 0 ? creatorsList.map(creator => `<div class="creator-pill"><span class="creator-avatar">${creator.userId?.profileImage ? `<img src="${image(creator.userId.profileImage)}">` : esc((creator.brandName || 'C')[0])}</span><span><strong>${esc(creator.brandName)}</strong><br><small class="muted">${Number(creator.totalViews || 0).toLocaleString()} views</small></span></div>`).join('') : '<p>No creators found yet.</p>';
+            creatorGrid.innerHTML = creatorsList.length > 0
+                ? creatorsList.map(creator => `
+                    <button type="button" class="creator-pill" data-open-creator-profile="${esc(creator._id)}" style="text-align:left; cursor:pointer; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:14px; padding:12px 14px; display:flex; align-items:center; gap:12px; color:var(--text-primary);">
+                        <span class="creator-avatar" style="width:42px; height:42px; border-radius:50%; background:var(--gold-primary); color:#111; font-weight:800; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
+                            ${creator.userId?.profileImage || creator.profileImage ? `<img src="${image(creator.userId?.profileImage || creator.profileImage)}" alt="${esc(creator.brandName)}" style="width:100%; height:100%; object-fit:cover;">` : esc((creator.brandName || 'C')[0].toUpperCase())}
+                        </span>
+                        <span style="min-width:0; flex:1;">
+                            <strong style="display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(creator.brandName)}</strong>
+                            <small style="color:var(--text-muted); font-size:12px;">${Number(creator.totalViews || 0).toLocaleString()} views · View profile →</small>
+                        </span>
+                    </button>
+                `).join('')
+                : '<p class="muted">No creators found yet.</p>';
         }
-    } catch (error) { 
-        toast(error.message, 'error'); 
+    } catch (error) {
+        toast(error.message, 'error');
     }
-} 
+}
 
 /* ============================================================================ */
 /* SERIES COMPLETION / STATUS MANAGEMENT & ARCHIVE DRAWER SYNC */
@@ -611,7 +716,7 @@ async function toggleSeriesCompletion(seriesId, currentCompleted) {
 });
 
 /* ============================================================================ */
-/* TIKTOK STYLE FEED & BOLD FOLLOW ICON BADGE */
+/* TIKTOK STYLE FEED, CREATOR PROFILE LINK & LOW-DATA STREAMING */
 /* ============================================================================ */
 function buildFollowBadgeMarkup(isFollowing) {
     if (isFollowing) {
@@ -630,6 +735,7 @@ function ensureUnmutePill(videoEl) {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.className = 'unmute-pill';
+    pill.style.cssText = 'position:absolute; top:68px; right:18px; z-index:130; background:rgba(16,16,20,0.84); border:1px solid rgba(212,160,23,0.55); color:#ffd24c; border-radius:999px; padding:7px 14px; font-size:12.5px; font-weight:700; cursor:pointer;';
     pill.innerHTML = '🔇 Tap for sound';
     pill.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -678,18 +784,41 @@ function seekToHookIfNeeded(videoEl, episode) {
     }
 }
 
+function detachVideoSource(videoEl) {
+    if (!videoEl || videoEl.dataset.loaded !== 'true') return;
+    try {
+        videoEl.pause();
+        if (videoEl._hls) {
+            videoEl._hls.destroy();
+            videoEl._hls = null;
+        }
+        videoEl.removeAttribute('src');
+        videoEl.preload = 'none';
+        delete videoEl.dataset.loaded;
+        videoEl.load();
+    } catch (e) {}
+}
+
 function attachVideoSource(videoEl, episode = null) {
     if (!videoEl || videoEl.dataset.loaded === 'true') return;
     const rawMediaUrl = videoEl.dataset.mediaUrl || '';
     const actualMediaUrl = getCleanMediaUrl(rawMediaUrl);
     if (!actualMediaUrl) return;
     videoEl.dataset.loaded = 'true';
+    videoEl.preload = 'metadata';
 
     if (actualMediaUrl.includes('.m3u8')) {
         if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
             videoEl.src = actualMediaUrl;
         } else if (window.Hls && window.Hls.isSupported()) {
-            const hls = new window.Hls();
+            // Adaptive low-bandwidth streaming to conserve mobile data
+            const hls = new window.Hls({
+                capLevelToPlayerSize: true,
+                startLevel: -1,
+                maxBufferLength: 8,
+                maxMaxBufferLength: 16,
+                backBufferLength: 0
+            });
             hls.loadSource(actualMediaUrl);
             hls.attachMedia(videoEl);
             videoEl._hls = hls;
@@ -706,17 +835,7 @@ function attachVideoSource(videoEl, episode = null) {
 }
 
 function cleanupFeedVideos() {
-    $$('#tiktok-feed video').forEach(video => {
-        try {
-            video.pause();
-            if (video._hls) {
-                video._hls.destroy();
-                video._hls = null;
-            }
-            video.removeAttribute('src');
-            video.load();
-        } catch (e) {}
-    });
+    $$('#tiktok-feed video').forEach(video => detachVideoSource(video));
 }
 
 let currentlyPlaying = null;
@@ -724,7 +843,7 @@ const feedObserver = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
         const video = entry.target.querySelector('video');
         if (!video) return;
-        
+
         if (entry.isIntersecting) {
             if (currentlyPlaying && currentlyPlaying !== video) {
                 currentlyPlaying.pause();
@@ -736,14 +855,15 @@ const feedObserver = new IntersectionObserver((entries) => {
             safePlay(video);
             currentlyPlaying = video;
 
-            // Preload only the immediate next video to avoid network congestion
-            const nextCard = entry.target.nextElementSibling;
-            if (nextCard) {
-                const nextEpId = nextCard.dataset.episodeId;
-                const nextEpData = state.feedEpisodes.find(e => String(e._id) === String(nextEpId)) || null;
-                attachVideoSource(nextCard.querySelector('video'), nextEpData);
-            }
-            
+            // Release distant video buffers (more than 1 slide away) to save mobile data & RAM
+            const allCards = [...$$('#tiktok-feed .feed-video-card')];
+            const activeIndex = allCards.indexOf(entry.target);
+            allCards.forEach((c, idx) => {
+                if (Math.abs(idx - activeIndex) > 1) {
+                    detachVideoSource(c.querySelector('video'));
+                }
+            });
+
             state.currentEpisode = epData;
             state.currentSeries = epData.seriesId && typeof epData.seriesId === 'object' ? epData.seriesId : { _id: epData.seriesId };
             loadComments(epData._id);
@@ -766,12 +886,12 @@ async function openDefaultFeed() {
         } else if (feedContainer) {
             feedContainer.innerHTML = '<p style="text-align:center; margin-top:50px;">No stories available right now.</p>';
         }
-    } catch (e) { 
-        toast('Could not load feed.', 'error'); 
-    } finally { 
-        isFetchingFeed = false; 
+    } catch (e) {
+        toast('Could not load feed.', 'error');
+    } finally {
+        isFetchingFeed = false;
     }
-} 
+}
 
 async function openSeries(id, options = {}) {
     try {
@@ -779,9 +899,9 @@ async function openSeries(id, options = {}) {
             api(`/series/${id}`).catch(() => null),
             api(`/series/${id}/episodes?limit=100`).catch(() => ({}))
         ]);
-        
+
         const seriesInfo = rawSeries?.series || rawSeries;
-        if (!seriesInfo || !seriesInfo._id) throw new Error("Could not load series details");
+        if (!seriesInfo || !seriesInfo._id) throw new Error('Could not load series details');
 
         const episodes = sortSeriesEpisodes(episodesData.episodes || []).map(ep => ({
             ...ep,
@@ -807,15 +927,19 @@ async function openSeries(id, options = {}) {
         $$('#section-discover .section-heading').forEach(el => el.classList.add('hidden'));
         const creatorGrid = $('#creator-grid');
         if (creatorGrid) creatorGrid.classList.add('hidden');
+        const episodesGrid = $('#episodes-grid');
+        if (episodesGrid) episodesGrid.classList.add('hidden');
 
         const completed = isSeriesCompleted(seriesInfo);
         const ownerUserId = seriesInfo.creatorId?.userId?._id || seriesInfo.creatorId?.userId || seriesInfo.userId;
+        const creatorId = seriesInfo.creatorId?._id || '';
+        const creatorName = seriesInfo.creatorId?.brandName || '';
         const isOwner = Boolean(state.user && ownerUserId && String(ownerUserId) === String(state.user._id));
 
         const featured = $('#featured-series');
         if (featured) {
             featured.innerHTML = `
-                <article class="featured-card" style="background-image: linear-gradient(to top, rgba(17,17,17,1) 0%, rgba(17,17,17,0.4) 100%), url('${image(seriesInfo.coverImage)}')">
+                <article class="featured-card" style="background-image: linear-gradient(to top, rgba(17,17,17,1) 0%, rgba(17,17,17,0.45) 100%), url('${image(seriesInfo.coverImage)}')">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; position:relative; z-index:10;">
                         <button class="button button-quiet" data-action="back-to-discover">← Back to Series</button>
                         ${completed ? '<span style="background:rgba(34,197,94,0.2); border:1px solid #22c55e; color:#22c55e; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px;">✓ Completed Series</span>' : '<span style="background:rgba(212,160,23,0.16); border:1px solid rgba(212,160,23,0.5); color:#ffd24c; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px;">● Ongoing Series</span>'}
@@ -826,12 +950,13 @@ async function openSeries(id, options = {}) {
                     <p style="color:#d4a017; margin-top:10px; position: relative; z-index: 10;">${esc(seriesInfo.language || 'English')} &nbsp; · &nbsp; ${esc(seriesInfo.genre || 'Story')} &nbsp; · &nbsp; ${episodes.length} Episode${episodes.length === 1 ? '' : 's'}</p>
                     <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:15px; position:relative; z-index:10;">
                         ${episodes.length > 0 ? `<button class="button button-primary" data-episode-id="${esc(episodes[0]._id)}">Play Episode 1</button>` : ''}
+                        ${creatorId ? `<button type="button" class="button button-quiet" data-open-creator-profile="${esc(creatorId)}">@${esc(creatorName || 'Creator')} Profile</button>` : ''}
                         ${isOwner ? `<button type="button" class="button button-quiet" data-action="toggle-series-complete" data-series-id="${esc(seriesInfo._id)}" data-completed="${completed ? 'true' : 'false'}">${completed ? 'Restore Series' : 'Mark Series Complete'}</button>` : ''}
                     </div>
                 </article>
             `;
         }
-        
+
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
             if (episodes.length > 0) {
@@ -840,12 +965,12 @@ async function openSeries(id, options = {}) {
                 seriesGrid.innerHTML = '<p style="grid-column: 1/-1;">This story has no episodes yet.</p>';
             }
         }
-        
+
         if (!options.silent) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-    } catch(e) { 
-        if (!options.silent) toast('Could not open story.', 'error'); 
+    } catch (e) {
+        if (!options.silent) toast('Could not open story.', 'error');
     }
 }
 
@@ -857,14 +982,14 @@ async function openEpisode(id, preloadedEpisodes = null) {
         cleanupFeedVideos();
         currentlyPlaying = null;
 
-        state.currentEpisode = { _id: id }; 
+        state.currentEpisode = { _id: id };
         setSection('watch');
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        
+
         const feedContainer = $('#tiktok-feed');
         if (!feedContainer) return;
         feedObserver.disconnect();
-        feedContainer.innerHTML = '<div class="feed-loading"></div>'; 
+        feedContainer.innerHTML = '<div class="feed-loading"></div>';
 
         const rawEp = await api(`/episodes/${id}`).catch(() => null);
         if (requestId !== activeFeedRequestId) return;
@@ -946,63 +1071,75 @@ async function openEpisode(id, preloadedEpisodes = null) {
                 : (state.currentSeries || { _id: episodes[0].seriesId });
         }
 
-        feedContainer.innerHTML = ''; 
+        feedContainer.innerHTML = '';
 
-        episodes.forEach((episode, index) => { 
-            const actualMediaUrl = episode.mediaUrl || episode.videoUrl || episode.hlsUrl || ''; 
+        episodes.forEach((episode, index) => {
+            const actualMediaUrl = episode.mediaUrl || episode.videoUrl || episode.hlsUrl || '';
             const hookStart = getEpisodeHookStart(episode);
             const previewEnd = hookStart + PREVIEW_LIMIT;
-            
-            const cardEl = document.createElement('div'); 
-            cardEl.className = 'feed-video-card'; 
-            cardEl.dataset.episodeId = episode._id; 
-            
-            let lockScreen = ''; 
-            
-            if (!episode.hasAccess) { 
+
+            const cardEl = document.createElement('div');
+            cardEl.className = 'feed-video-card';
+            cardEl.dataset.episodeId = episode._id;
+
+            let lockScreen = '';
+
+            if (!episode.hasAccess) {
                 lockScreen = `
-                <div class="feed-lock-overlay hidden" id="lock-${episode._id}"> 
-                    <span class="lock-icon">◈</span> 
-                    <h3>Premium Story</h3> 
-                    <p>You've reached the end of the free preview. Unlock now to watch the full episode from the beginning.</p> 
-                    
+                <div class="feed-lock-overlay hidden" id="lock-${episode._id}">
+                    <span class="lock-icon">◈</span>
+                    <h3>Premium Story</h3>
+                    <p>You've reached the end of the free preview. Unlock now to watch the full episode from the beginning.</p>
                     <div style="display:flex; flex-direction:column; gap:12px; width: 85%; max-width: 300px;">
                         <button type="button" id="waterfall-ad-btn-${episode._id}" data-robins-rewarded data-action="waterfall-ad-unlock" data-episode-id="${episode._id}" data-purpose="EPISODE_UNLOCK" data-target-id="${episode._id}" class="button button-accent" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px;">
-                            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.5" fill="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> 
+                            <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2.5" fill="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                             <span>Watch Ad to Unlock</span>
                         </button>
-
-                        <button type="button" class="button" data-action="unlock-current" style="width:100%;">
+                        <button type="button" class="button button-primary" data-action="unlock-current" style="width:100%;">
                             Use ${episode.coinCost || 10} Coins
                         </button>
                     </div>
-                </div>`; 
-            } 
+                </div>`;
+            }
 
             const creatorObj = episode.seriesId?.creatorId || {};
             const creatorId = creatorObj._id || '';
+            const creatorName = creatorObj.brandName || 'AfriStory';
             const creatorImgUrl = creatorObj.profileImage || creatorObj.userId?.profileImage;
-            const fallbackInitial = esc((creatorObj.brandName || 'A')[0].toUpperCase());
-            const profileDisplayHtml = creatorImgUrl 
-                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorObj.brandName || 'Creator')}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">` 
+            const fallbackInitial = esc((creatorName || 'A')[0].toUpperCase());
+            const profileDisplayHtml = creatorImgUrl
+                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
                 : `<span style="font-weight:800; color:#fff; font-size:18px; line-height:1;">${fallbackInitial}</span>`;
 
+            const miniAvatarHtml = creatorImgUrl
+                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}">`
+                : fallbackInitial;
+
+            const creatorTriggerHtml = creatorId
+                ? `<button type="button" class="feed-creator-trigger" data-open-creator-profile="${esc(creatorId)}" title="View ${esc(creatorName)}'s profile">
+                        <span class="feed-creator-avatar">${miniAvatarHtml}</span>
+                        <span>@${esc(creatorName)}</span>
+                        <span style="font-size:11px; color:#f3ca52;">Profile →</span>
+                   </button>`
+                : `<span style="font-size:13.5px; font-weight:700; color:#f3ca52;">@${esc(creatorName)}</span>`;
+
             const epNumText = episode.episodeNumber ? `Episode ${episode.episodeNumber} · ` : '';
-            const isFollowing = Boolean(episode.isFollowing); 
+            const isFollowing = Boolean(episode.isFollowing);
             const followIconBadge = buildFollowBadgeMarkup(isFollowing);
 
             cardEl.innerHTML = `
-                <video preload="${index <= 1 ? 'auto' : 'none'}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video> 
-                ${lockScreen} 
-                <div class="feed-overlay"> 
-                    <h3 style="margin:0; font-size:18px; font-weight:700;">${esc(episode.title)}</h3> 
-                    <p style="margin:4px 0 0 0; font-size:14px; opacity:0.9;">@${esc(creatorObj.brandName || 'AfroStory')} · ${epNumText}${esc(episode.seriesId?.title || '')}</p> 
-                    <p class="feed-stats-line" style="margin:4px 0 0 0; font-size:12px; color:#d4a017;">
+                <video preload="${index === 0 ? 'metadata' : 'none'}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
+                ${lockScreen}
+                <div class="feed-overlay">
+                    ${creatorTriggerHtml}
+                    <h3 style="margin:2px 0 0; font-size:18px; font-weight:700;">${esc(episode.title)}</h3>
+                    <p style="margin:2px 0 0; font-size:13.5px; opacity:0.9;">${epNumText}${esc(episode.seriesId?.title || '')}</p>
+                    <p class="feed-stats-line" style="margin:2px 0 0; font-size:12px; color:#d4a017;">
                         ${formatRating(episode.rating, episode.ratingCount)} &nbsp;·&nbsp; 👁 ${formatViews(episode.totalViews || 0)} views
                     </p>
-                </div> 
-                <div class="feed-sidebar"> 
-                    <button type="button" class="feed-action-btn" data-action="follow-creator" data-creator="${esc(creatorId)}" ${isFollowing || !creatorId ? 'disabled style="pointer-events:none; opacity:1;"' : 'style="opacity:1;"'} title="${isFollowing ? 'Following Creator' : 'Follow Creator'}"> 
+                </div>
+                <div class="feed-sidebar">
+                    <button type="button" class="feed-action-btn" data-action="follow-creator" data-creator="${esc(creatorId)}" ${isFollowing || !creatorId ? 'disabled style="pointer-events:none; opacity:1;"' : 'style="opacity:1;"'} title="${isFollowing ? 'Following Creator' : 'Follow Creator'}">
                         <div style="width: 48px; height: 48px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; position: relative; overflow: visible;">
                             <div style="width: 46px; height: 46px; border-radius: 50%; overflow: hidden; border: 2.5px solid #ffffff; background: #222; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);">
                                 ${profileDisplayHtml}
@@ -1010,71 +1147,71 @@ async function openEpisode(id, preloadedEpisodes = null) {
                             ${creatorId ? followIconBadge : ''}
                         </div>
                     </button>
-                    <button type="button" class="feed-action-btn" data-action="toggle-like" data-episode-id="${episode._id}" title="Like"> 
-                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="${episode.isLiked ? '#e74c3c' : 'none'}" color="${episode.isLiked ? '#e74c3c' : 'currentColor'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg> 
-                        <span class="like-count-text">${formatViews(episode.likeCount || 0)}</span> 
+                    <button type="button" class="feed-action-btn" data-action="toggle-like" data-episode-id="${episode._id}" title="Like">
+                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="${episode.isLiked ? '#e74c3c' : 'none'}" color="${episode.isLiked ? '#e74c3c' : 'currentColor'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+                        <span class="like-count-text">${formatViews(episode.likeCount || 0)}</span>
                     </button>
-                    <button type="button" class="feed-action-btn" data-action="rate-episode" data-episode-id="${episode._id}" title="Rate"> 
-                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg> 
-                        <span>Rate</span> 
+                    <button type="button" class="feed-action-btn" data-action="rate-episode" data-episode-id="${episode._id}" title="Rate">
+                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                        <span>Rate</span>
                     </button>
-                    <button type="button" class="feed-action-btn" data-action="save-current" title="Save to Favorites"> 
-                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg> 
-                        <span>Save</span> 
+                    <button type="button" class="feed-action-btn" data-action="save-current" title="Save to Favorites">
+                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+                        <span>Save</span>
                     </button>
-                    <button type="button" class="feed-action-btn" onclick="document.getElementById('comments-sheet').classList.remove('hidden')" title="Comments"> 
-                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg> 
-                        <span>Reply</span> 
-                    </button> 
-                </div>`; 
-            
-            const videoEl = cardEl.querySelector('video'); 
+                    <button type="button" class="feed-action-btn" onclick="document.getElementById('comments-sheet').classList.remove('hidden')" title="Comments">
+                        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+                        <span>Reply</span>
+                    </button>
+                </div>`;
+
+            const videoEl = cardEl.querySelector('video');
             videoEl.dataset.mediaUrl = actualMediaUrl;
 
-            if (index <= 1) {
+            // Attach only the first active video immediately to save mobile data
+            if (index === 0) {
                 attachVideoSource(videoEl, episode);
             }
 
             let hasTrackedView = false;
             let lastSavedBucket = -1;
 
-            if (!episode.hasAccess) { 
-                videoEl.addEventListener('timeupdate', () => { 
+            if (!episode.hasAccess) {
+                videoEl.addEventListener('timeupdate', () => {
                     if (!hasTrackedView && (videoEl.currentTime - hookStart) >= 5) {
                         hasTrackedView = true;
                         api(`/episodes/${episode._id}/record-view`, { method: 'POST' }).catch(() => {});
                     }
 
-                    if (episode.hasAccess) return; 
-                    
-                    if (videoEl.currentTime >= previewEnd) { 
-                        if (Math.abs(videoEl.currentTime - previewEnd) > 1) {
-                            videoEl.currentTime = previewEnd; 
-                        }
-                        videoEl.pause(); 
-                        videoEl.removeAttribute('controls'); 
-                        const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
-                        if (lockUI) lockUI.classList.remove('hidden'); 
-                    } 
-                }); 
-                videoEl.addEventListener('seeked', () => { 
                     if (episode.hasAccess) return;
-                    if (videoEl.currentTime >= previewEnd) { 
-                        videoEl.pause(); 
-                        videoEl.currentTime = previewEnd; 
-                        videoEl.removeAttribute('controls'); 
+
+                    if (videoEl.currentTime >= previewEnd) {
+                        if (Math.abs(videoEl.currentTime - previewEnd) > 1) {
+                            videoEl.currentTime = previewEnd;
+                        }
+                        videoEl.pause();
+                        videoEl.removeAttribute('controls');
                         const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
-                        if (lockUI) lockUI.classList.remove('hidden'); 
-                    } 
-                }); 
+                        if (lockUI) lockUI.classList.remove('hidden');
+                    }
+                });
+                videoEl.addEventListener('seeked', () => {
+                    if (episode.hasAccess) return;
+                    if (videoEl.currentTime >= previewEnd) {
+                        videoEl.pause();
+                        videoEl.currentTime = previewEnd;
+                        videoEl.removeAttribute('controls');
+                        const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
+                        if (lockUI) lockUI.classList.remove('hidden');
+                    }
+                });
             } else {
-                videoEl.addEventListener('timeupdate', () => { 
+                videoEl.addEventListener('timeupdate', () => {
                     if (!hasTrackedView && videoEl.currentTime > 5) {
                         hasTrackedView = true;
                         api(`/episodes/${episode._id}/record-view`, { method: 'POST' }).catch(() => {});
                     }
 
-                    // Save watch progress every 5 seconds and detect completion even on looped videos
                     const bucket = Math.floor(videoEl.currentTime / 5);
                     if (bucket > lastSavedBucket && videoEl.currentTime > 1) {
                         lastSavedBucket = bucket;
@@ -1084,12 +1221,12 @@ async function openEpisode(id, preloadedEpisodes = null) {
                     }
                 });
             }
-            
-            videoEl.addEventListener('pause', () => saveProgressFeed(episode, videoEl, false, true)); 
-            videoEl.addEventListener('ended', () => saveProgressFeed(episode, videoEl, true, true)); 
-            
-            feedContainer.appendChild(cardEl); 
-            feedObserver.observe(cardEl); 
+
+            videoEl.addEventListener('pause', () => saveProgressFeed(episode, videoEl, false, true));
+            videoEl.addEventListener('ended', () => saveProgressFeed(episode, videoEl, true, true));
+
+            feedContainer.appendChild(cardEl);
+            feedObserver.observe(cardEl);
         });
 
         refreshAdsBridge();
@@ -1123,7 +1260,7 @@ const saveProgressTimers = new Map();
 async function saveProgressFeed(episode, video, completed = false, immediate = false) {
     if (!episode || !episode._id || (!completed && video.currentTime === 0)) return;
     const epKey = String(episode._id);
-    
+
     const sendProgress = async () => {
         saveProgressTimers.delete(epKey);
         const durationToUse = (video.duration && Number.isFinite(video.duration)) ? video.duration : (Number(episode.duration) || 60);
@@ -1132,14 +1269,14 @@ async function saveProgressFeed(episode, video, completed = false, immediate = f
         const watchedPercentage = isCompleted ? 100 : rawPct;
 
         try {
-            await api(`/episodes/${episode._id}/watch`, { 
-                method: 'POST', 
-                headers: { 'Content-Type': 'application/json' }, 
-                body: JSON.stringify({ 
-                    lastPosition: isCompleted ? 0 : video.currentTime, 
-                    watchedPercentage, 
-                    completed: isCompleted 
-                }) 
+            await api(`/episodes/${episode._id}/watch`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    lastPosition: isCompleted ? 0 : video.currentTime,
+                    watchedPercentage,
+                    completed: isCompleted
+                })
             });
             const activeTab = getActiveSectionName();
             if (activeTab === 'history') loadHistory();
@@ -1170,64 +1307,65 @@ async function unlockEpisode() {
             return;
         }
 
-        if (window.Swal) { 
-            const result = await Swal.fire({ 
-                title: '🎬 Premium Story', 
-                html: `<p style="font-size:15px; margin-top:15px;">Use <strong style="color:#d4a017;">${state.currentEpisode.coinCost || 10} coins</strong> to unlock permanently.</p>`, 
-                showCancelButton: true, 
-                confirmButtonText: `💰 Unlock (${state.currentEpisode.coinCost || 10} Coins)`, 
-                cancelButtonText: 'Cancel', 
-                confirmButtonColor: '#d4a017', 
-                background: '#1b1b1b', 
-                color: '#f5f5f5', 
-                allowOutsideClick: false, 
-                allowEscapeKey: false 
-            }); 
-            
-            if (!result.isConfirmed) return; 
-        } 
-        
-        const unlockRes = await api('/wallet/unlock-episode', { 
-            method: 'POST', 
-            headers: { 'Content-Type': 'application/json' }, 
-            body: JSON.stringify({ episodeId: state.currentEpisode._id, method: 'COIN' }) 
-        }); 
-        
-        if (!unlockRes) return toast('Failed to unlock (not enough coins)', 'error');
-        
-        unlockFeedEpisodeInDOM(state.currentEpisode._id);
-        toast('✨ Episode unlocked! Enjoy the story!', 'success'); 
+        if (window.Swal) {
+            const result = await Swal.fire({
+                title: '🎬 Premium Story',
+                html: `<p style="font-size:15px; margin-top:15px;">Use <strong style="color:#d4a017;">${state.currentEpisode.coinCost || 10} coins</strong> to unlock permanently.</p>`,
+                showCancelButton: true,
+                confirmButtonText: `💰 Unlock (${state.currentEpisode.coinCost || 10} Coins)`,
+                cancelButtonText: 'Cancel',
+                confirmButtonColor: '#d4a017',
+                background: '#1b1b1b',
+                color: '#f5f5f5',
+                allowOutsideClick: false,
+                allowEscapeKey: false
+            });
 
-        // Live sync wallet balance, transactions & notifications in the background
+            if (!result.isConfirmed) return;
+        }
+
+        const unlockRes = await api('/wallet/unlock-episode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ episodeId: state.currentEpisode._id, method: 'COIN' })
+        });
+
+        if (!unlockRes) return toast('Failed to unlock (not enough coins)', 'error');
+
+        unlockFeedEpisodeInDOM(state.currentEpisode._id);
+        toast('✨ Episode unlocked! Enjoy the story!', 'success');
+
         Promise.all([loadWallet(), loadRewards(), refreshNotificationBadge()]).catch(() => {});
-    } catch (error) { toast(error.message, 'error'); }
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
 let lastCommentsEpisodeId = null;
-async function loadComments(id, force = false) { 
+async function loadComments(id, force = false) {
     if (!id || (!force && lastCommentsEpisodeId === id)) return;
     lastCommentsEpisodeId = id;
-    try { 
-        const result = await api(`/comments/episode/${id}?limit=50`) || {}; 
+    try {
+        const result = await api(`/comments/episode/${id}?limit=50`) || {};
         const render = comment => {
             const username = comment.userId?.username || 'Story lover';
             return `<article class="comment"><span class="comment-meta">${esc(username)}</span><p>${esc(comment.text)}</p><button type="button" class="text-button" data-reply-comment="${esc(comment._id)}" data-reply-user="${esc(username)}">Reply</button>${comment.replies?.length ? `<div class="comment-replies">${comment.replies.map(render).join('')}</div>` : ''}</article>`;
-        }; 
+        };
         const commentsList = $('#comments-list');
-        if (commentsList) commentsList.innerHTML = (result.comments || []).map(render).join('') || '<p>Be the first to share a thought.</p>'; 
-        
+        if (commentsList) commentsList.innerHTML = (result.comments || []).map(render).join('') || '<p>Be the first to share a thought.</p>';
+
         const input = $('#comment-input');
         const submit = $('#comment-submit');
         if (input && submit) {
-            input.placeholder = 'Share what this story brought up for you...'; 
-            input.disabled = false; 
-            submit.disabled = false; 
+            input.placeholder = 'Share what this story brought up for you...';
+            input.disabled = false;
+            submit.disabled = false;
         }
-    } catch (error) { 
+    } catch (error) {
         lastCommentsEpisodeId = null;
-        toast(error.message, 'error'); 
-    } 
-} 
+        toast(error.message, 'error');
+    }
+}
 
 /* ============================================================================ */
 /* PAYSTACK CHECKOUT VERIFICATION, ABANDONMENT HANDLING & WALLET LEDGER */
@@ -1616,13 +1754,13 @@ function renderWalletTransactionRow(item) {
     `;
 }
 
-async function loadWallet() { 
-    try { 
+async function loadWallet() {
+    try {
         const [rawWallet = {}, rawTransactions = {}, rawPackages = null] = await Promise.all([
             api('/wallet/me/balance').catch(() => ({})),
             api('/wallet/me/transactions?limit=30').catch(() => ({})),
             api('/payment/packages').catch(() => null)
-        ]); 
+        ]);
 
         if (rawPackages && typeof rawPackages === 'object') {
             const pkgList = Object.values(rawPackages).filter(p => Number(p?.coins) > 0 && Number(p?.naira) > 0);
@@ -1644,13 +1782,21 @@ async function loadWallet() {
         const estimatedNaira = purchasedCoins * state.coinRateNaira;
 
         state.wallet = {
-            storyCoins, purchasedCoins, promotionalCoins, legacyRestrictedCoins, vipCredits,
-            pendingCreatorEarnings, availableCreatorEarnings, totalEarned, totalSpent, estimatedNaira
+            storyCoins,
+            purchasedCoins,
+            promotionalCoins,
+            legacyRestrictedCoins,
+            vipCredits,
+            pendingCreatorEarnings,
+            availableCreatorEarnings,
+            totalEarned,
+            totalSpent,
+            estimatedNaira
         };
 
         const balEl = $('#wallet-balance');
-        if (balEl) balEl.textContent = storyCoins.toLocaleString(); 
-        
+        if (balEl) balEl.textContent = storyCoins.toLocaleString();
+
         const earnEl = $('#wallet-earned');
         if (earnEl) earnEl.textContent = availableCreatorEarnings.toLocaleString();
 
@@ -1664,7 +1810,7 @@ async function loadWallet() {
 
         ensureWalletSummaryBanner(state.wallet);
         syncPayoutStatusBadge(walletObj);
-        
+
         const rawTxArray = Array.isArray(rawTransactions)
             ? rawTransactions
             : (rawTransactions.transactions || rawTransactions.data || []);
@@ -1680,12 +1826,14 @@ async function loadWallet() {
         if (transList) {
             transList.innerHTML = txArray.length > 0
                 ? txArray.map(renderWalletTransactionRow).join('')
-                : '<p style="color:#999; padding: 14px 0;">No transactions yet. Claim daily rewards or top up coins to get started.</p>'; 
+                : '<p style="color:#999; padding: 14px 0;">No transactions yet. Claim daily rewards or top up coins to get started.</p>';
         }
 
         emitAppEvent('afristory:wallet-updated', state.wallet);
-    } catch (error) { toast(error.message, 'error'); } 
-} 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
 function renderRewardCard(reward) {
     const eligibility = reward.eligibility || { state: reward.claimed ? 'CLAIMED' : 'LOCKED', reason: 'Complete the required activity first.' };
@@ -1693,13 +1841,19 @@ function renderRewardCard(reward) {
     const isSocial = reward.type === 'SOCIAL';
     const socialUrl = reward.metadata?.targetUrl;
     let action;
-    
-    if (isSocial && (stateVal === 'CLAIMED' || reward.claimed)) { action = '<p>Completed ✓<br>+5 Promotional Coins</p>'; }
-    else if (stateVal === 'PENDING_VERIFICATION') { action = '<p>Processing...</p>'; } 
-    else if (stateVal === 'LOCKED') { action = `<span class="reward-locked">🔒 ${esc(eligibility.reason)}</span>`; } 
-    else if (stateVal === 'EXPIRED') { action = '<p>Expired</p>'; } 
-    else { action = `${socialUrl ? `<a href="${esc(socialUrl)}" target="_blank" class="button button-quiet">Visit ${esc(reward.metadata?.platform || 'official account')}</a>` : ''}<button class="button button-accent reward-action" data-reward-id="${esc(reward._id)}" data-robins-rewarded>Claim reward</button>`; }
-    
+
+    if (isSocial && (stateVal === 'CLAIMED' || reward.claimed)) {
+        action = '<p>Completed ✓<br>+5 Promotional Coins</p>';
+    } else if (stateVal === 'PENDING_VERIFICATION') {
+        action = '<p>Processing...</p>';
+    } else if (stateVal === 'LOCKED') {
+        action = `<span class="reward-locked">🔒 ${esc(eligibility.reason)}</span>`;
+    } else if (stateVal === 'EXPIRED') {
+        action = '<p>Expired</p>';
+    } else {
+        action = `${socialUrl ? `<a href="${esc(socialUrl)}" target="_blank" class="button button-quiet">Visit ${esc(reward.metadata?.platform || 'official account')}</a>` : ''}<button class="button button-accent reward-action" data-reward-id="${esc(reward._id)}" data-robins-rewarded>Claim reward</button>`;
+    }
+
     return `<article class="reward-card reward-state-${stateVal.toLowerCase()}"><p class="eyebrow">${esc(reward.category || 'MISSION')}</p><h3>${esc(reward.name)}</h3><p class="muted">${esc(reward.description || '')}</p><div class="reward-meta">+${Number(reward.rewardAmount).toLocaleString()} Coins</div><div class="reward-state-label">${isSocial ? (stateVal === 'CLAIMED' ? 'COMPLETED' : 'AVAILABLE') : esc(stateVal.replaceAll('_', ' '))}</div>${action}</article>`;
 }
 
@@ -1717,19 +1871,19 @@ async function loadRewards() {
         const result = await api('/rewards/me') || {};
         state.rewards = result;
         const balanceVal = Number(result.balance ?? state.wallet?.promotionalCoins ?? state.wallet?.storyCoins ?? 0);
-        
+
         const balEl = $('#rewards-balance');
         if (balEl) balEl.textContent = balanceVal.toLocaleString();
 
         const walletBalEl = $('#wallet-balance');
         if (walletBalEl) walletBalEl.textContent = Number(state.wallet?.storyCoins || 0).toLocaleString();
-        
+
         const currentStreak = $('#reward-current-streak');
         if (currentStreak) currentStreak.textContent = Number(result.streak?.currentStreak || 0);
-        
+
         const bestStreak = $('#reward-best-streak');
         if (bestStreak) bestStreak.textContent = Number(result.streak?.bestStreak || 0);
-        
+
         const daily = result.daily;
         const rewards = result.rewards || [];
         const watchAdsReward = findWatchAdsReward(rewards);
@@ -1754,47 +1908,51 @@ async function loadRewards() {
         });
 
         refreshAdsBridge();
-        
+
         const dailyCard = $('#daily-reward-card');
         if (dailyCard) {
-            dailyCard.innerHTML = daily ? `<p class="eyebrow">DAILY CHECK-IN</p><h2>${daily.claimed ? 'Check-in complete' : 'Your daily reward is ready'}</h2><p class="muted">${esc(daily.description || 'Return each day to keep your streak alive.')}</p><div class="reward-meta">+${Number(daily.rewardAmount).toLocaleString()} coins</div>${daily.claimed ? '<div class="reward-state">Come back after the next calendar day.</div>' : `<button class="button button-accent reward-action" data-reward-id="${esc(daily._id)}" data-robins-rewarded>Claim today</button>`}` : '<p>Daily check-in is not available right now.</p>';
+            dailyCard.innerHTML = daily
+                ? `<p class="eyebrow">DAILY CHECK-IN</p><h2>${daily.claimed ? 'Check-in complete' : 'Your daily reward is ready'}</h2><p class="muted">${esc(daily.description || 'Return each day to keep your streak alive.')}</p><div class="reward-meta">+${Number(daily.rewardAmount).toLocaleString()} coins</div>${daily.claimed ? '<div class="reward-state">Come back after the next calendar day.</div>' : `<button class="button button-accent reward-action" data-reward-id="${esc(daily._id)}" data-robins-rewarded>Claim today</button>`}`
+                : '<p>Daily check-in is not available right now.</p>';
         }
 
         const social = rewards.filter(reward => reward.type === 'SOCIAL' || reward.category === 'social');
         const socialGrid = $('#social-rewards-grid');
         if (socialGrid) socialGrid.innerHTML = social.map(renderRewardCard).join('') || '<p>No active social missions right now.</p>';
-        
+
         const standardGrid = $('#rewards-grid');
         if (standardGrid) standardGrid.innerHTML = rewards.filter(reward => !social.includes(reward) && (!daily || reward._id !== daily._id)).map(renderRewardCard).join('') || '<p>No active missions right now.</p>';
-        
+
         const histContainer = $('#rewards-history');
         if (histContainer) {
             const successfulHistory = (result.history || []).filter(item => String(item.status || 'SUCCESS').toUpperCase() === 'SUCCESS');
             histContainer.innerHTML = successfulHistory.map(item => `<div class="data-row"><div><strong>${esc(stripUrlsFromText(item.description) || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
         }
-    } catch (error) { toast(error.message, 'error'); }
-} 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
 async function loadFollowersList() {
     try {
         const root = $('#modal-root');
         if (!root) return;
-        
+
         root.innerHTML = `<div class="modal"><div class="modal-header"><div><p class="eyebrow">YOUR COMMUNITY</p><h2>Followers</h2></div><button class="modal-close" data-action="close-modal">×</button></div><div id="followers-modal-list" class="data-list" style="max-height: 50vh; overflow-y: auto;"><p style="text-align:center; padding: 20px;">Loading...</p></div></div>`;
         root.classList.remove('hidden');
-        
+
         const res = await api('/creators/me/followers');
         const followers = res.followers || [];
         const modalList = $('#followers-modal-list');
-        
+
         if (modalList) {
             modalList.innerHTML = followers.map(f => {
-                const avatar = f.profileImage 
-                    ? `<img src="${image(f.profileImage)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` 
+                const avatar = f.profileImage
+                    ? `<img src="${image(f.profileImage)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
                     : `<span style="font-weight:bold;color:#fff;font-size:18px;">${esc((f.displayName || f.username || 'U')[0].toUpperCase())}</span>`;
-                
-                const mutualBadge = f.isMutual 
-                    ? `<span style="font-size:11px; background:#333; color:#aaa; padding:2px 6px; border-radius:10px; margin-top:4px; display:inline-block;">Mutual</span>` 
+
+                const mutualBadge = f.isMutual
+                    ? `<span style="font-size:11px; background:#333; color:#aaa; padding:2px 6px; border-radius:10px; margin-top:4px; display:inline-block;">Mutual</span>`
                     : '';
 
                 let followAction = '';
@@ -1817,7 +1975,7 @@ async function loadFollowersList() {
                 </div>`;
             }).join('') || '<p style="text-align:center; color:#888; padding: 20px;">You have no followers yet.</p>';
         }
-    } catch(e) {
+    } catch (e) {
         toast(e.message, 'error');
         const root = $('#modal-root');
         if (root) root.classList.add('hidden');
@@ -1861,37 +2019,37 @@ function syncPayoutStatusBadge(source = null) {
 /* CREATOR APPROVAL FLOW & LIVE STUDIO SYNC */
 /* ============================================================================ */
 async function handleCreatorSubmit(event) {
-    event.preventDefault();                           
-    const form = event.target;                           
-    const brandName = form.brandName.value.trim();                           
-    const bio = form.bio.value.trim();                           
+    event.preventDefault();
+    const form = event.target;
+    const brandName = form.brandName.value.trim();
+    const bio = form.bio.value.trim();
     const terms = form.terms.checked;
-    const submitBtn = form.querySelector('button[type="submit"]');                                    
-    
+    const submitBtn = form.querySelector('button[type="submit"]');
+
     if (!terms) return toast('You must agree to the Creator Guidelines', 'error');
-    if (!brandName) return toast('Creator Name is required', 'error');                                    
-    if (!bio) return toast('Content description is required', 'error');                                    
-    
-    if (submitBtn) {                                       
-        submitBtn.disabled = true;                                       
-        submitBtn.textContent = 'Submitting Application...';                           
-    }                                    
-    
-    try {                                       
-        await api('/creators/become-creator', { 
-            method: 'POST', 
-            headers: { 'Content-Type': 'application/json' }, 
-            body: JSON.stringify({ brandName, bio }) 
-        });                                       
-        
-        toast('Application submitted for review!', 'success'); 
+    if (!brandName) return toast('Creator Name is required', 'error');
+    if (!bio) return toast('Content description is required', 'error');
+
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting Application...';
+    }
+
+    try {
+        await api('/creators/become-creator', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ brandName, bio })
+        });
+
+        toast('Application submitted for review!', 'success');
         await loadCreator();
-    } catch (error) { 
-        toast(error.message, 'error'); 
-    } finally { 
+    } catch (error) {
+        toast(error.message, 'error');
+    } finally {
         if (submitBtn) {
-            submitBtn.disabled = false; 
-            submitBtn.textContent = 'Submit Creator Application'; 
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Submit Creator Application';
         }
     }
 }
@@ -1908,24 +2066,24 @@ window.dismissCreatorWelcomeCard = function dismissCreatorWelcomeCard(storageKey
     document.getElementById('creator-welcome-screen')?.remove();
 };
 
-async function loadCreator(preferredSeriesId = null) { 
-    try { 
+async function loadCreator(preferredSeriesId = null) {
+    try {
         const dashboard = $('#creator-dashboard');
         const onboarding = $('#creator-onboarding');
         const pending = $('#creator-pending');
-        
+
         if (!dashboard || !onboarding || !pending) return;
 
-        const creator = await api('/creators/me/profile'); 
+        const creator = await api('/creators/me/profile');
         const welcomeStorageKey = getCreatorWelcomeStorageKey(creator);
-        
+
         if (creator && creator.applicationStatus === 'REJECTED') {
             try { localStorage.removeItem(welcomeStorageKey); } catch (e) {}
             document.getElementById('creator-welcome-screen')?.remove();
             dashboard.classList.add('hidden');
             pending.classList.add('hidden');
             onboarding.classList.remove('hidden');
-            
+
             injectCreatorForm(creator.brandName, creator.rejectionReason);
             return;
         }
@@ -1933,10 +2091,10 @@ async function loadCreator(preferredSeriesId = null) {
         if (creator && creator.applicationStatus === 'PENDING') {
             try { localStorage.removeItem(welcomeStorageKey); } catch (e) {}
             document.getElementById('creator-welcome-screen')?.remove();
-            dashboard.classList.add('hidden');
+            document.getElementById('creator-dashboard')?.classList.add('hidden');
             onboarding.classList.add('hidden');
             pending.classList.remove('hidden');
-            return; 
+            return;
         }
 
         if (creator && (creator.applicationStatus === 'APPROVED' || creator.isVerified === true)) {
@@ -1981,7 +2139,7 @@ async function loadCreator(preferredSeriesId = null) {
                 document.getElementById('creator-welcome-screen')?.remove();
             }
 
-            const series = await api(`/creators/${creator._id}/series?limit=100`) || {}; 
+            const series = await api(`/creators/${creator._id}/series?limit=100`) || {};
             const seriesList = series.series || [];
             state.creatorSeries = seriesList;
 
@@ -1991,23 +2149,23 @@ async function loadCreator(preferredSeriesId = null) {
                     ['TOTAL VIEWS', creator.totalViews, ''],
                     ['UNIQUE VIEWERS', creator.uniqueViewers || 0, ''],
                     ['RETURNING VIEWERS', creator.returningViewers || 0, ''],
-                    ['TOTAL EARNINGS', creator.totalEarnings, ''], 
-                    ['FOLLOWERS', creator.totalFollowers, 'data-action="view-followers" style="cursor:pointer; text-decoration: underline; text-decoration-color: #d4a017;" title="Click to view and follow back"'], 
+                    ['TOTAL EARNINGS', creator.totalEarnings, ''],
+                    ['FOLLOWERS', creator.totalFollowers, 'data-action="view-followers" style="cursor:pointer; text-decoration: underline; text-decoration-color: #d4a017;" title="Click to view and follow back"'],
                     ['SERIES', seriesList.length, '']
-                ].map(item => `<div class="stat-card" ${item[2] || ''}><span class="eyebrow">${item[0]}</span><strong>${Number(item[1] || 0).toLocaleString()}</strong></div>`).join(''); 
+                ].map(item => `<div class="stat-card" ${item[2] || ''}><span class="eyebrow">${item[0]}</span><strong>${Number(item[1] || 0).toLocaleString()}</strong></div>`).join('');
             }
 
             const seriesGrid = $('#my-series-grid');
             if (seriesGrid) {
-                seriesGrid.innerHTML = seriesList.map(item => card(item, { showCreatorControls: true })).join('') || '<p>Create your first series.</p>'; 
+                seriesGrid.innerHTML = seriesList.map(item => card(item, { showCreatorControls: true })).join('') || '<p>Create your first series.</p>';
             }
-            
+
             syncUploadSeriesDropdown(seriesList, preferredSeriesId);
             renderSeriesArchiveDrawer(seriesList);
 
             emitAppEvent('afristory:creator-updated', { creator, seriesCount: seriesList.length });
         }
-    } catch (error) { 
+    } catch (error) {
         const dashboard = $('#creator-dashboard');
         const onboarding = $('#creator-onboarding');
         const pending = $('#creator-pending');
@@ -2018,7 +2176,7 @@ async function loadCreator(preferredSeriesId = null) {
             onboarding.classList.remove('hidden');
             injectCreatorForm();
         }
-    } 
+    }
 }
 
 function injectCreatorForm(existingBrandName = '', rejectionReason = '') {
@@ -2041,7 +2199,7 @@ function injectCreatorForm(existingBrandName = '', rejectionReason = '') {
         <p class="eyebrow">SHARE YOUR VOICE</p>
         <h2 style="margin-bottom:10px;">Become a creator</h2>
         <p style="color: #999; margin-bottom: 24px;">Join AfroStory to share your original African stories with the world.</p>
-        
+
         ${alertHtml}
 
         <form id="become-creator-form" class="stack-form" style="text-align: left;">
@@ -2049,7 +2207,7 @@ function injectCreatorForm(existingBrandName = '', rejectionReason = '') {
                 <label style="display:block; color:#ccc; margin-bottom:6px; font-size:13px; font-weight:600;">Creator Name</label>
                 <input name="brandName" required maxlength="100" placeholder="The name displayed on your stories..." value="${esc(prefillName)}" style="width:100%; padding:12px; background:#111; border:1px solid #444; color:#fff; border-radius:6px;">
             </div>
-            
+
             <div class="form-group" style="margin-bottom:20px;">
                 <label style="display:block; color:#ccc; margin-bottom:6px; font-size:13px; font-weight:600;">Brief Description of Your Content</label>
                 <textarea name="bio" required maxlength="500" rows="3" placeholder="e.g. I create short serialized Tiv stories based on village life, culture, and traditional experiences." style="width:100%; padding:12px; background:#111; border:1px solid #444; color:#fff; border-radius:6px; font-family:inherit;"></textarea>
@@ -2111,6 +2269,7 @@ function normalizePlayableVideoUrl(rawUrl) {
 
 const UPLOAD_RING_RADIUS = 24;
 const UPLOAD_RING_CIRCUMFERENCE = 2 * Math.PI * UPLOAD_RING_RADIUS;
+const LARGE_RING_CIRCUMFERENCE = 2 * Math.PI * 52;
 
 function ensureUploadTelemetryUI(form, prefix) {
     if (!form) return null;
@@ -2173,6 +2332,30 @@ function syncNativeAppHtmlRings(form, clampedPercent, stage, isError, isSuccess)
             }
         }
     } catch (e) {}
+
+    // Sync upgraded app.html round-progress-stage & floating pill
+    const roundFill = $('#round-progress-fill');
+    const roundPct = $('#round-progress-pct');
+    const roundTag = $('#round-progress-tag');
+    const stageTitle = $('#upload-stage-title');
+    const pill = $('#bg-upload-pill');
+    const pillPct = $('#pill-ring-pct');
+
+    if (roundFill) {
+        roundFill.style.strokeDasharray = `${LARGE_RING_CIRCUMFERENCE.toFixed(2)}`;
+        roundFill.style.strokeDashoffset = `${(LARGE_RING_CIRCUMFERENCE * (1 - clampedPercent / 100)).toFixed(2)}`;
+        roundFill.classList.toggle('is-complete', isSuccess);
+        if (isError) roundFill.style.stroke = '#ff5c4d';
+    }
+    if (roundPct) roundPct.textContent = `${clampedPercent}%`;
+    if (roundTag) roundTag.textContent = isError ? 'Failed' : (isSuccess ? 'Live' : 'Uploading');
+    if (stageTitle && stage) stageTitle.textContent = stage;
+    if (pillPct) pillPct.textContent = `${clampedPercent}%`;
+    if (pill && !isError && !isSuccess && clampedPercent > 0 && clampedPercent < 100) {
+        pill.classList.remove('hidden');
+    } else if (pill && (isError || isSuccess)) {
+        setTimeout(() => pill.classList.add('hidden'), 1500);
+    }
 
     if (!form) return;
     const modal = form.closest('.modal, .modal-root') || form;
@@ -2245,6 +2428,8 @@ function resetUploadTelemetry(form, prefix) {
     const modal = form.closest('.modal, .modal-root') || form;
     const ringContainer = modal.querySelector('[data-upload-ring], #upload-progress-ring, #upload-progress-container');
     if (ringContainer) ringContainer.classList.add('hidden');
+    $('#upload-progress-stage')?.classList.add('hidden');
+    $('#bg-upload-pill')?.classList.add('hidden');
 }
 
 async function bindFileSelectionPreviews() {
@@ -2292,7 +2477,7 @@ async function bindFileSelectionPreviews() {
     }
 }
 
-async function uploadAsset(path, file, onProgress = null) { 
+async function uploadAsset(path, file, onProgress = null) {
     const isVideo = path.includes('video');
     if (typeof onProgress === 'function') {
         onProgress({ percent: 2, stage: 'Step 1/3 · Securing cloud upload...', loaded: 0, total: file.size, speedBps: 0, etaSeconds: null });
@@ -2301,7 +2486,7 @@ async function uploadAsset(path, file, onProgress = null) {
     const signRes = await api(`/upload/sign?type=${isVideo ? 'video' : 'image'}`);
     const cloudName = signRes?.cloudName || signRes?.cloud_name;
     const apiKey = signRes?.apiKey || signRes?.api_key;
-    
+
     if (!signRes || !signRes.signature || !cloudName || !apiKey) {
         throw new Error('Failed to secure upload connection');
     }
@@ -2419,24 +2604,24 @@ async function syncAfterContentMutation({ seriesId = null } = {}) {
     await Promise.allSettled(tasks);
 }
 
-async function submitSeries(event) { 
-    event.preventDefault(); 
-    const form = event.target; 
+async function submitSeries(event) {
+    event.preventDefault();
+    const form = event.target;
     if (form.dataset.uploading === 'true') return;
 
-    const submit = form.querySelector('button[type="submit"]'); 
-    const values = new FormData(form); 
-    const cover = values.get('cover'); 
-    
-    if (!cover?.size) return toast('Choose a cover image', 'error'); 
-    
+    const submit = form.querySelector('button[type="submit"]');
+    const values = new FormData(form);
+    const cover = values.get('cover');
+
+    if (!cover?.size) return toast('Choose a cover image', 'error');
+
     const ui = ensureUploadTelemetryUI(form, 'series');
     if (ui) {
         ui.fileDetails.innerHTML = `<span>🖼 <strong>${esc(cover.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(cover.size)}</span>`;
     }
 
     form.dataset.uploading = 'true';
-    submit.disabled = true; 
+    submit.disabled = true;
     submit.textContent = 'Uploading series...';
     window.AfriStoryUploadUI?.start?.('Uploading series cover...');
     updateUploadTelemetry(ui, {
@@ -2446,8 +2631,8 @@ async function submitSeries(event) {
         speedText: 'Starting...'
     });
     emitUploadLifecycle('afristory:upload-progress', { kind: 'series', percent: 2, stage: 'Step 1/3 · Preparing series upload...' });
-    
-    try { 
+
+    try {
         const upload = await uploadAsset('/upload/image', cover, (p) => {
             const speedLabel = p.speedBps > 0
                 ? `${formatFileSize(p.speedBps)}/s${p.etaSeconds != null ? ` · ~${p.etaSeconds}s left` : ''}`
@@ -2459,7 +2644,7 @@ async function submitSeries(event) {
                 speedText: speedLabel
             });
             emitUploadLifecycle('afristory:upload-progress', { kind: 'series', percent: p.percent, stage: p.stage, loaded: p.loaded, total: p.total });
-        }); 
+        });
 
         updateUploadTelemetry(ui, {
             percent: 94,
@@ -2471,23 +2656,23 @@ async function submitSeries(event) {
 
         const isCompleted = values.get('completed') === 'on' || values.get('isCompleted') === 'on';
 
-        const createdRes = await api('/series/create', { 
-            method: 'POST', 
+        const createdRes = await api('/series/create', {
+            method: 'POST',
             timeout: 30000,
-            headers: { 'Content-Type': 'application/json' }, 
-            body: JSON.stringify({ 
-                title: values.get('title'), 
-                description: values.get('description'), 
-                coverImage: upload.url, 
-                genre: values.get('genre'), 
-                language: values.get('language'), 
-                tags: String(values.get('tags') || '').split(',').map(tag => tag.trim()).filter(Boolean), 
-                isPublished: values.get('publish') === 'on', 
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: values.get('title'),
+                description: values.get('description'),
+                coverImage: upload.url,
+                genre: values.get('genre'),
+                language: values.get('language'),
+                tags: String(values.get('tags') || '').split(',').map(tag => tag.trim()).filter(Boolean),
+                isPublished: values.get('publish') === 'on',
                 isPremiumExclusive: values.get('premium') === 'on',
                 isCompleted,
                 status: isCompleted ? 'COMPLETED' : 'ONGOING'
-            }) 
-        }); 
+            })
+        });
 
         const createdSeries = createdRes?.series || createdRes || {};
         updateUploadTelemetry(ui, {
@@ -2498,14 +2683,14 @@ async function submitSeries(event) {
             isSuccess: true
         });
         emitUploadLifecycle('afristory:upload-complete', { kind: 'series', series: createdSeries });
-        
+
         const modal = $('#series-modal');
-        if (modal) modal.classList.add('hidden'); 
-        form.reset(); 
+        if (modal) modal.classList.add('hidden');
+        form.reset();
         resetUploadTelemetry(form, 'series');
         await syncAfterContentMutation({ seriesId: createdSeries._id || null });
-        toast('Series created! Studio & library updated automatically.', 'success'); 
-    } catch (error) { 
+        toast('Series created! Studio & library updated automatically.', 'success');
+    } catch (error) {
         updateUploadTelemetry(ui, {
             percent: 100,
             stage: `Upload failed: ${error.message}`,
@@ -2513,30 +2698,32 @@ async function submitSeries(event) {
             isError: true
         });
         emitUploadLifecycle('afristory:upload-error', { kind: 'series', message: error.message });
-        toast(error.message, 'error'); 
-    } finally { 
+        toast(error.message, 'error');
+    } finally {
         delete form.dataset.uploading;
-        submit.disabled = false; 
-        submit.textContent = 'Create series'; 
-    } 
+        submit.disabled = false;
+        submit.textContent = 'Create Series';
+    }
 }
 
-async function submitUpload(event) { 
-    event.preventDefault(); 
-    const form = event.target; 
+async function submitUpload(event) {
+    event.preventDefault();
+    const form = event.target;
     if (form.dataset.uploading === 'true') return;
 
-    const submit = form.querySelector('button[type="submit"]'); 
-    const values = new FormData(form); 
-    const seriesId = values.get('seriesId'); 
-    const file = values.get('video'); 
-    const genre = values.get('genre'); 
-    const culturalCategory = values.get('culturalCategory'); 
-    const language = values.get('language'); 
+    const submit = form.querySelector('button[type="submit"]');
+    const values = new FormData(form);
+    const seriesId = values.get('seriesId');
+    const file = values.get('video');
+    const genre = values.get('genre');
+    const culturalCategory = values.get('culturalCategory');
+    const language = values.get('language');
     const hookStart = Math.max(0, Math.floor(Number(values.get('hookStart')) || 0));
-    
-    if (!seriesId || !file?.size) return toast('Choose a series and video', 'error'); 
-    if (!genre || !culturalCategory || !language) return toast('Choose a genre, cultural category, and language', 'error'); 
+    const episodeNumberRaw = values.get('episodeNumber');
+    const episodeNumber = episodeNumberRaw ? Math.max(1, Math.floor(Number(episodeNumberRaw))) : undefined;
+
+    if (!seriesId || !file?.size) return toast('Choose a series and video', 'error');
+    if (!genre || !culturalCategory || !language) return toast('Choose a genre, cultural category, and language', 'error');
 
     const localDuration = Number(form.dataset.localDuration || 0) || (await getLocalVideoMetadata(file)).duration;
     const ui = ensureUploadTelemetryUI(form, 'episode');
@@ -2545,10 +2732,15 @@ async function submitUpload(event) {
         if (localDuration > 0) metaParts.push(formatDurationSeconds(localDuration));
         ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${metaParts.join(' · ')}</span>`;
     }
-    
+
+    const stageEp = $('#upload-stage-ep');
+    if (stageEp) stageEp.textContent = String(values.get('title') || file.name);
+    const pillTitle = $('#pill-upload-title');
+    if (pillTitle) pillTitle.textContent = `Uploading ${String(values.get('title') || 'episode')}...`;
+
     form.dataset.uploading = 'true';
-    submit.disabled = true; 
-    submit.textContent = 'Uploading episode...'; 
+    submit.disabled = true;
+    submit.textContent = 'Uploading episode...';
     window.AfriStoryUploadUI?.start?.('Uploading episode...');
     updateUploadTelemetry(ui, {
         percent: 2,
@@ -2557,8 +2749,8 @@ async function submitUpload(event) {
         speedText: 'Starting...'
     });
     emitUploadLifecycle('afristory:upload-progress', { kind: 'episode', percent: 2, stage: 'Step 1/3 · Securing cloud upload...' });
-    
-    try { 
+
+    try {
         const upload = await uploadAsset('/upload/video', file, (p) => {
             const speedLabel = p.speedBps > 0
                 ? `${formatFileSize(p.speedBps)}/s${p.etaSeconds != null ? ` · ~${p.etaSeconds}s left` : ''}`
@@ -2570,16 +2762,16 @@ async function submitUpload(event) {
                 speedText: speedLabel
             });
             emitUploadLifecycle('afristory:upload-progress', { kind: 'episode', percent: p.percent, stage: p.stage, loaded: p.loaded, total: p.total });
-        }); 
+        });
 
-        const rawMediaUrl = upload.hlsUrl || upload.mediaUrl || upload.secure_url || upload.url; 
+        const rawMediaUrl = upload.hlsUrl || upload.mediaUrl || upload.secure_url || upload.url;
         const baseMediaUrl = normalizePlayableVideoUrl(rawMediaUrl);
         if (!baseMediaUrl || !/^https?:\/\/.+/i.test(baseMediaUrl)) {
-            throw new Error('Cloud storage did not return a playable video URL'); 
+            throw new Error('Cloud storage did not return a playable video URL');
         }
 
         const mediaUrl = hookStart > 0 ? `${baseMediaUrl}#t=${hookStart}` : baseMediaUrl;
-        const access = values.get('access'); 
+        const access = values.get('access');
         const rawCoinCost = values.get('coinCost');
         const coinCost = (rawCoinCost !== null && rawCoinCost !== '' && Number.isFinite(Number(rawCoinCost)))
             ? Math.max(0, Number(rawCoinCost))
@@ -2594,29 +2786,30 @@ async function submitUpload(event) {
             speedText: 'Saving episode...'
         });
         emitUploadLifecycle('afristory:upload-progress', { kind: 'episode', percent: 95, stage: 'Step 3/3 · Saving episode...' });
-        
-        const createdEpRes = await api(`/episodes/series/${encodeURIComponent(seriesId)}/create`, { 
-            method: 'POST', 
+
+        const createdEpRes = await api(`/episodes/series/${encodeURIComponent(seriesId)}/create`, {
+            method: 'POST',
             timeout: 30000,
-            headers: { 'Content-Type': 'application/json' }, 
-            body: JSON.stringify({ 
-                title: values.get('title'), 
-                description: values.get('description'), 
-                mediaUrl, 
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: values.get('title'),
+                description: values.get('description'),
+                ...(episodeNumber ? { episodeNumber } : {}),
+                mediaUrl,
                 thumbnailUrl: null,
                 hookStart,
-                genre, 
-                culturalCategory, 
-                language, 
-                tags: String(values.get('tags') || '').split(',').map(tag => tag.trim()).filter(Boolean), 
-                duration: finalDuration, 
-                coinCost, 
-                isFree: false, 
-                adUnlockable: access === 'Ad', 
+                genre,
+                culturalCategory,
+                language,
+                tags: String(values.get('tags') || '').split(',').map(tag => tag.trim()).filter(Boolean),
+                duration: finalDuration,
+                coinCost,
+                isFree: false,
+                adUnlockable: access === 'Ad',
                 isPublished: values.get('publish') === 'on',
                 completeSeries: markSeriesCompleted
-            }) 
-        }); 
+            })
+        });
 
         if (markSeriesCompleted) {
             await setSeriesCompletionStatus(seriesId, true).catch(() => {});
@@ -2631,15 +2824,15 @@ async function submitUpload(event) {
             isSuccess: true
         });
         emitUploadLifecycle('afristory:upload-complete', { kind: 'episode', seriesId, episode: createdEpisode });
-        
+
         const modal = $('#upload-modal');
-        if (modal) modal.classList.add('hidden'); 
-        form.reset(); 
+        if (modal) modal.classList.add('hidden');
+        form.reset();
         delete form.dataset.localDuration;
         resetUploadTelemetry(form, 'episode');
         await syncAfterContentMutation({ seriesId });
-        toast('Upload successful! Your episode is live across your studio & feed.', 'success'); 
-    } catch (error) { 
+        toast('Upload successful! Your episode is live across your studio & feed.', 'success');
+    } catch (error) {
         updateUploadTelemetry(ui, {
             percent: 100,
             stage: `Upload failed: ${error.message}`,
@@ -2647,51 +2840,55 @@ async function submitUpload(event) {
             isError: true
         });
         emitUploadLifecycle('afristory:upload-error', { kind: 'episode', message: error.message });
-        toast(error.message, 'error'); 
-    } finally { 
+        toast(error.message, 'error');
+    } finally {
         delete form.dataset.uploading;
-        submit.disabled = false; 
-        submit.textContent = 'Upload episode'; 
-    } 
+        submit.disabled = false;
+        submit.textContent = 'Upload Episode';
+    }
 }
 
-async function showPackages() { 
-    try { 
-        const plans = await api('/payment/packages') || {}; 
+async function showPackages() {
+    try {
+        const plans = await api('/payment/packages') || {};
         const choices = Object.entries(plans)
             .filter(([, plan]) => plan.active)
             .map(([key, plan]) => `<button class="plan-option" data-package="${key}"><strong>${key}</strong><span>${plan.coins} coins · ₦${Number(plan.naira).toLocaleString()}</span></button>`)
             .join('');
-        
+
         const root = $('#modal-root');
         if (root) {
-            root.innerHTML = `<div class="modal"><div class="modal-header"><div><p class="eyebrow">POWER YOUR WATCHLIST</p><h2>Choose your coins</h2></div><button class="modal-close" data-action="close-modal">×</button></div><div class="plan-grid">${choices}</div></div>`; 
-            root.classList.remove('hidden'); 
+            root.innerHTML = `<div class="modal"><div class="modal-header"><div><p class="eyebrow">POWER YOUR WATCHLIST</p><h2>Choose your coins</h2></div><button class="modal-close" data-action="close-modal">×</button></div><div class="plan-grid">${choices}</div></div>`;
+            root.classList.remove('hidden');
         }
-    } catch (error) { toast(error.message, 'error'); } 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
-async function showSubscriptionPlans() { 
-    try { 
-        const plans = await api('/vip/plans') || {}; 
+async function showSubscriptionPlans() {
+    try {
+        const plans = await api('/vip/plans') || {};
         const choices = Object.entries(plans)
             .filter(([, plan]) => plan.active)
             .map(([tier, plan]) => `<button class="plan-option" data-tier="${tier}"><strong>${tier.replaceAll('_', ' ')}</strong><span>${plan.purchasedCoinPrice} purchased coins · ${plan.vipCreditsGranted} VIP credits</span></button>`)
             .join('');
-        
+
         const root = $('#modal-root');
         if (root) {
             root.innerHTML = `<div class="modal"><div class="modal-header"><div><p class="eyebrow">FIXED EPISODE ACCESS</p><h2>Choose VIP credits</h2></div><button class="modal-close" data-action="close-modal">×</button></div><div class="plan-grid">${choices || '<p>No VIP credit packages are currently available.</p>'}</div></div>`;
-            root.classList.remove('hidden'); 
+            root.classList.remove('hidden');
         }
-    } catch (error) { toast(error.message, 'error'); } 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
 async function loadHistory() {
     try {
         const result = await api('/users/history/watch?limit=50') || {};
         const list = result.history || result.data || result || [];
-        
+
         const listEl = $('#history-list');
         if (listEl) {
             listEl.innerHTML = list.filter(item => item.episodeId).map(item => `
@@ -2706,14 +2903,16 @@ async function loadHistory() {
                 </button>
             `).join('') || '<p>Your watched episodes will appear here.</p>';
         }
-    } catch (error) { toast(error.message, 'error'); }
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
 async function loadContinue() {
     try {
         const result = await api('/users/history/watch?limit=50') || {};
         const list = result.history || result.data || result || [];
-        
+
         const listEl = $('#continue-list');
         if (listEl) {
             listEl.innerHTML = list.filter(item => !item.completed && item.episodeId).map(item => `
@@ -2728,85 +2927,312 @@ async function loadContinue() {
                 </button>
             `).join('') || '<p>Nothing to continue yet.</p>';
         }
-    } catch (error) { toast(error.message, 'error'); }
-} 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
-async function openHistoryEpisode(seriesId, episodeId) { 
-    try { 
+async function openHistoryEpisode(seriesId, episodeId) {
+    try {
         if (seriesId && seriesId !== 'undefined') {
             const rawSeries = await api(`/series/${seriesId}`).catch(() => null);
             const series = rawSeries?.series || rawSeries;
             if (series) state.currentSeries = series;
         }
-        await openEpisode(episodeId); 
-    } catch (error) { toast(error.message, 'error'); } 
-} 
+        await openEpisode(episodeId);
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
+
+/* ============================================================================ */
+/* STRUCTURED USER & CREATOR PROFILE (WATCH FEED CREATOR CLICK SUPPORT) */
+/* ============================================================================ */
+function setProfileViewMode(mode = 'self') {
+    const isCreatorMode = mode === 'creator';
+    const eyebrow = $('#profile-role-eyebrow');
+    if (eyebrow) eyebrow.textContent = isCreatorMode ? 'CREATOR PROFILE' : 'YOUR STORY SPACE';
+
+    $('#profile-self-actions')?.classList.toggle('hidden', isCreatorMode);
+    $('#profile-creator-actions')?.classList.toggle('hidden', !isCreatorMode);
+    if (isCreatorMode) {
+        $('#profile-edit-panel')?.classList.add('hidden');
+    }
+}
 
 function renderProfile(profile) {
-    const user = profile.user || {}; 
-    const details = user.profile || {}; 
+    state.viewingCreatorId = null;
+    state.viewingCreatorData = null;
+    setProfileViewMode('self');
+
+    const user = profile.user || {};
+    const details = user.profile || {};
     const avatar = details.avatarUrl || user.profileImage;
-    
+
     const nameEl = $('#profile-display-name');
     if (nameEl) nameEl.textContent = details.displayName || user.username || 'Profile';
-    
+
     const handleEl = $('#profile-handle');
     if (handleEl) handleEl.textContent = `@${user.username || 'story-lover'}`;
-    
+
     const bioEl = $('#profile-bio');
     if (bioEl) bioEl.textContent = details.bio || 'Complete your profile to help your story journey feel like home.';
-    
+
     const locEl = $('#profile-location');
     if (locEl) locEl.textContent = [details.region, details.country].filter(Boolean).join(' · ');
-    
+
     const avatarEl = $('#profile-avatar');
     if (avatarEl) {
         const cacheBust = avatar ? `${avatar}${avatar.includes('?') ? '&' : '?'}t=${Date.now()}` : null;
         avatarEl.innerHTML = cacheBust ? `<img src="${image(cacheBust)}" alt="">` : esc((details.displayName || user.username || 'A')[0].toUpperCase());
     }
-    
+
     const coverEl = $('#profile-cover');
-    if (coverEl && details.coverUrl) {
-        const coverBust = `${details.coverUrl}${details.coverUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-        coverEl.style.backgroundImage = `linear-gradient(120deg,#111b,#1118),url('${image(coverBust)}')`;
+    if (coverEl) {
+        if (details.coverUrl) {
+            const coverBust = `${details.coverUrl}${details.coverUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+            coverEl.style.backgroundImage = `linear-gradient(120deg,#111b,#1118),url('${image(coverBust)}')`;
+        } else {
+            coverEl.style.backgroundImage = '';
+        }
     }
-    
+
     const tabEl = $('.creator-profile-tab');
     if (tabEl) tabEl.classList.toggle('hidden', !profile.creator);
+
+    const historyItems = Array.isArray(profile.watchHistory) ? profile.watchHistory : [];
+    const favoriteItems = Array.isArray(profile.favorites) ? profile.favorites : [];
+    const unlockedItems = Array.isArray(profile.unlockedEpisodes) ? profile.unlockedEpisodes : [];
+
+    const statWatched = $('#profile-stat-watched');
+    if (statWatched) statWatched.textContent = Number(profile.stats?.watchedCount ?? historyItems.length).toLocaleString();
+    const statSaved = $('#profile-stat-saved');
+    if (statSaved) statSaved.textContent = Number(profile.stats?.savedCount ?? favoriteItems.length).toLocaleString();
+    const statLibrary = $('#profile-stat-library');
+    if (statLibrary) statLibrary.textContent = Number(profile.stats?.unlockedCount ?? unlockedItems.length).toLocaleString();
+
+    const recentEl = $('#profile-recent');
+    if (recentEl) {
+        recentEl.innerHTML = historyItems.slice(0, 4).filter(i => i.episodeId).map(item => `
+            <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
+                <strong style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(item.episodeId.title || 'Episode')}</strong>
+                <span style="color:var(--gold-bright); font-size:12px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+            </button>
+        `).join('') || '<p class="muted">No recently watched episodes yet.</p>';
+    }
+
+    const savedEl = $('#profile-saved');
+    if (savedEl) {
+        savedEl.innerHTML = favoriteItems.slice(0, 4).map(s => card(s)).join('') || '<p class="muted">No saved series yet.</p>';
+    }
+
+    const watchlistEl = $('#profile-watchlist');
+    if (watchlistEl) {
+        watchlistEl.innerHTML = favoriteItems.map(s => card(s)).join('') || '<p class="muted">Save series from Discover or Watch to build your watchlist.</p>';
+    }
+
+    const historyEl = $('#profile-history');
+    if (historyEl) {
+        historyEl.innerHTML = historyItems.filter(i => i.episodeId).map(item => `
+            <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
+                <span style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><strong>${esc(item.seriesId?.title || 'Series')}</strong> · ${esc(item.episodeId.title || 'Episode')}</span>
+                <span style="color:var(--gold-bright); font-size:12px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+            </button>
+        `).join('') || '<p class="muted">Your watch history will appear here.</p>';
+    }
+
+    const libraryEl = $('#profile-library');
+    if (libraryEl) {
+        libraryEl.innerHTML = unlockedItems.map(ep => `
+            <button type="button" class="profile-list-row" data-episode-id="${esc(ep._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
+                <strong style="flex:1;">${esc(ep.title || 'Unlocked Episode')}</strong>
+                <span style="color:var(--success); font-size:12px; font-weight:700;">Unlocked</span>
+            </button>
+        `).join('') || '<p class="muted">Unlocked premium episodes appear in your library.</p>';
+    }
+
+    const interestsEl = $('#profile-interests');
+    if (interestsEl) {
+        const genres = Array.isArray(details.favoriteGenres) ? details.favoriteGenres : [];
+        const cultures = Array.isArray(details.favoriteCultures) ? details.favoriteCultures : [];
+        const chips = [...genres, ...cultures];
+        interestsEl.innerHTML = chips.length > 0
+            ? chips.map(c => `<span class="interest-chip">${esc(c)}</span>`).join('')
+            : '<span class="interest-chip">Add favorite genres in Edit profile</span>';
+    }
+
+    const aboutEl = $('#profile-about');
+    if (aboutEl) {
+        aboutEl.innerHTML = `
+            <div><span>Username</span><strong>@${esc(user.username || 'story-lover')}</strong></div>
+            <div><span>Preferred Language</span><strong>${esc(details.preferredLanguage || 'English')}</strong></div>
+            <div><span>Location</span><strong>${esc([details.region, details.country].filter(Boolean).join(', ') || 'Not set')}</strong></div>
+            <div><span>Member Since</span><strong>${esc(formatDateTime(user.createdAt) || 'AfriStory Member')}</strong></div>
+        `;
+    }
 }
 
-async function loadProfile(refresh = false) { 
-    try { 
-        if (!state.profile && !refresh) setSection('profile'); 
-        if (state.profile && !refresh) { 
-            renderProfile(state.profile); 
-            setSection('profile'); 
-            loadProfile(true); 
-            return; 
-        } 
-        const profile = await api('/users/me/profile'); 
-        if (profile) {
-            state.profile = profile; 
-            renderProfile(profile); 
-            setSection('profile'); 
+async function openCreatorProfile(creatorId) {
+    if (!creatorId || creatorId === 'undefined') return;
+    try {
+        state.viewingCreatorId = String(creatorId);
+        setSection('profile');
+        setProfileViewMode('creator');
+
+        // Activate Overview tab
+        $$('.profile-tab').forEach(item => item.classList.toggle('active', item.dataset.profileTab === 'overview'));
+        $$('.profile-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== 'profile-panel-overview'));
+
+        const nameEl = $('#profile-display-name');
+        if (nameEl) nameEl.textContent = 'Loading creator...';
+
+        const [creatorRes, seriesRes] = await Promise.all([
+            api(`/creators/${encodeURIComponent(creatorId)}`).catch(() => null),
+            api(`/creators/${encodeURIComponent(creatorId)}/series?limit=50`).catch(() => ({}))
+        ]);
+
+        // Fallback to cached feed/series creator metadata if single-creator endpoint returns nested or partial data
+        const feedEpMatch = state.feedEpisodes.find(ep => String(ep.seriesId?.creatorId?._id) === String(creatorId));
+        const fallbackCreator = feedEpMatch?.seriesId?.creatorId || {};
+        const creator = creatorRes?.creator || creatorRes || fallbackCreator;
+        const creatorSeries = seriesRes?.series || [];
+
+        state.viewingCreatorData = creator;
+
+        const brandName = creator.brandName || creator.displayName || 'AfriStory Creator';
+        const username = creator.userId?.username || brandName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const bio = creator.bio || creator.userId?.profile?.bio || 'Original African storyteller on AfriStory.';
+        const avatar = creator.profileImage || creator.userId?.profileImage || creator.userId?.profile?.avatarUrl;
+        const cover = creator.coverImage || creator.userId?.profile?.coverUrl;
+        const locationText = [creator.userId?.profile?.region, creator.userId?.profile?.country].filter(Boolean).join(' · ');
+
+        if (nameEl) nameEl.textContent = brandName;
+        const handleEl = $('#profile-handle');
+        if (handleEl) handleEl.textContent = `@${username}`;
+        const bioEl = $('#profile-bio');
+        if (bioEl) bioEl.textContent = bio;
+        const locEl = $('#profile-location');
+        if (locEl) locEl.textContent = locationText;
+
+        const avatarEl = $('#profile-avatar');
+        if (avatarEl) {
+            avatarEl.innerHTML = avatar
+                ? `<img src="${image(avatar)}" alt="${esc(brandName)}">`
+                : esc(brandName.charAt(0).toUpperCase());
         }
-    } catch (error) { 
-        if (!state.profile) toast(error.message, 'error'); 
-    } 
+
+        const coverEl = $('#profile-cover');
+        if (coverEl) {
+            coverEl.style.backgroundImage = cover
+                ? `linear-gradient(120deg,#111b,#1118),url('${image(cover)}')`
+                : '';
+        }
+
+        // Follow button state
+        const followActionBtn = $('[data-action="toggle-follow-creator"]');
+        const isFollowing = Boolean(creator.isFollowing || feedEpMatch?.isFollowing);
+        if (followActionBtn) {
+            followActionBtn.dataset.creator = String(creatorId);
+            followActionBtn.disabled = isFollowing;
+            followActionBtn.textContent = isFollowing ? 'Following ✓' : 'Follow creator';
+        }
+
+        // Reuse stats bar for creator metrics
+        const statBoxes = $$('.profile-stats-bar .profile-stat-box');
+        if (statBoxes[0]) {
+            statBoxes[0].querySelector('span').textContent = 'Total Views';
+            statBoxes[0].querySelector('strong').textContent = formatViews(creator.totalViews || 0);
+        }
+        if (statBoxes[1]) {
+            statBoxes[1].querySelector('span').textContent = 'Published Series';
+            statBoxes[1].querySelector('strong').textContent = Number(creatorSeries.length).toLocaleString();
+        }
+        if (statBoxes[2]) {
+            statBoxes[2].querySelector('span').textContent = 'Followers';
+            statBoxes[2].querySelector('strong').textContent = formatViews(creator.totalFollowers || 0);
+        }
+
+        const savedEl = $('#profile-saved');
+        if (savedEl) {
+            savedEl.innerHTML = creatorSeries.length > 0
+                ? creatorSeries.map(s => card(s)).join('')
+                : '<p class="muted">No published series from this creator yet.</p>';
+        }
+
+        const recentEl = $('#profile-recent');
+        if (recentEl) {
+            recentEl.innerHTML = creatorSeries.slice(0, 4).map(s => `
+                <button type="button" class="profile-list-row" data-series-id="${esc(s._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
+                    <strong style="flex:1;">${esc(s.title)}</strong>
+                    <span style="color:var(--gold-bright); font-size:12px;">${esc(s.genre || 'Series')} →</span>
+                </button>
+            `).join('') || '<p class="muted">No series listed.</p>';
+        }
+
+        const watchlistEl = $('#profile-watchlist');
+        if (watchlistEl) {
+            watchlistEl.innerHTML = creatorSeries.map(s => card(s)).join('') || '<p class="muted">No series available.</p>';
+        }
+
+        const aboutEl = $('#profile-about');
+        if (aboutEl) {
+            aboutEl.innerHTML = `
+                <div><span>Creator Name</span><strong>${esc(brandName)}</strong></div>
+                <div><span>Total Views</span><strong>${Number(creator.totalViews || 0).toLocaleString()}</strong></div>
+                <div><span>Followers</span><strong>${Number(creator.totalFollowers || 0).toLocaleString()}</strong></div>
+                <div><span>Series Count</span><strong>${creatorSeries.length}</strong></div>
+            `;
+        }
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) {
+        toast(error.message || 'Could not load creator profile', 'error');
+    }
+}
+
+window.addEventListener('afristory:open-creator-profile', (event) => {
+    const creatorId = event?.detail?.creatorId;
+    if (creatorId) openCreatorProfile(creatorId);
+});
+
+async function loadProfile(refresh = false) {
+    try {
+        // Restore self stat labels
+        const statBoxes = $$('.profile-stats-bar .profile-stat-box');
+        if (statBoxes[0]) statBoxes[0].querySelector('span').textContent = 'Watched Episodes';
+        if (statBoxes[1]) statBoxes[1].querySelector('span').textContent = 'Saved Series';
+        if (statBoxes[2]) statBoxes[2].querySelector('span').textContent = 'Unlocked Library';
+
+        if (!state.profile && !refresh) setSection('profile');
+        if (state.profile && !refresh) {
+            renderProfile(state.profile);
+            setSection('profile');
+            loadProfile(true);
+            return;
+        }
+        const profile = await api('/users/me/profile');
+        if (profile) {
+            state.profile = profile;
+            renderProfile(profile);
+            setSection('profile');
+        }
+    } catch (error) {
+        if (!state.profile) toast(error.message, 'error');
+    }
 }
 
 function openProfileEditor() {
-    const user = state.profile?.user; 
+    const user = state.profile?.user;
     const profile = user?.profile || {};
     if (!user) return;
-    
+
     const form = $('#profile-form');
     const nameInput = $('#profile-display-name-input');
     if (nameInput) nameInput.value = profile.displayName || user.username || '';
-    
+
     const usernameInput = $('#profile-username');
-    if (usernameInput) usernameInput.value = user.username || ''; 
-    
+    if (usernameInput) usernameInput.value = user.username || '';
+
     const emailInput = $('#profile-email');
     if (emailInput) emailInput.value = user.email || '';
 
@@ -2818,12 +3244,27 @@ function openProfileEditor() {
         const regionField = form.querySelector('[name="region"]');
         if (regionField) regionField.value = profile.region || '';
         const langField = form.querySelector('[name="preferredLanguage"]');
-        if (langField) langField.value = profile.preferredLanguage || '';
+        if (langField) langField.value = profile.preferredLanguage || 'English';
+
+        const culturesField = form.querySelector('[name="favoriteCultures"]');
+        if (culturesField && Array.isArray(profile.favoriteCultures)) {
+            culturesField.value = profile.favoriteCultures.join(', ');
+        }
+        const genresSelect = $('#profile-genres');
+        if (genresSelect && Array.isArray(profile.favoriteGenres)) {
+            [...genresSelect.options].forEach(opt => {
+                opt.selected = profile.favoriteGenres.includes(opt.value);
+            });
+        }
+        const pubCheck = $('#profile-public');
+        if (pubCheck) pubCheck.checked = profile.profileVisibility !== false;
+        const favCheck = $('#profile-show-favorites');
+        if (favCheck) favCheck.checked = profile.showFavorites !== false;
     }
-    
+
     const editPanel = $('#profile-edit-panel');
     if (editPanel) {
-        editPanel.classList.remove('hidden'); 
+        editPanel.classList.remove('hidden');
         editPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 }
@@ -2893,10 +3334,10 @@ async function clearAllNotifications() {
     toast('Notifications cleared', 'success');
 }
 
-async function loadNotifications() { 
-    try { 
+async function loadNotifications() {
+    try {
         ensureNotificationClearAllButton();
-        const result = await api('/notifications/me?limit=50') || {}; 
+        const result = await api('/notifications/me?limit=50') || {};
         const deletedIds = getDeletedNotificationIds();
         const rawList = Array.isArray(result.notifications) ? result.notifications : [];
         const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id)));
@@ -2919,14 +3360,16 @@ async function loadNotifications() {
                         <button type="button" class="text-button" style="color:#e74c3c;" data-delete-notification="${esc(item._id)}" title="Delete notification">Delete</button>
                     </div>
                 </article>
-            `).join('') || '<p>No new notifications</p>'; 
+            `).join('') || '<p>No new notifications</p>';
         }
-    } catch (error) { toast(error.message, 'error'); } 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
-async function refreshNotificationBadge() { 
-    try { 
-        const result = await api('/notifications/me/unread-count') || {}; 
+async function refreshNotificationBadge() {
+    try {
+        const result = await api('/notifications/me/unread-count') || {};
         const serverUnread = Math.max(0, Number(result.unreadCount ?? result.count ?? result.unread ?? 0) || 0);
         const deletedIds = getDeletedNotificationIds();
 
@@ -2940,8 +3383,8 @@ async function refreshNotificationBadge() {
         }
 
         setNotificationBadgeCount(serverUnread);
-    } catch {} 
-} 
+    } catch {}
+}
 
 async function saveProfile(event) {
     event.preventDefault();
@@ -2971,6 +3414,12 @@ async function saveProfile(event) {
             coverUrl = upload.url || upload.secure_url || upload.mediaUrl;
         }
 
+        const favoriteGenres = [...($('#profile-genres')?.selectedOptions || [])].map(o => o.value);
+        const favoriteCultures = String(values.get('favoriteCultures') || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+
         const payload = {
             username: values.get('username'),
             profile: {
@@ -2978,7 +3427,11 @@ async function saveProfile(event) {
                 bio: values.get('bio'),
                 country: values.get('country'),
                 region: values.get('region'),
-                preferredLanguage: values.get('preferredLanguage')
+                preferredLanguage: values.get('preferredLanguage'),
+                favoriteGenres,
+                favoriteCultures,
+                profileVisibility: $('#profile-public')?.checked !== false,
+                showFavorites: $('#profile-show-favorites')?.checked !== false
             }
         };
 
@@ -2996,8 +3449,8 @@ async function saveProfile(event) {
             renderHeaderUser(state.user);
             const editPanel = $('#profile-edit-panel');
             if (editPanel) editPanel.classList.add('hidden');
-            form.reset(); 
-            await loadProfile(true); 
+            form.reset();
+            await loadProfile(true);
             toast('Profile updated successfully!', 'success');
         }
     } catch (error) {
@@ -3022,16 +3475,20 @@ async function searchLibrary(event) {
         const seriesHtml = (result.series?.data || []).map(s => card(s)).join('');
         const episodesHtml = (result.episodes?.data || []).map(ep => episodeCard(ep)).join('');
         if (resEl) resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
-    } catch (error) { toast(error.message, 'error'); }
-} 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
-async function loadTrending() { 
-    try { 
-        const result = await api('/search/trending') || {}; 
+async function loadTrending() {
+    try {
+        const result = await api('/search/trending') || {};
         const listEl = $('#trending-list');
-        if (listEl) listEl.innerHTML = (result.trending || []).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>'; 
-    } catch (error) { toast(error.message, 'error'); } 
-} 
+        if (listEl) listEl.innerHTML = (result.trending || []).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
 async function loadFavorites() {
     try {
@@ -3039,18 +3496,22 @@ async function loadFavorites() {
         const list = result.favorites || result.data || result || [];
         const favEl = $('#favorites-list');
         if (favEl) favEl.innerHTML = list.map(s => card(s)).join('') || '<p>Save stories from the player to build your library.</p>';
-    } catch (error) { toast(error.message, 'error'); }
-} 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
 
-async function toggleFavorite() { 
-    if (!state.currentSeries) return toast('Open a story first', 'error'); 
-    try { 
-        const result = await api(`/favorites/${state.currentSeries._id}/toggle`, { method: 'POST' }); 
+async function toggleFavorite() {
+    if (!state.currentSeries) return toast('Open a story first', 'error');
+    try {
+        const result = await api(`/favorites/${state.currentSeries._id}/toggle`, { method: 'POST' });
         if (result) {
             toast(result.saved ? 'Added to favorites' : 'Removed from favorites', 'success');
             loadFavorites().catch(() => {});
         }
-    } catch (error) { toast(error.message, 'error'); } 
+    } catch (error) {
+        toast(error.message, 'error');
+    }
 }
 
 function loadSettings() {
@@ -3061,33 +3522,33 @@ function loadSettings() {
     if (notifEl) notifEl.checked = settings.notifications !== false;
 }
 
-function saveSettings(event) { 
-    event.preventDefault(); 
+function saveSettings(event) {
+    event.preventDefault();
     const langEl = $('#settings-language');
-    const notifEl = $('#settings-notifications');     
-    localStorage.setItem('afrostory-settings', JSON.stringify({          
-        language: langEl ? langEl.value : 'en',          
-        notifications: notifEl ? notifEl.checked : true      
-    }));      
-    toast('Settings saved', 'success');  
+    const notifEl = $('#settings-notifications');
+    localStorage.setItem('afrostory-settings', JSON.stringify({
+        language: langEl ? langEl.value : 'en',
+        notifications: notifEl ? notifEl.checked : true
+    }));
+    toast('Settings saved', 'success');
 }
 
-/* ============================================================================ */ 
-/* GLOBAL EVENT DELEGATION & WATERFALL AD TRIGGERS */ 
-/* ============================================================================ */  
-document.addEventListener('change', event => {     
-    try {         
-        const targetId = event.target.id;         
-        if (['genre-filter', 'sort-filter', 'cultural-filter', 'language-filter'].includes(targetId)) {             
-            loadDiscover();         
-        }     
-    } catch (e) {         
-        logFrontendError('filter_change_error', e.message, e.stack);     
-    } 
-});  
+/* ============================================================================ */
+/* GLOBAL EVENT DELEGATION & WATERFALL AD TRIGGERS */
+/* ============================================================================ */
+document.addEventListener('change', event => {
+    try {
+        const targetId = event.target.id;
+        if (['genre-filter', 'sort-filter', 'cultural-filter', 'language-filter'].includes(targetId)) {
+            loadDiscover();
+        }
+    } catch (e) {
+        logFrontendError('filter_change_error', e.message, e.stack);
+    }
+});
 
-document.addEventListener('click', async event => {     
-    try {         
+document.addEventListener('click', async event => {
+    try {
         // Rewarded ad clicks are handled directly by public/js/ads.js
         if (event.target.closest('[data-robins-rewarded], [data-rs-rewarded]')) {
             return;
@@ -3104,6 +3565,55 @@ document.addEventListener('click', async event => {
             $('#mobile-more-sheet')?.classList.add('hidden');
         }
 
+        // Open Creator Profile when clicking creator pill/link in Watch Feed or Discover
+        const creatorProfileTrigger = event.target.closest('[data-open-creator-profile]');
+        if (creatorProfileTrigger) {
+            event.preventDefault();
+            event.stopPropagation();
+            const cId = creatorProfileTrigger.dataset.openCreatorProfile;
+            if (cId) await openCreatorProfile(cId);
+            return;
+        }
+
+        if (event.target.closest('[data-action="back-to-my-profile"]')) {
+            event.preventDefault();
+            await loadProfile(true);
+            return;
+        }
+
+        const toggleCreatorFollowBtn = event.target.closest('[data-action="toggle-follow-creator"]');
+        if (toggleCreatorFollowBtn && !toggleCreatorFollowBtn.disabled) {
+            event.preventDefault();
+            const cId = toggleCreatorFollowBtn.dataset.creator || state.viewingCreatorId;
+            if (cId) {
+                toggleCreatorFollowBtn.disabled = true;
+                toggleCreatorFollowBtn.textContent = 'Updating...';
+                try {
+                    const res = await api(`/creators/${encodeURIComponent(cId)}/follow`, { method: 'POST' });
+                    toast(res?.alreadyFollowing ? 'You already follow this creator' : 'Following creator!', 'success');
+                    toggleCreatorFollowBtn.textContent = 'Following ✓';
+                    state.feedEpisodes.forEach(ep => {
+                        if (String(ep.seriesId?.creatorId?._id) === String(cId)) ep.isFollowing = true;
+                    });
+                } catch (err) {
+                    toggleCreatorFollowBtn.disabled = false;
+                    toggleCreatorFollowBtn.textContent = 'Follow creator';
+                    toast(err.message, 'error');
+                }
+            }
+            return;
+        }
+
+        // Next Episode button in Watch Feed
+        if (event.target.closest('[data-action="next-episode"]')) {
+            event.preventDefault();
+            const feedContainer = $('#tiktok-feed');
+            if (feedContainer) {
+                feedContainer.scrollBy({ top: feedContainer.clientHeight, behavior: 'smooth' });
+            }
+            return;
+        }
+
         const toggleCompleteBtn = event.target.closest('[data-action="toggle-series-complete"]');
         if (toggleCompleteBtn) {
             event.preventDefault();
@@ -3114,16 +3624,16 @@ document.addEventListener('click', async event => {
             return;
         }
 
-        const section = event.target.closest('[data-section]');          
-        if (section) setSection(section.dataset.section);                  
-        
-        const series = event.target.closest('[data-series-id]');          
-        if (series && !event.target.closest('button, a, input, select')) openSeries(series.dataset.seriesId);                  
-        
-        const episodeRow = event.target.closest('[data-episode-id]');          
-        if (episodeRow && !episodeRow.closest('.feed-video-card')) openEpisode(episodeRow.dataset.episodeId);          
-        
-        if (event.target.closest('[data-action="view-followers"]')) loadFollowersList();          
+        const section = event.target.closest('[data-section]');
+        if (section) setSection(section.dataset.section);
+
+        const series = event.target.closest('[data-series-id]');
+        if (series && !event.target.closest('button, a, input, select')) openSeries(series.dataset.seriesId);
+
+        const episodeRow = event.target.closest('[data-episode-id]');
+        if (episodeRow && !episodeRow.closest('.feed-video-card')) openEpisode(episodeRow.dataset.episodeId);
+
+        if (event.target.closest('[data-action="view-followers"]')) loadFollowersList();
 
         const likeBtn = event.target.closest('[data-action="toggle-like"]');
         if (likeBtn && !likeBtn.disabled) {
@@ -3149,8 +3659,11 @@ document.addEventListener('click', async event => {
                         epObj.likeCount = res.likeCount;
                     }
                 }
-            } catch (err) { toast(err.message, 'error'); }
-            finally { likeBtn.disabled = false; }
+            } catch (err) {
+                toast(err.message, 'error');
+            } finally {
+                likeBtn.disabled = false;
+            }
         }
 
         const rateBtn = event.target.closest('[data-action="rate-episode"]');
@@ -3164,7 +3677,9 @@ document.addEventListener('click', async event => {
                     inputOptions: { '5': '5 Stars - Excellent', '4': '4 Stars - Good', '3': '3 Stars - Average', '2': '2 Stars - Poor', '1': '1 Star - Terrible' },
                     inputPlaceholder: 'Select a rating',
                     showCancelButton: true,
-                    background: '#1b1b1b', color: '#f5f5f5', confirmButtonColor: '#d4a017'
+                    background: '#1b1b1b',
+                    color: '#f5f5f5',
+                    confirmButtonColor: '#d4a017'
                 });
                 if (rating) {
                     try {
@@ -3181,7 +3696,9 @@ document.addEventListener('click', async event => {
                             }
                         }
                         toast('Rating saved successfully!', 'success');
-                    } catch (err) { toast(err.message, 'error'); }
+                    } catch (err) {
+                        toast(err.message, 'error');
+                    }
                 }
             } else {
                 toast('Rating system is initializing, try again.', 'info');
@@ -3201,11 +3718,11 @@ document.addEventListener('click', async event => {
             }
         }
 
-        const followBtn = event.target.closest('[data-action="follow-creator"]');         
-        if (followBtn && !followBtn.disabled) {             
-            event.preventDefault();             
-            const creatorId = followBtn.dataset.creator;                          
-            if (creatorId && creatorId !== 'undefined') {                 
+        const followBtn = event.target.closest('[data-action="follow-creator"]');
+        if (followBtn && !followBtn.disabled) {
+            event.preventDefault();
+            const creatorId = followBtn.dataset.creator;
+            if (creatorId && creatorId !== 'undefined') {
                 $$(`[data-action="follow-creator"][data-creator="${creatorId}"]`).forEach(btn => {
                     btn.disabled = true;
                     btn.style.pointerEvents = 'none';
@@ -3220,7 +3737,7 @@ document.addEventListener('click', async event => {
 
                 try {
                     const res = await api(`/creators/${creatorId}/follow`, { method: 'POST' });
-                    
+
                     if (res && res.alreadyFollowing) {
                         toast('You already follow this creator', 'info');
                     } else {
@@ -3245,8 +3762,8 @@ document.addEventListener('click', async event => {
 
                     emitAppEvent('afristory:follow-updated', { creatorId, isFollowing: true });
                     loadCreator().catch(() => {});
-                } catch (error) { 
-                    toast(error.message, 'error'); 
+                } catch (error) {
+                    toast(error.message, 'error');
                     $$(`[data-action="follow-creator"][data-creator="${creatorId}"]`).forEach(btn => {
                         btn.disabled = false;
                         btn.style.pointerEvents = 'auto';
@@ -3266,7 +3783,7 @@ document.addEventListener('click', async event => {
         if (followUserBtn && !followUserBtn.disabled) {
             event.preventDefault();
             const targetUserId = followUserBtn.dataset.user;
-            
+
             if (targetUserId && targetUserId !== 'undefined') {
                 $$(`[data-action="follow-user"][data-user="${targetUserId}"]`).forEach(btn => {
                     btn.disabled = true;
@@ -3276,7 +3793,7 @@ document.addEventListener('click', async event => {
 
                 try {
                     const res = await api(`/users/${targetUserId}/follow`, { method: 'POST' });
-                    
+
                     if (res && res.alreadyFollowing) {
                         toast('You already follow this user', 'info');
                     } else {
@@ -3287,8 +3804,8 @@ document.addEventListener('click', async event => {
                         btn.textContent = 'Following';
                     });
                     loadCreator().catch(() => {});
-                } catch (error) { 
-                    toast(error.message, 'error'); 
+                } catch (error) {
+                    toast(error.message, 'error');
                     $$(`[data-action="follow-user"][data-user="${targetUserId}"]`).forEach(btn => {
                         btn.disabled = false;
                         btn.style.pointerEvents = 'auto';
@@ -3301,6 +3818,7 @@ document.addEventListener('click', async event => {
         if (event.target.closest('[data-action="back-to-discover"]')) loadDiscover();
         if (event.target.closest('[data-action="unlock-current"]')) unlockEpisode();
         if (event.target.closest('[data-action="refresh-discover"]')) loadDiscover();
+        if (event.target.closest('[data-action="refresh-creator-status"]')) loadCreator();
         if (event.target.closest('[data-action="buy-coins"]')) showPackages();
         if (event.target.closest('[data-action="buy-pass"]')) showSubscriptionPlans();
 
@@ -3332,21 +3850,21 @@ document.addEventListener('click', async event => {
             if (el) el.classList.remove('hidden');
             bindFileSelectionPreviews();
         }
-        if (event.target.closest('[data-action="open-upload"]')) { 
+        if (event.target.closest('[data-action="open-upload"]')) {
             const el = $('#upload-modal');
-            if (el) el.classList.remove('hidden'); 
+            if (el) el.classList.remove('hidden');
             bindFileSelectionPreviews();
-            loadCreator(); 
+            loadCreator();
         }
 
         if (event.target.closest('[data-action="logout"]')) {
-            try { 
+            try {
                 localStorage.removeItem('token');
-                await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); 
-            } catch(err) { 
-                console.warn("Logout request failed silently"); 
-            } finally { 
-                window.location.replace('/'); 
+                await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+            } catch (err) {
+                console.warn('Logout request failed silently');
+            } finally {
+                window.location.replace('/');
             }
             return;
         }
@@ -3358,14 +3876,14 @@ document.addEventListener('click', async event => {
             if (el) el.classList.add('hidden');
         }
 
-        if (event.target.closest('[data-action="notifications"]')) { 
+        if (event.target.closest('[data-action="notifications"]')) {
             const el = $('#notification-modal');
-            if (el) el.classList.remove('hidden'); 
-            await loadNotifications(); 
+            if (el) el.classList.remove('hidden');
+            await loadNotifications();
         }
-        
-        if (event.target.closest('[data-action="read-all"]')) { 
-            try { 
+
+        if (event.target.closest('[data-action="read-all"]')) {
+            try {
                 $$('#notification-list .notification-unread').forEach(el => {
                     el.classList.remove('notification-unread');
                     el.querySelector('[data-read-notification]')?.remove();
@@ -3379,13 +3897,15 @@ document.addEventListener('click', async event => {
                         body: JSON.stringify({})
                     })
                 );
-            } catch (error) { toast(error.message, 'error'); } 
+            } catch (error) {
+                toast(error.message, 'error');
+            }
         }
-        
+
         const notification = event.target.closest('[data-read-notification]');
-        if (notification) { 
+        if (notification) {
             const notifId = notification.dataset.readNotification;
-            try { 
+            try {
                 const itemEl = notification.closest('.notification-item');
                 if (itemEl) itemEl.classList.remove('notification-unread');
                 notification.remove();
@@ -3399,7 +3919,9 @@ document.addEventListener('click', async event => {
                         body: JSON.stringify({})
                     })
                 );
-            } catch (error) { toast(error.message, 'error'); } 
+            } catch (error) {
+                toast(error.message, 'error');
+            }
         }
 
         const deleteNotifBtn = event.target.closest('[data-delete-notification]');
@@ -3442,13 +3964,13 @@ document.addEventListener('click', async event => {
         if (event.target.closest('[data-action="save-current"]')) toggleFavorite();
 
         const tab = event.target.closest('[data-profile-tab]');
-        if (tab) { 
+        if (tab) {
             $$('.profile-tab').forEach(item => item.classList.toggle('active', item === tab));
-            $$('.profile-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `profile-panel-${tab.dataset.profileTab}`)); 
+            $$('.profile-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `profile-panel-${tab.dataset.profileTab}`));
         }
 
         const packageButton = event.target.closest('[data-package]');
-        if (packageButton) { 
+        if (packageButton) {
             if (packageButton.dataset.loading === 'true') return;
             const packageKey = packageButton.dataset.package;
             const originalHtml = packageButton.innerHTML;
@@ -3459,12 +3981,12 @@ document.addEventListener('click', async event => {
             });
             packageButton.innerHTML = `<strong>${esc(packageKey)}</strong><span>Opening Paystack...</span>`;
 
-            try { 
+            try {
                 const result = await api('/payment/initialize-transaction', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ packageKey })
-                }); 
+                });
                 if (result?.authorizationUrl) {
                     try {
                         localStorage.setItem(PENDING_PAYSTACK_KEY, JSON.stringify({
@@ -3486,7 +4008,7 @@ document.addEventListener('click', async event => {
                 });
                 packageButton.innerHTML = originalHtml;
                 toast(error.message, 'error');
-            } 
+            }
         }
 
         const tierButton = event.target.closest('[data-tier]');
@@ -3497,7 +4019,9 @@ document.addEventListener('click', async event => {
                 if (root) root.classList.add('hidden');
                 toast(`${Number(res?.vipCreditsGranted || 0).toLocaleString()} VIP Unlock Credits added.`, 'success');
                 await Promise.all([loadWallet(), loadRewards(), refreshNotificationBadge()]);
-            } catch (error) { toast(error.message, 'error'); }
+            } catch (error) {
+                toast(error.message, 'error');
+            }
         }
     } catch (globalError) {
         logFrontendError('click_handler_failure', globalError.message, globalError.stack);
@@ -3568,10 +4092,10 @@ async function handleRewardedAdComplete(event) {
             btn.innerHTML = 'Verifying ad...';
 
             try {
-                await api('/wallet/unlock-episode', { 
-                    method: 'POST', 
-                    headers: { 'Content-Type': 'application/json' }, 
-                    body: JSON.stringify({ episodeId, method: 'AD', provider: 'ROBINS_ADS', receipt }) 
+                await api('/wallet/unlock-episode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ episodeId, method: 'AD', provider: 'ROBINS_ADS', receipt })
                 });
 
                 toast('Ad verified! Unlocking episode...', 'success');
@@ -3606,25 +4130,25 @@ async function handleRewardedAdComplete(event) {
             delete btn.dataset.rsLoading;
             btn.disabled = true;
             btn.textContent = 'Verifying ad...';
-            
+
             try {
                 const claimPath = rewardId
                     ? `/rewards/${encodeURIComponent(rewardId)}/claim`
                     : '/rewards/watch-ad/claim';
 
-                await api(claimPath, { 
-                    method: 'POST', 
-                    headers: { 'Content-Type': 'application/json' }, 
-                    body: JSON.stringify({ method: 'AD', provider: 'ROBINS_ADS', receipt }) 
+                await api(claimPath, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ method: 'AD', provider: 'ROBINS_ADS', receipt })
                 });
-                
-                toast('+5 Promotional Coins verified and added to your wallet!', 'success'); 
+
+                toast('+5 Promotional Coins verified and added to your wallet!', 'success');
                 btn.innerHTML = originalHtml;
-                await Promise.all([loadRewards(), loadWallet(), refreshNotificationBadge()]); 
-            } catch (error) { 
+                await Promise.all([loadRewards(), loadWallet(), refreshNotificationBadge()]);
+            } catch (error) {
                 toast(error.message || 'Ad verification failed. You must watch the full ad to claim.', 'error');
-                btn.disabled = false; 
-                btn.innerHTML = originalHtml; 
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
             }
         }
     } finally {
@@ -3660,11 +4184,11 @@ if (searchForm) {
         const input = event.target.querySelector('input');
         const query = input ? input.value.trim() : '';
         if (query.length < 2) return toast('Enter at least two characters', 'error');
-        
+
         setSection('search');
         const libraryInput = $('#library-search-input');
         if (libraryInput) libraryInput.value = query;
-        
+
         const libForm = $('#library-search-form');
         if (libForm) searchLibrary({ preventDefault: () => {}, target: libForm });
     });
@@ -3716,29 +4240,29 @@ if (payoutForm) {
 
 const commentForm = $('#comment-form');
 if (commentForm) {
-    commentForm.addEventListener('submit', async event => { 
-        event.preventDefault(); 
-        const input = $('#comment-input'); 
-        const submit = $('#comment-submit'); 
-        if (!state.currentEpisode) return toast('Open an episode before commenting', 'error'); 
-        if (!input || !input.value.trim()) return toast('Write a comment first', 'error'); 
+    commentForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const input = $('#comment-input');
+        const submit = $('#comment-submit');
+        if (!state.currentEpisode) return toast('Open an episode before commenting', 'error');
+        if (!input || !input.value.trim()) return toast('Write a comment first', 'error');
         if (submit) {
-            submit.disabled = true; 
-            submit.textContent = 'Posting...'; 
+            submit.disabled = true;
+            submit.textContent = 'Posting...';
         }
-        try { 
-            await api('/comments/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodeId: state.currentEpisode._id, text: input.value.trim() }) }); 
-            input.value = ''; 
-            await loadComments(state.currentEpisode._id, true); 
-            toast('Comment posted', 'success'); 
-        } catch (error) { 
-            toast(error.message, 'error'); 
-        } finally { 
+        try {
+            await api('/comments/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodeId: state.currentEpisode._id, text: input.value.trim() }) });
+            input.value = '';
+            await loadComments(state.currentEpisode._id, true);
+            toast('Comment posted', 'success');
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
             if (submit) {
-                submit.disabled = false; 
-                submit.textContent = 'Post'; 
+                submit.disabled = false;
+                submit.textContent = 'Post';
             }
-        } 
+        }
     });
 }
 
@@ -3806,14 +4330,14 @@ window.addEventListener('hashchange', () => {
     }
 });
 
-window.addEventListener('webpushr_subscriber_id', function(e) {
+window.addEventListener('webpushr_subscriber_id', function (e) {
     if (e.detail) {
         localStorage.setItem('afrostory_webpushr_sid', e.detail);
         if (state.user) {
-            api('/notifications/push/register', { 
-                method: 'POST', 
-                headers: { 'Content-Type': 'application/json' }, 
-                body: JSON.stringify({ sid: e.detail }) 
+            api('/notifications/push/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sid: e.detail })
             }).catch(err => logFrontendError('webpushr_event_registration', err.message, ''));
         }
     }
@@ -3821,18 +4345,18 @@ window.addEventListener('webpushr_subscriber_id', function(e) {
 
 async function boot() {
     try {
-        state.user = await api('/auth/me').catch(() => null); 
+        state.user = await api('/auth/me').catch(() => null);
         renderHeaderUser(state.user);
         applyAdminVisibility();
-        
+
         if (state.user) {
             try {
                 const savedSid = localStorage.getItem('afrostory_webpushr_sid');
                 if (savedSid) {
-                    api('/notifications/push/register', { 
-                        method: 'POST', 
-                        headers: { 'Content-Type': 'application/json' }, 
-                        body: JSON.stringify({ sid: savedSid }) 
+                    api('/notifications/push/register', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ sid: savedSid })
                     }).catch(err => logFrontendError('webpushr_cache_registration', err.message, ''));
                 }
 
@@ -3840,10 +4364,10 @@ async function boot() {
                     window.webpushr('fetch_id', function (sid) {
                         if (sid) {
                             localStorage.setItem('afrostory_webpushr_sid', sid);
-                            api('/notifications/push/register', { 
-                                method: 'POST', 
-                                headers: { 'Content-Type': 'application/json' }, 
-                                body: JSON.stringify({ sid }) 
+                            api('/notifications/push/register', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ sid })
                             }).catch(err => logFrontendError('webpushr_active_registration', err.message, ''));
                         }
                     });
@@ -3853,13 +4377,13 @@ async function boot() {
             }
         }
 
-        ensureClassificationControls(); 
+        ensureClassificationControls();
         bindFileSelectionPreviews();
         const initialSection = (location.hash.slice(1).split('?')[0]) || 'discover';
         if (initialSection === 'discover') {
-            await loadDiscover().catch(e => console.warn(e)); 
+            await loadDiscover().catch(e => console.warn(e));
         }
-        // Pre-warm wallet & notification badge immediately on boot so values are ready instantly
+
         Promise.allSettled([
             refreshNotificationBadge(),
             state.user ? loadWallet() : Promise.resolve(),
@@ -3872,11 +4396,15 @@ async function boot() {
 
         setupLazyLoading();
         refreshAdsBridge();
-        return true; 
+        return true;
     } catch (error) {
         logFrontendError('boot_failure', error.message, error.stack);
-        return true; 
+        return true;
     }
 }
 
-(async () => { if (await boot()) setSection((location.hash.slice(1).split('?')[0]) || 'discover'); })();
+(async () => {
+    if (await boot()) {
+        setSection((location.hash.slice(1).split('?')[0]) || 'discover');
+    }
+})();
