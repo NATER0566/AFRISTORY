@@ -11,7 +11,7 @@ import { sendSuccess, sendError } from '../utils/response.js';
 import { paginate, formatDecimal } from '../utils/helpers.js';
 import { createNotification } from '../utils/notificationService.js';
 
-const ELIGIBLE_CREATOR_SOURCES = ['PURCHASED', 'DIRECT_AD', 'PROMO_AD', 'VIP_CREDIT'];
+const ELIGIBLE_CREATOR_SOURCES = ['PURCHASED_COIN', 'DIRECT_AD', 'PROMO_AD', 'VIP_CREDIT'];
 
 async function buildCreatorEarningsSummary({ creatorId, userId }) {
   const [wallet, grouped] = await Promise.all([
@@ -39,7 +39,7 @@ async function buildCreatorEarningsSummary({ creatorId, userId }) {
   ]);
 
   const bySource = {
-    PURCHASED: 0,
+    PURCHASED_COIN: 0,
     DIRECT_AD: 0,
     PROMO_AD: 0,
     VIP_CREDIT: 0,
@@ -79,7 +79,7 @@ async function buildCreatorEarningsSummary({ creatorId, userId }) {
   );
 
   return {
-    purchasedCoinEarnings: formatDecimal(bySource.PURCHASED),
+    purchasedCoinEarnings: formatDecimal(bySource.PURCHASED_COIN),
     directAdEarnings: formatDecimal(bySource.DIRECT_AD),
     promoAdEarnings: formatDecimal(bySource.PROMO_AD),
     vipEarnings: formatDecimal(bySource.VIP_CREDIT),
@@ -88,7 +88,7 @@ async function buildCreatorEarningsSummary({ creatorId, userId }) {
     withdrawnCreatorEarnings,
     totalEarnings,
     breakdownBySource: {
-      PURCHASED: formatDecimal(bySource.PURCHASED),
+      PURCHASED: formatDecimal(bySource.PURCHASED_COIN),
       DIRECT_AD: formatDecimal(bySource.DIRECT_AD),
       PROMO_AD: formatDecimal(bySource.PROMO_AD),
       VIP_CREDIT: formatDecimal(bySource.VIP_CREDIT),
@@ -183,8 +183,11 @@ export default async function creatorRoutes(fastify) {
         creatorId: creator._id,
         source: { $in: ELIGIBLE_CREATOR_SOURCES },
       };
-      if (source && ELIGIBLE_CREATOR_SOURCES.includes(String(source).toUpperCase())) {
-        filter.source = String(source).toUpperCase();
+      const normalizedSource = String(source || '').toUpperCase() === 'PURCHASED'
+        ? 'PURCHASED_COIN'
+        : String(source || '').toUpperCase();
+      if (normalizedSource && ELIGIBLE_CREATOR_SOURCES.includes(normalizedSource)) {
+        filter.source = normalizedSource;
       }
       if (status && ['PENDING', 'AVAILABLE', 'WITHDRAWN'].includes(String(status).toUpperCase())) {
         filter.status = String(status).toUpperCase();

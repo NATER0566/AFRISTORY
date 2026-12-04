@@ -5,12 +5,15 @@ import User from '../models/User.js';
 import Episode from '../models/Episode.js';
 import Series from '../models/Series.js';
 import Wallet from '../models/Wallet.js';
+import Creator from '../models/Creator.js';
+import Notification from '../models/Notification.js';
 import { verifyAuth } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { formatDecimal, paginate } from '../utils/helpers.js';
 import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { unlockEpisode as unlockEpisodeWithLedger } from '../services/ledgerService.js';
 import { verifyAndConsumeRobinAdsReward } from '../utils/robinAdsService.js';
+import { getTransactionDirection } from '../utils/transactionDirection.js';
 
 function formatWalletSnapshot(wallet, user = null) {
   const coinBalances = getWalletCoinBalances(wallet, user);
@@ -30,6 +33,10 @@ function formatWalletSnapshot(wallet, user = null) {
     vipCredits,
     hasVipCredits: vipCredits > 0,
     pendingCreatorEarnings: formatDecimal(wallet?.pendingCreatorEarnings || 0),
+    pendingPromotionalUnlockCoins: formatDecimal(wallet?.pendingPromotionalUnlockCoins || 0),
+    pendingPromotionalEarningsEstimateNaira: formatDecimal(
+      wallet?.pendingPromotionalEarningsEstimateNaira || 0
+    ),
     availableCreatorEarnings: formatDecimal(wallet?.availableCreatorEarnings || 0),
     withdrawnCreatorEarnings: formatDecimal(wallet?.withdrawnCreatorEarnings || 0),
     totalSpent: formatDecimal(wallet?.totalSpent || 0),
@@ -72,6 +79,7 @@ export default async function walletRoutes(fastify) {
         transactions: transactions.map((item) => ({
           ...item.toObject(),
           amount: formatDecimal(item.amount),
+          direction: getTransactionDirection(item.type, item.amount, item.direction),
           promotionalCoinsUsed: formatDecimal(item.promotionalCoinsUsed),
           purchasedCoinsUsed: formatDecimal(item.purchasedCoinsUsed),
           grossNaira: formatDecimal(item.grossNaira),
@@ -123,6 +131,10 @@ export default async function walletRoutes(fastify) {
 
       if (existing) {
         const wallet = await Wallet.findOne({ userId: request.user._id }).session(session);
+        const unreadNotificationsCount = await Notification.countDocuments({
+          userId: request.user._id,
+          read: false,
+        }).session(session);
         await session.abortTransaction();
         return sendSuccess(
           reply,
@@ -131,6 +143,9 @@ export default async function walletRoutes(fastify) {
             replay: true,
             method: existing.method,
             balances: wallet ? formatWalletSnapshot(wallet, request.user) : null,
+            unreadNotificationsCount,
+            notification: null,
+            unlockConfirmationMessage: 'Episode already unlocked',
           },
           'Episode already unlocked'
         );
@@ -228,6 +243,70 @@ export default async function walletRoutes(fastify) {
         Wallet.findOne({ userId: request.user._id }).session(session),
         User.findById(request.user._id).session(session),
       ]);
+
+      const remainingCoins = Number(formatDecimal(updatedWallet?.storyCoins || 0));
+      const cost = Number(episode.coinCost || 0);
+      const unlockConfirmationMessage =
+        mappedMethod === 'DIRECT_AD'
+          ? `You unlocked "${episode.title}" using a verified ad. Remaining balance: ${remainingCoins} Coins.`
+          : mappedMethod === 'VIP_CREDIT'
+            ? `You unlocked "${episode.title}" for ${cost} VIP credits. Remaining balance: ${remainingCoins} Coins.`
+            : `You unlocked "${episode.title}" for ${cost} Story Coins. Remaining balance: ${remainingCoins} Coins.`;
+      let viewerNotification = null;
+      if (!result.replay) {
+        const [createdViewerNotification] = await Notification.create(
+          [
+            {
+              userId: request.user._id,
+              type: 'EPISODE_UNLOCKED',
+              title: 'Episode Unlocked',
+              message: unlockConfirmationMessage,
+              data: {
+                episodeId: episode._id,
+                seriesId: series._id,
+                method: mappedMethod,
+                cost,
+                remainingCoins,
+              },
+              targetUrl: `#watch/${episode._id}`,
+            },
+          ],
+          { session }
+        );
+        viewerNotification = createdViewerNotification.toObject();
+
+        const creator = await Creator.findById(series.creatorId).session(session);
+        if (creator?.userId && creator.userId.toString() !== request.user._id.toString()) {
+          await Notification.create(
+            [
+              {
+                userId: creator.userId,
+                type: 'NEW_EPISODE_UNLOCK',
+                title: 'New Episode Unlock',
+                message:
+                  mappedMethod === 'DIRECT_AD'
+                    ? `A viewer unlocked "${episode.title}" using a verified ad.`
+                    : mappedMethod === 'VIP_CREDIT'
+                      ? `A viewer unlocked "${episode.title}" (${cost} VIP credits).`
+                      : `A viewer unlocked "${episode.title}" (${cost} Story Coins).`,
+                data: {
+                  episodeId: episode._id,
+                  seriesId: series._id,
+                  unlockId: result.unlock?._id,
+                  cost,
+                  method: mappedMethod,
+                },
+                targetUrl: `#watch/${episode._id}`,
+              },
+            ],
+            { session }
+          );
+        }
+      }
+      const unreadNotificationsCount = await Notification.countDocuments({
+        userId: request.user._id,
+        read: false,
+      }).session(session);
       await session.commitTransaction();
 
       return sendSuccess(
@@ -238,6 +317,13 @@ export default async function walletRoutes(fastify) {
           method: mappedMethod,
           rewardId: resolvedRewardId || null,
           balances: updatedWallet ? formatWalletSnapshot(updatedWallet, updatedUser) : null,
+          unreadNotificationsCount,
+          notification: viewerNotification,
+          unlockConfirmationMessage,
+          coinSpend: {
+            promotionalCoinsUsed: formatDecimal(result.unlock?.promotionalCoinsUsed || 0),
+            purchasedCoinsUsed: formatDecimal(result.unlock?.purchasedCoinsUsed || 0),
+          },
         },
         result.replay ? 'Episode already unlocked' : 'Episode unlocked successfully'
       );

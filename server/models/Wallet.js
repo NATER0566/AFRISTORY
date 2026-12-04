@@ -47,6 +47,14 @@ const walletSchema = new mongoose.Schema(
       type: mongoose.Decimal128,
       default: () => mongoose.Types.Decimal128.fromString('0'),
     },
+    pendingPromotionalUnlockCoins: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    pendingPromotionalEarningsEstimateNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
     availableCreatorEarnings: {
       type: mongoose.Decimal128,
       default: () => mongoose.Types.Decimal128.fromString('0'),

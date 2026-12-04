@@ -13,6 +13,7 @@ import User from '../models/User.js';
 import Wallet from '../models/Wallet.js';
 import { generateReference } from '../utils/helpers.js';
 import { allocateStoryCoinSpend, getWalletCoinBalances } from '../utils/walletBalance.js';
+import { calculateAttributedPromoGross } from '../utils/promoRevenue.js';
 
 const VIP_PROMO_REJECTION =
   'You cannot use promotional coins to purchase VIP access. Please use purchased Story Coins to continue.';
@@ -109,6 +110,7 @@ async function consumeLots({ userId, sources, amount, session }) {
   let cashValueNaira = 0;
   const lotRefs = [];
   const sourceAdIds = [];
+  const promoAdAllocations = [];
   const consumedBySource = new Map();
   const lots = await CoinLot.find({
     userId,
@@ -134,6 +136,15 @@ async function consumeLots({ userId, sources, amount, session }) {
     if (lot.source === 'PURCHASED') {
       cashValueNaira += (numeric(lot.cashValueNaira) / lot.initialCoins) * take;
     }
+    if (lot.source === 'PROMOTIONAL' && lot.rewardAdIds.length) {
+      for (const rewardId of lot.rewardAdIds) {
+        promoAdAllocations.push({
+          rewardId,
+          coins: take / lot.rewardAdIds.length,
+          totalCoins: lot.initialCoins,
+        });
+      }
+    }
     sourceAdIds.push(...lot.rewardAdIds);
   }
 
@@ -143,6 +154,7 @@ async function consumeLots({ userId, sources, amount, session }) {
   return {
     lotRefs,
     sourceAdIds: [...new Set(sourceAdIds)],
+    promoAdAllocations,
     consumedBySource,
     cashValueNaira: money(cashValueNaira),
   };
@@ -164,14 +176,59 @@ async function createCreatorEarning({
   source,
   grossNaira,
   sourceAdIds = [],
+  promoAdAllocations = [],
+  promotionalCoinsUsed = 0,
   batchId = null,
   session,
 }) {
-  const roundedGross = money(grossNaira);
-  const creatorAmount = money(roundedGross * 0.4);
+  const purchasedGross = source === 'PURCHASED_COIN' ? money(grossNaira) : 0;
+  const promoAdIds = [...new Set(promoAdAllocations.map((item) => item.rewardId))];
+  const promoAds = promoAdIds.length
+    ? await AdRewardSession.find({
+        rewardId: { $in: promoAdIds },
+        purpose: 'PROMO_REWARD',
+        reconciledRevenueNaira: { $ne: null },
+      }).session(session)
+    : [];
+  const allPromoAdsReconciled =
+    promoAdIds.length > 0 && promoAds.length === promoAdIds.length;
+  let promoGross = 0;
+  if (allPromoAdsReconciled) {
+    const revenueById = new Map(
+      promoAds.map((item) => [item.rewardId, numeric(item.reconciledRevenueNaira)])
+    );
+    promoGross = calculateAttributedPromoGross(promoAdAllocations, revenueById);
+  } else if (promoAdIds.length) {
+    const [history] = await AdRewardSession.aggregate([
+      { $match: { purpose: 'PROMO_REWARD', reconciledRevenueNaira: { $ne: null } } },
+      { $group: { _id: null, averageRevenue: { $avg: '$reconciledRevenueNaira' } } },
+    ]).session(session);
+    const averageRevenue = numeric(history?.averageRevenue);
+    promoGross = calculateAttributedPromoGross(
+      promoAdAllocations,
+      new Map(promoAdIds.map((rewardId) => [rewardId, averageRevenue]))
+    );
+  }
+
+  const standardGross = source === 'PURCHASED_COIN' ? purchasedGross : money(grossNaira);
+  const roundedGross = money(standardGross + promoGross);
+  const purchasedCreatorAmount = money(purchasedGross * 0.4);
+  const promoCreatorAmount = money(promoGross * 0.4);
+  const otherCreatorAmount =
+    source !== 'PURCHASED_COIN' && !promoAdAllocations.length
+      ? money(standardGross * 0.4)
+      : 0;
+  const creatorAmount = money(purchasedCreatorAmount + promoCreatorAmount + otherCreatorAmount);
   const platformAmount = money(roundedGross - creatorAmount);
-  const pending =
-    source === 'DIRECT_AD' || (source === 'PROMO_AD' && sourceAdIds.length > 0);
+  const pendingDirectAd = source === 'DIRECT_AD' && sourceAdIds.length > 0;
+  const pendingPromoAd = promoAdIds.length > 0 && !allPromoAdsReconciled;
+  const pending = pendingDirectAd || pendingPromoAd;
+  const pendingCreatorAmount = pendingDirectAd
+    ? creatorAmount
+    : pendingPromoAd
+      ? promoCreatorAmount
+      : 0;
+  const availableCreatorAmount = money(creatorAmount - pendingCreatorAmount);
   const creatorWallet = await getWallet(creator.userId, session);
   const earning = await CreatorEarning.create(
     [
@@ -183,33 +240,72 @@ async function createCreatorEarning({
         grossNaira: decimal(roundedGross),
         creatorAmountNaira: decimal(creatorAmount),
         platformAmountNaira: decimal(platformAmount),
+        purchasedGrossNaira: decimal(purchasedGross),
+        purchasedCreatorAmountNaira: decimal(purchasedCreatorAmount + otherCreatorAmount),
+        availableCreatorAmountNaira: decimal(availableCreatorAmount),
+        promoCreatorAmountNaira: decimal(promoCreatorAmount),
+        pendingCreatorAmountNaira: decimal(pendingCreatorAmount),
+        promotionalCoinsUsed: promoAdIds.length ? promotionalCoinsUsed : 0,
+        promoAdAllocations,
         episodeId: episode._id,
         unlockId: unlock._id,
-        sourceAdIds,
-        reconciliationBatchId: batchId,
+        sourceAdIds: source === 'DIRECT_AD' ? sourceAdIds : [],
+        reconciliationBatchId: batchId || (allPromoAdsReconciled ? promoAds[0].revenueBatchId : null),
         reference: generateReference('EARN'),
       },
     ],
     { session }
   );
 
-  const field = pending ? 'pendingCreatorEarnings' : 'availableCreatorEarnings';
-  creatorWallet[field] = decimal(numeric(creatorWallet[field]) + creatorAmount);
+  creatorWallet.pendingCreatorEarnings = decimal(
+    numeric(creatorWallet.pendingCreatorEarnings) + pendingCreatorAmount
+  );
+  creatorWallet.availableCreatorEarnings = decimal(
+    numeric(creatorWallet.availableCreatorEarnings) + availableCreatorAmount
+  );
+  if (pendingPromoAd) {
+    creatorWallet.pendingPromotionalUnlockCoins = decimal(
+      numeric(creatorWallet.pendingPromotionalUnlockCoins) + promotionalCoinsUsed
+    );
+    creatorWallet.pendingPromotionalEarningsEstimateNaira = decimal(
+      numeric(creatorWallet.pendingPromotionalEarningsEstimateNaira) + promoCreatorAmount
+    );
+  }
   creatorWallet.totalEarned = decimal(numeric(creatorWallet.totalEarned) + creatorAmount);
   await creatorWallet.save({ session });
   return earning[0];
 }
 
 async function reconcileEarningForAds(earning, session, batchId) {
+  const isPromoEarning = earning.promoAdAllocations?.length > 0;
+  const rewardIds = isPromoEarning
+    ? [...new Set(earning.promoAdAllocations.map((item) => item.rewardId))]
+    : earning.sourceAdIds;
   const adSessions = await AdRewardSession.find({
-    rewardId: { $in: earning.sourceAdIds },
+    rewardId: { $in: rewardIds },
     reconciledRevenueNaira: { $ne: null },
   }).session(session);
-  if (adSessions.length !== earning.sourceAdIds.length) return false;
+  if (adSessions.length !== rewardIds.length) return false;
 
-  const gross = money(adSessions.reduce((sum, item) => sum + numeric(item.reconciledRevenueNaira), 0));
-  const creatorAmount = money(gross * 0.4);
+  const revenueById = new Map(
+    adSessions.map((item) => [item.rewardId, numeric(item.reconciledRevenueNaira)])
+  );
+  const promoGross = isPromoEarning
+    ? calculateAttributedPromoGross(earning.promoAdAllocations, revenueById)
+    : 0;
+  const directGross = isPromoEarning
+    ? 0
+    : money(adSessions.reduce((sum, item) => sum + numeric(item.reconciledRevenueNaira), 0));
+  const gross = money(numeric(earning.purchasedGrossNaira) + promoGross + directGross);
+  const promoCreatorAmount = money(promoGross * 0.4);
+  const creatorAmount = isPromoEarning
+    ? money(numeric(earning.purchasedCreatorAmountNaira) + promoCreatorAmount)
+    : money(directGross * 0.4);
   const platformAmount = money(gross - creatorAmount);
+  const pendingCreatorAmount = numeric(earning.pendingCreatorAmountNaira);
+  const availableCreatorAmount = numeric(earning.availableCreatorAmountNaira);
+  const withdrawnCreatorAmount = numeric(earning.withdrawnCreatorAmountNaira);
+  const newlyAvailableCreatorAmount = Math.max(0, creatorAmount - withdrawnCreatorAmount);
   const changed = await CreatorEarning.findOneAndUpdate(
     { _id: earning._id, status: 'PENDING' },
     {
@@ -218,6 +314,9 @@ async function reconcileEarningForAds(earning, session, batchId) {
         grossNaira: decimal(gross),
         creatorAmountNaira: decimal(creatorAmount),
         platformAmountNaira: decimal(platformAmount),
+        promoCreatorAmountNaira: decimal(promoCreatorAmount),
+        pendingCreatorAmountNaira: decimal(0),
+        availableCreatorAmountNaira: decimal(newlyAvailableCreatorAmount),
         reconciliationBatchId: batchId,
       },
     },
@@ -227,9 +326,29 @@ async function reconcileEarningForAds(earning, session, batchId) {
 
   const wallet = await getWallet(earning.userId, session);
   wallet.pendingCreatorEarnings = decimal(
-    Math.max(0, numeric(wallet.pendingCreatorEarnings) - numeric(earning.creatorAmountNaira))
+    Math.max(0, numeric(wallet.pendingCreatorEarnings) - pendingCreatorAmount)
   );
-  wallet.availableCreatorEarnings = decimal(numeric(wallet.availableCreatorEarnings) + creatorAmount);
+  wallet.availableCreatorEarnings = decimal(
+    numeric(wallet.availableCreatorEarnings) + newlyAvailableCreatorAmount - availableCreatorAmount
+  );
+  wallet.totalEarned = decimal(
+    numeric(wallet.totalEarned) + creatorAmount - numeric(earning.creatorAmountNaira)
+  );
+  if (isPromoEarning) {
+    wallet.pendingPromotionalUnlockCoins = decimal(
+      Math.max(
+        0,
+        numeric(wallet.pendingPromotionalUnlockCoins) - numeric(earning.promotionalCoinsUsed)
+      )
+    );
+    wallet.pendingPromotionalEarningsEstimateNaira = decimal(
+      Math.max(
+        0,
+        numeric(wallet.pendingPromotionalEarningsEstimateNaira) -
+          numeric(earning.promoCreatorAmountNaira)
+      )
+    );
+  }
   await wallet.save({ session });
 
   await Transaction.updateOne(
@@ -237,7 +356,7 @@ async function reconcileEarningForAds(earning, session, batchId) {
       type: 'EPISODE_UNLOCK',
       episodeId: earning.episodeId,
       creatorId: earning.creatorId,
-      sourceAdIds: { $all: earning.sourceAdIds },
+      'metadata.unlockId': earning.unlockId,
       status: 'SUCCESS',
     },
     {
@@ -531,6 +650,7 @@ export async function unlockEpisode({
 
     let lotRefs = [];
     let sourceAdIds = [];
+    let promoAdAllocations = [];
     let grossNaira = 0;
     let promotionalCoinsUsed = 0;
     let purchasedCoinsUsed = 0;
@@ -611,6 +731,7 @@ export async function unlockEpisode({
 
       lotRefs = allocations.flatMap((allocation) => allocation.lotRefs);
       sourceAdIds = [...new Set(allocations.flatMap((allocation) => allocation.sourceAdIds))];
+      promoAdAllocations = allocations.flatMap((allocation) => allocation.promoAdAllocations);
       const purchasedAllocation = allocations.find((allocation) =>
         allocation.consumedBySource.has('PURCHASED')
       );
@@ -654,6 +775,7 @@ export async function unlockEpisode({
           transactionId: rewardId,
           lotRefs,
           sourceAdIds,
+          promoAdAllocations,
           promotionalCoinsUsed: decimal(promotionalCoinsUsed),
           purchasedCoinsUsed: decimal(purchasedCoinsUsed),
         },
@@ -679,6 +801,7 @@ export async function unlockEpisode({
           userId,
           type: transactionType,
           source,
+          direction: 'DEBIT',
           amount: decimal(normalizedMethod === 'DIRECT_AD' ? 0 : cost),
           reference,
           status: 'SUCCESS',
@@ -709,7 +832,7 @@ export async function unlockEpisode({
         }).session(session)
       : [];
     const allAdsReconciled = sourceAdIds.length > 0 && reconciledAds.length === sourceAdIds.length;
-    if (normalizedMethod === 'VIP_CREDIT' || purchasedCoinsUsed > 0) {
+    if (normalizedMethod === 'VIP_CREDIT') {
       await createCreatorEarning({
         creator,
         creatorId,
@@ -719,6 +842,26 @@ export async function unlockEpisode({
         grossNaira,
         session,
       });
+    } else if (purchasedCoinsUsed > 0 || promotionalCoinsUsed > 0) {
+      const earning = await createCreatorEarning({
+        creator,
+        creatorId,
+        episode,
+        unlock,
+        source: purchasedCoinsUsed > 0 ? 'PURCHASED_COIN' : 'PROMO_AD',
+        grossNaira,
+        promoAdAllocations,
+        promotionalCoinsUsed,
+        session,
+      });
+      transaction.grossNaira = earning.grossNaira;
+      transaction.creatorShareNaira = earning.creatorAmountNaira;
+      transaction.platformShareNaira = earning.platformAmountNaira;
+      transaction.metadata = {
+        ...(transaction.metadata || {}),
+        promoAdAllocations,
+      };
+      await transaction.save({ session });
     } else if (normalizedMethod === 'DIRECT_AD') {
       const actualAdGross = allAdsReconciled
         ? money(reconciledAds.reduce((sum, item) => sum + numeric(item.reconciledRevenueNaira), 0))
@@ -822,7 +965,10 @@ export async function reconcileAdRevenueBatch({
 
     const pendingEarnings = await CreatorEarning.find({
       status: 'PENDING',
-      sourceAdIds: { $in: [...revenueByRewardId.keys()] },
+      $or: [
+        { sourceAdIds: { $in: [...revenueByRewardId.keys()] } },
+        { 'promoAdAllocations.rewardId': { $in: [...revenueByRewardId.keys()] } },
+      ],
     }).session(session);
     let promotedCount = 0;
     for (const earning of pendingEarnings) {

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { getTransactionDirection } from '../utils/transactionDirection.js';
 
 const transactionSchema = new mongoose.Schema(
   {
@@ -21,6 +22,7 @@ const transactionSchema = new mongoose.Schema(
         'VIP_PURCHASE',
         'CREATOR_EARNING',
         'PAYOUT',
+        'WITHDRAWAL',
       ],
       required: true,
     },
@@ -37,6 +39,11 @@ const transactionSchema = new mongoose.Schema(
     amount: {
       type: mongoose.Decimal128,
       required: true,
+    },
+    direction: {
+      type: String,
+      enum: ['DEBIT', 'CREDIT'],
+      default: null,
     },
     promotionalCoinsUsed: {
       type: mongoose.Decimal128,
@@ -89,6 +96,10 @@ const transactionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+transactionSchema.pre('validate', function () {
+  this.direction = getTransactionDirection(this.type, this.amount, this.direction);
+});
 
 // Index for better query performance
 transactionSchema.index({ userId: 1, createdAt: -1 });

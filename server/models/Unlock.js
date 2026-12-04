@@ -38,6 +38,10 @@ const unlockSchema = new mongoose.Schema(
     creatorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Creator', default: null },
     lotRefs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CoinLot' }],
     sourceAdIds: [{ type: String, trim: true }],
+    promoAdAllocations: {
+      type: [{ rewardId: { type: String, trim: true }, coins: Number, totalCoins: Number }],
+      default: [],
+    },
     provider: {
       type: String,
       trim: true,

@@ -1456,8 +1456,8 @@ async function unlockEpisode() {
         if (!unlockRes) return toast('Failed to unlock (not enough coins)', 'error');
 
         unlockFeedEpisodeInDOM(state.currentEpisode._id);
+        showEpisodeUnlockFeedback(unlockRes, coinCost, 'PURCHASED');
         await Promise.allSettled([loadWallet(), loadRewards(), refreshNotificationBadge()]);
-        toast('✨ Episode unlocked! Enjoy the story!', 'success');
     } catch (error) {
         toast(error.message, 'error');
     }
@@ -1789,7 +1789,7 @@ function ensureWalletSummaryBanner(walletInfo) {
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
             <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">Available Creator Earnings</span>
             <strong style="display: block; font-size: 20px; font-weight: 800; color: #2ecc71; line-height: 1.2;">${formatNaira(walletInfo.availableCreatorEarnings)}</strong>
-            <small style="display: block; margin-top: 4px; font-size: 12px; color: #aaa;">Pending: ${formatNaira(walletInfo.pendingCreatorEarnings)}</small>
+            <small style="display: block; margin-top: 4px; font-size: 12px; color: #aaa;">Pending: ${formatNaira(walletInfo.pendingCreatorEarnings)} • ${Number(walletInfo.pendingPromotionalUnlockCoins || 0).toLocaleString()} promo coins unlocked</small>
         </div>
     `;
 }
@@ -1800,8 +1800,16 @@ function renderWalletTransactionRow(item) {
     const rawType = String(item.type || item.category || 'TRANSACTION').toUpperCase();
     const txStatus = String(item.status || 'SUCCESS').toUpperCase();
     const isFailedOrCancelled = txStatus === 'FAILED' || txStatus === 'CANCELLED';
-    const isSpend = rawType === 'SPEND' || rawType === 'DEBIT' || rawType === 'UNLOCK' || Number(item.amount) < 0;
+    const debitTypes = new Set(['EPISODE_UNLOCK', 'UNLOCK', 'SPEND', 'COIN_SPEND', 'WITHDRAWAL', 'PAYOUT', 'DEBIT', 'VIP_PURCHASE']);
+    const creditTypes = new Set(['REWARD_EARNED', 'BONUS', 'PURCHASE', 'TOPUP', 'DEPOSIT', 'CREATOR_EARNING', 'CREDIT', 'COIN_PURCHASE', 'PROMO_REWARD']);
+    const transactionDirection = String(item.direction || '').toUpperCase();
+    const isSpend = transactionDirection
+        ? transactionDirection === 'DEBIT'
+        : debitTypes.has(rawType) || (!creditTypes.has(rawType) && Number(item.amount) < 0);
     const absAmount = Math.abs(Number(item.amount || 0));
+    const isNairaTransaction = ['WITHDRAWAL', 'PAYOUT', 'CREATOR_EARNING'].includes(rawType);
+    const isVipCreditTransaction =
+        String(item.source || '').toUpperCase() === 'VIP_CREDIT' && isSpend;
 
     let badgeLabel = rawType.replaceAll('_', ' ');
     let badgeBg = 'rgba(212, 160, 23, 0.16)';
@@ -1844,8 +1852,14 @@ function renderWalletTransactionRow(item) {
         : '';
 
     const sign = isFailedOrCancelled ? '' : (isSpend ? '-' : '+');
-    const amountColor = isFailedOrCancelled ? '#ff7675' : (isSpend ? '#ff7675' : '#2ecc71');
-    const amountText = isFailedOrCancelled ? '0 Coins' : `${sign}${absAmount.toLocaleString()} Coins`;
+    const amountColor = isFailedOrCancelled ? '#ff6b6b' : (isSpend ? '#ff6b6b' : '#2ecc71');
+    const amountText = isFailedOrCancelled
+        ? '0 Coins'
+        : isNairaTransaction
+            ? `${sign}${formatNaira(absAmount)}`
+            : isVipCreditTransaction
+                ? `${sign}${absAmount.toLocaleString()} VIP Credits`
+            : `${sign}${absAmount.toLocaleString()} Coins`;
 
     const noteBoxHtml = isFailedOrCancelled
         ? `<div class="wallet-tx-note">${esc(formatCleanPaymentMessage(item.metadata?.failureReason, true))}</div>`
@@ -1906,6 +1920,7 @@ async function loadWallet() {
         const legacyRestrictedCoins = Number(walletObj.legacyRestrictedCoins || 0);
         const vipCredits = Number(walletObj.vipCredits || 0);
         const pendingCreatorEarnings = Number(walletObj.pendingCreatorEarnings || 0);
+        const pendingPromotionalUnlockCoins = Number(walletObj.pendingPromotionalUnlockCoins || 0);
         const availableCreatorEarnings = Number(walletObj.availableCreatorEarnings || 0);
         const totalEarned = Number(walletObj.totalEarned ?? walletObj.earned ?? 0);
         const totalSpent = Number(walletObj.totalSpent ?? walletObj.spent ?? 0);
@@ -1919,6 +1934,7 @@ async function loadWallet() {
             legacyRestrictedCoins,
             vipCredits,
             pendingCreatorEarnings,
+            pendingPromotionalUnlockCoins,
             availableCreatorEarnings,
             totalEarned,
             totalSpent,
@@ -3402,11 +3418,57 @@ function rememberDeletedNotificationIds(ids) {
 
 function setNotificationBadgeCount(count) {
     const safeCount = Math.max(0, Math.floor(Number(count) || 0));
-    $$('#notification-badge, [data-notification-badge]').forEach(badge => {
+    $$('#notification-badge, #notif-badge, [data-notification-badge]').forEach(badge => {
         badge.textContent = String(safeCount);
         badge.classList.toggle('hidden', safeCount === 0);
+        badge.setAttribute('aria-label', `${safeCount} unread notifications`);
     });
     emitAppEvent('afristory:notifications-updated', { unreadCount: safeCount });
+}
+
+function renderNotificationItem(item) {
+    return `
+        <article class="notification-item ${item.read ? '' : 'notification-unread'}" data-notification-id="${esc(item._id)}">
+            <span class="notification-item-icon">✧</span>
+            <div class="notification-item-content">
+                <strong>${esc(item.title)}</strong>
+                <p>${esc(stripUrlsFromText(item.message || ''))}</p>
+                <time>${new Date(item.createdAt).toLocaleString()}</time>
+            </div>
+            <div class="notification-item-actions" style="display:flex; align-items:center; gap:8px;">
+                ${item.read ? '' : `<button type="button" class="text-button" data-read-notification="${esc(item._id)}">Read</button>`}
+                <button type="button" class="text-button" style="color:#e74c3c;" data-delete-notification="${esc(item._id)}" title="Delete notification">Delete</button>
+            </div>
+        </article>
+    `;
+}
+
+function showEpisodeUnlockFeedback(result, cost, method) {
+    const notification = result?.notification;
+    const currentCount = Number($('#notification-badge, #notif-badge')?.textContent || 0);
+    if (notification?._id) {
+        const listEl = $('#notification-list');
+        if (listEl && !listEl.querySelector(`[data-notification-id="${String(notification._id)}"]`)) {
+            if (!listEl.querySelector('[data-notification-id]')) listEl.innerHTML = '';
+            listEl.insertAdjacentHTML('afterbegin', renderNotificationItem(notification));
+        }
+    }
+
+    const unreadCount = result?.unreadNotificationsCount;
+    setNotificationBadgeCount(
+        unreadCount == null ? currentCount + (notification?._id ? 1 : 0) : unreadCount
+    );
+
+    const remainingCoins = Number(
+        result?.balances?.totalCoins ?? result?.balances?.storyCoins ?? state.wallet?.totalCoins ?? 0
+    );
+    const normalizedMethod = String(method || '').toUpperCase();
+    const message = normalizedMethod === 'AD'
+        ? `Episode unlocked with an ad • Balance: ${remainingCoins.toLocaleString()} Coins`
+        : normalizedMethod === 'VIP_CREDIT'
+            ? `Episode unlocked! -${Number(cost).toLocaleString()} VIP credits • Balance: ${remainingCoins.toLocaleString()} Coins`
+            : `Episode unlocked! -${Number(cost).toLocaleString()} Coins deducted • Balance: ${remainingCoins.toLocaleString()} Coins`;
+    toast(message, 'episode-unlock');
 }
 
 function ensureNotificationClearAllButton() {
@@ -3452,24 +3514,16 @@ async function loadNotifications() {
         const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id)));
 
         const unreadInList = visibleList.filter(item => !item.read).length;
-        setNotificationBadgeCount(unreadInList);
+        const serverUnreadCount = Number(result.unreadNotificationsCount);
+        setNotificationBadgeCount(
+            Number.isFinite(serverUnreadCount) && deletedIds.size === 0
+                ? serverUnreadCount
+                : unreadInList
+        );
 
         const listEl = $('#notification-list');
         if (listEl) {
-            listEl.innerHTML = visibleList.map(item => `
-                <article class="notification-item ${item.read ? '' : 'notification-unread'}" data-notification-id="${esc(item._id)}">
-                    <span class="notification-item-icon">✧</span>
-                    <div class="notification-item-content">
-                        <strong>${esc(item.title)}</strong>
-                        <p>${esc(stripUrlsFromText(item.message || ''))}</p>
-                        <time>${new Date(item.createdAt).toLocaleString()}</time>
-                    </div>
-                    <div class="notification-item-actions" style="display:flex; align-items:center; gap:8px;">
-                        ${item.read ? '' : `<button type="button" class="text-button" data-read-notification="${esc(item._id)}">Read</button>`}
-                        <button type="button" class="text-button" style="color:#e74c3c;" data-delete-notification="${esc(item._id)}" title="Delete notification">Delete</button>
-                    </div>
-                </article>
-            `).join('') || '<p>No new notifications</p>';
+            listEl.innerHTML = visibleList.map(renderNotificationItem).join('') || '<p>No new notifications</p>';
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -4215,14 +4269,14 @@ async function handleRewardedAdComplete(event) {
             btn.innerHTML = 'Verifying ad...';
 
             try {
-                await api('/wallet/unlock-episode', {
+                const unlockResult = await api('/wallet/unlock-episode', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ episodeId, method: 'AD', provider: 'ROBINS_ADS', receipt })
                 });
 
-                toast('Ad verified! Unlocking episode...', 'success');
                 unlockFeedEpisodeInDOM(episodeId);
+                showEpisodeUnlockFeedback(unlockResult, 0, 'AD');
                 Promise.all([loadWallet(), refreshNotificationBadge()]).catch(() => {});
             } catch (error) {
                 toast('Ad verification failed. You must watch the full ad to unlock.', 'error');

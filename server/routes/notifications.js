@@ -76,16 +76,18 @@ export default async function notificationRoutes(fastify, opts) {
         query.read = read === 'true';
       }
 
-      const [notifications, total] = await Promise.all([
+      const [notifications, total, unreadNotificationsCount] = await Promise.all([
         Notification.find(query)
           .sort({ createdAt: -1 })
           .skip(skip)
           .limit(l),
         Notification.countDocuments(query),
+        Notification.countDocuments({ userId: request.user._id, read: false }),
       ]);
 
       sendSuccess(reply, {
         notifications,
+        unreadNotificationsCount,
         pagination: {
           page: p,
           limit: l,

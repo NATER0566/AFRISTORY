@@ -60,6 +60,10 @@ function toNum(val) {
   return Number(val.toString ? val.toString() : val) || 0;
 }
 
+function decimal(value) {
+  return mongoose.Types.Decimal128.fromString((Number(value) || 0).toFixed(2));
+}
+
 async function computeAdminAccountingSummary() {
   const [
     walletTotalsAgg,
@@ -190,7 +194,7 @@ async function computeAdminAccountingSummary() {
   }
 
   const creatorEarningsBySource = {
-    PURCHASED: 0,
+    PURCHASED_COIN: 0,
     DIRECT_AD: 0,
     PROMO_AD: 0,
     VIP_CREDIT: 0,
@@ -232,7 +236,7 @@ async function computeAdminAccountingSummary() {
     promotionalAdCompletions,
     actualReconciledAdRevenueNaira: formatDecimal(actualReconciledAdRevenueNaira),
     creatorEarningsBySource: {
-      PURCHASED: formatDecimal(creatorEarningsBySource.PURCHASED),
+      PURCHASED: formatDecimal(creatorEarningsBySource.PURCHASED_COIN),
       DIRECT_AD: formatDecimal(creatorEarningsBySource.DIRECT_AD),
       PROMO_AD: formatDecimal(creatorEarningsBySource.PROMO_AD),
       VIP_CREDIT: formatDecimal(creatorEarningsBySource.VIP_CREDIT),
@@ -1050,7 +1054,10 @@ export default async function adminRoutes(fastify) {
 
       const availableRecords = await CreatorEarning.find({
         userId: tx.userId,
-        status: 'AVAILABLE',
+        $or: [
+          { status: 'AVAILABLE' },
+          { status: 'PENDING', availableCreatorAmountNaira: { $gt: 0 } },
+        ],
       })
         .sort({ createdAt: 1 })
         .session(session);
@@ -1058,14 +1065,27 @@ export default async function adminRoutes(fastify) {
       let remainingToMark = payoutAmount;
       for (const rec of availableRecords) {
         if (remainingToMark <= 0.001) break;
-        const recAmount = toNum(rec.creatorAmountNaira);
-        if (recAmount <= remainingToMark + 0.01) {
+        const recordedAvailable = toNum(rec.availableCreatorAmountNaira);
+        const recAmount =
+          recordedAvailable > 0
+            ? recordedAvailable
+            : rec.status === 'AVAILABLE'
+              ? Math.max(0, toNum(rec.creatorAmountNaira) - toNum(rec.withdrawnCreatorAmountNaira))
+              : 0;
+        if (recAmount <= 0) continue;
+
+        const withdrawnNow = Math.min(recAmount, remainingToMark);
+        rec.availableCreatorAmountNaira = decimal(recAmount - withdrawnNow);
+        rec.withdrawnCreatorAmountNaira = decimal(
+          toNum(rec.withdrawnCreatorAmountNaira) + withdrawnNow
+        );
+        rec.withdrawnAt = new Date();
+        rec.payoutTransactionId = tx._id;
+        if (rec.status === 'AVAILABLE' && recAmount - withdrawnNow <= 0.001) {
           rec.status = 'WITHDRAWN';
-          rec.withdrawnAt = new Date();
-          rec.payoutTransactionId = tx._id;
-          await rec.save({ session });
-          remainingToMark -= recAmount;
         }
+        await rec.save({ session });
+        remainingToMark -= withdrawnNow;
       }
 
       await session.commitTransaction();

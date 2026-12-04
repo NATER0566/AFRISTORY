@@ -20,6 +20,8 @@ const notificationSchema = new mongoose.Schema(
         'NEW_FOLLOWER',
         'REWARD_AVAILABLE',
         'REWARD_EARNED',
+        'EPISODE_UNLOCKED',
+        'NEW_EPISODE_UNLOCK',
         'PAYMENT_SUCCESS',  // NEW: Copilot found this was missing
         'CREATOR_VERIFIED', // NEW: Copilot found this was missing
         'SYSTEM',

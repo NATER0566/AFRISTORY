@@ -585,12 +585,22 @@ export default async function paymentRoutes(fastify) {
       // Cross-check reconciled AVAILABLE CreatorEarning ledger records so withdrawable balance never exceeds earned allocations
       const availableRecords = await CreatorEarning.find({
         userId: request.user._id,
-        status: 'AVAILABLE',
+        $or: [
+          { status: 'AVAILABLE' },
+          { status: 'PENDING', availableCreatorAmountNaira: { $gt: 0 } },
+        ],
       }).session(session);
 
       if (availableRecords.length > 0) {
         const verifiedAvailableSum = availableRecords.reduce(
-          (sum, rec) => sum + Number(formatDecimal(rec.creatorAmountNaira || 0)),
+          (sum, rec) => {
+            const available = Number(formatDecimal(rec.availableCreatorAmountNaira || 0));
+            const legacyAvailable =
+              rec.status === 'AVAILABLE' && available === 0
+                ? Number(formatDecimal(rec.creatorAmountNaira || 0))
+                : available;
+            return sum + legacyAvailable;
+          },
           0
         );
         if (verifiedAvailableSum + 0.01 < requestedAmount) {

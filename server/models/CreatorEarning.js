@@ -13,6 +13,35 @@ const creatorEarningSchema = new mongoose.Schema(
     grossNaira: { type: mongoose.Decimal128, required: true },
     creatorAmountNaira: { type: mongoose.Decimal128, required: true },
     platformAmountNaira: { type: mongoose.Decimal128, required: true },
+    purchasedCreatorAmountNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    purchasedGrossNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    availableCreatorAmountNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    promoCreatorAmountNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    pendingCreatorAmountNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    withdrawnCreatorAmountNaira: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    promotionalCoinsUsed: { type: Number, default: 0, min: 0 },
+    promoAdAllocations: {
+      type: [{ rewardId: { type: String, trim: true }, coins: Number, totalCoins: Number }],
+      default: [],
+    },
     episodeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Episode', required: true },
     unlockId: { type: mongoose.Schema.Types.ObjectId, ref: 'Unlock', required: true },
     sourceAdIds: { type: [{ type: String, trim: true }], default: [] },
@@ -23,6 +52,7 @@ const creatorEarningSchema = new mongoose.Schema(
     },
     reference: { type: String, required: true, unique: true, trim: true },
     withdrawnAt: { type: Date, default: null },
+    payoutTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction', default: null },
   },
   { timestamps: true }
 );
