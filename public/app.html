@@ -267,7 +267,7 @@
     }
 
     /* ==============================================================
-       3. COMPACT SERIES CARDS (FULL PHOTO, ZERO CROP) & VIDEO EPISODE CARDS
+       3. COMPACT SERIES CARDS & VIDEO EPISODE CARDS
     ============================================================== */
     .discover-hero-banner {
       background:
@@ -294,7 +294,7 @@
     #search-results.content-grid,
     #my-series-grid.content-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
       gap: 14px;
     }
 
@@ -305,7 +305,7 @@
       gap: 14px;
     }
 
-    @media (max-width: 640px) {
+    @media (max-width: 800px) {
       #series-grid.content-grid,
       #favorites-list.content-grid,
       #trending-list.content-grid,
@@ -336,22 +336,20 @@
       box-shadow: 0 12px 26px rgba(0, 0, 0, 0.46);
     }
 
-    /* Full uncropped Series Poster Frame */
+    /* Square full-bleed series cover */
     .series-card .card-image {
       position: relative;
-      aspect-ratio: 3 / 4;
+      aspect-ratio: 1 / 1;
       width: 100%;
-      background: #0a0a0d;
+      background: #0a0a0d center / cover;
       overflow: hidden;
       display: flex;
-      align-items: center;
-      justify-content: center;
     }
 
     .series-card .card-image img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
       object-position: center;
       display: block;
     }
@@ -638,8 +636,14 @@
       right: 0;
       height: 54px;
       padding: 0 18px;
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.78), transparent);
-      border-bottom: 0;
+      z-index: 560;
+      background: transparent !important;
+      background-image: none !important;
+      border: 0 !important;
+      border-bottom: 0 !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       pointer-events: none;
     }
 
@@ -672,6 +676,37 @@
     #section-watch.hidden,
     .app-section.hidden {
       display: none !important;
+    }
+
+    #featured-series,
+    .featured-strip {
+      display: block;
+      height: auto;
+      min-height: 0;
+    }
+
+    .featured-strip-card {
+      padding: 18px 20px;
+      height: auto;
+      min-height: 0;
+      margin-bottom: 24px;
+      text-align: center;
+      background: linear-gradient(135deg, #1b1b1e, #121215);
+      border: 1px solid rgba(212, 160, 23, 0.28);
+      border-radius: 16px;
+    }
+
+    .featured-strip-card h2 {
+      margin: 0 0 6px;
+      color: var(--gold-bright);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 20px;
+    }
+
+    .featured-strip-card p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 13.5px;
     }
 
     .tiktok-feed {
@@ -735,6 +770,61 @@
     .feed-sidebar .feed-avatar,
     .feed-sidebar .creator-avatar,
     .feed-sidebar [data-creator-id] {
+      cursor: pointer;
+    }
+
+    .feed-creator-actions {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+
+    .feed-avatar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+    }
+
+    .feed-avatar-image {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 46px;
+      height: 46px;
+      overflow: hidden;
+      border: 2.5px solid #fff;
+      border-radius: 50%;
+      background: #222;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);
+    }
+
+    .feed-follow-button {
+      position: absolute;
+      bottom: -7px;
+      left: 50%;
+      display: block;
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      transform: translateX(-50%);
+      z-index: 2;
+    }
+
+    .feed-follow-button .follow-badge-icon {
+      position: static !important;
+      transform: none !important;
+      width: 22px !important;
+      height: 22px !important;
+      padding: 0;
       cursor: pointer;
     }
 
@@ -1119,6 +1209,63 @@
       font-family: 'Space Grotesk', sans-serif;
       font-size: clamp(30px, 4vw, 42px);
       margin: 6px 0 8px;
+    }
+
+    .balance-card .eyebrow,
+    .wallet-stat .eyebrow {
+      color: var(--gold-primary) !important;
+    }
+
+    .balance-card strong,
+    .wallet-stat strong {
+      color: var(--text-primary) !important;
+      font-size: clamp(28px, 6vw, 38px);
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .balance-card strong span,
+    .wallet-stat strong span {
+      color: var(--gold-bright) !important;
+      font-size: inherit !important;
+      font-weight: inherit;
+      line-height: inherit;
+    }
+
+    .balance-card > span:last-child,
+    .wallet-stat > span:last-child {
+      display: block;
+      color: var(--text-secondary) !important;
+      font-size: 12.5px;
+    }
+
+    #creator-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding: 0;
+    }
+
+    #creator-stats .stat-card {
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid var(--border-gold);
+      border-radius: var(--radius-md);
+      background: linear-gradient(145deg, rgba(28, 28, 34, 0.94), rgba(16, 16, 20, 0.98));
+    }
+
+    #creator-stats .stat-card strong {
+      color: var(--text-primary);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(24px, 5vw, 32px);
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .creator-stat-detail {
+      color: var(--text-secondary);
+      font-size: 11px;
+      line-height: 1.4;
     }
 
     .ad-earn-spotlight-card,
@@ -2387,26 +2534,83 @@
         return episodeVideoCache;
       }
 
-      const cardVideoObserver = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            const video = entry.target;
-            if (entry.isIntersecting && !discoverSection?.classList.contains('hidden')) {
-              video.play().catch(() => {});
-            } else {
-              try { video.pause(); } catch (_) {}
-            }
+      const observedVideos = new Map();
+      let activePreviewVideo = null;
+
+      function stopEpisodePreview(video) {
+        if (!video) return;
+        video.pause();
+        video.style.opacity = '0';
+        if (video._afriHls) {
+          video._afriHls.destroy();
+          video._afriHls = null;
+          video.removeAttribute('src');
+          video.load();
+        }
+      }
+
+      function startEpisodePreview(video) {
+        const source = video.dataset.previewSrc;
+        if (!source) return;
+        video.style.opacity = '1';
+
+        if (!video.src) {
+          if (/\.m3u8(?:[?#]|$)/i.test(source) && window.Hls && window.Hls.isSupported()) {
+            const hls = new window.Hls({ capLevelToPlayerSize: true, maxBufferLength: 6 });
+            video._afriHls = hls;
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+              if (activePreviewVideo === video) video.play().catch(() => {});
+            });
+            hls.loadSource(source);
+            hls.attachMedia(video);
+          } else {
+            video.src = /\.m3u8(?:[?#]|$)/i.test(source) || source.includes('#')
+              ? source
+              : `${source}#t=0.5`;
+          }
+        }
+        video.play().catch(() => {});
+      }
+
+      function updateCenteredEpisodePreview() {
+        observedVideos.forEach((_, video) => {
+          if (!video.isConnected) observedVideos.delete(video);
+        });
+        const discoverVisible = !discoverSection?.classList.contains('hidden');
+        const candidates = [...observedVideos.entries()]
+          .filter(([video, ratio]) => discoverVisible && video.isConnected && ratio >= 0.6)
+          .sort((a, b) => {
+            const aRect = a[0].getBoundingClientRect();
+            const bRect = b[0].getBoundingClientRect();
+            const aDistance = Math.abs((aRect.top + aRect.bottom) / 2 - window.innerHeight / 2);
+            const bDistance = Math.abs((bRect.top + bRect.bottom) / 2 - window.innerHeight / 2);
+            return b[1] - a[1] || aDistance - bDistance;
           });
-        },
-        { threshold: 0.55 }
-      );
+        const nextVideo = candidates[0]?.[0] || null;
+
+        if (activePreviewVideo && activePreviewVideo !== nextVideo) {
+          stopEpisodePreview(activePreviewVideo);
+        }
+        activePreviewVideo = nextVideo;
+        if (activePreviewVideo) startEpisodePreview(activePreviewVideo);
+      }
+
+      const cardVideoObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          observedVideos.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
+        });
+        updateCenteredEpisodePreview();
+      }, { threshold: [0, 0.6, 0.8] });
 
       async function upgradeEpisodeCardsToVideo() {
         if (!episodesGrid) return;
         const cards = Array.from(episodesGrid.querySelectorAll('.episode-card'));
         if (!cards.length) return;
 
-        const videoMap = await getEpisodeVideoMap();
+        const cardsNeedingLookup = cards.filter((card) =>
+          !card.dataset.videoUrl && !card.dataset.hlsUrl && !card.getAttribute('data-video-url')
+        );
+        const videoMap = cardsNeedingLookup.length ? await getEpisodeVideoMap() : new Map();
 
         cards.forEach((card) => {
           const mediaBox = card.querySelector('.card-image');
@@ -2433,7 +2637,7 @@
           const posterImg = mediaBox.querySelector('img');
           const posterUrl = posterImg ? posterImg.getAttribute('src') || '' : '';
 
-          const video = document.createElement('video');
+          const video = mediaBox.querySelector('video.card-preview-video') || document.createElement('video');
           video.className = 'card-preview-video';
           video.muted = true;
           video.defaultMuted = true;
@@ -2443,18 +2647,9 @@
           video.setAttribute('playsinline', '');
           video.preload = 'metadata';
           if (posterUrl) video.poster = posterUrl;
-
-          if (/\.m3u8(\?|$)/i.test(rawSrc) && window.Hls && window.Hls.isSupported()) {
-            const hls = new window.Hls({ capLevelToPlayerSize: true, maxBufferLength: 6 });
-            hls.loadSource(rawSrc);
-            hls.attachMedia(video);
-          } else {
-            // #t=0.5 forces mobile browsers to render a real video scene frame immediately instead of blank/series cover
-            video.src = rawSrc.includes('#') ? rawSrc : `${rawSrc}#t=0.5`;
-          }
-
+          video.dataset.previewSrc = rawSrc.split('#')[0];
           if (posterImg) posterImg.remove();
-          mediaBox.prepend(video);
+          if (!video.parentElement) mediaBox.prepend(video);
 
           if (!mediaBox.querySelector('.episode-play-pill')) {
             const playBadge = document.createElement('span');
@@ -2479,6 +2674,9 @@
           upgradeEpisodeCardsToVideo();
         }).observe(episodesGrid, { childList: true, subtree: true });
       }
+
+      window.addEventListener('scroll', updateCenteredEpisodePreview, { passive: true });
+      window.addEventListener('resize', updateCenteredEpisodePreview);
 
       // Quick genre & search pills
       const genreFilter = document.getElementById('genre-filter');

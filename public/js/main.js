@@ -19,7 +19,8 @@ const state = {
     coinRateNaira: 2,
     viewingSeriesId: null,
     viewingCreatorId: null,
-    viewingCreatorData: null
+    viewingCreatorData: null,
+    watchProgress: new Map()
 };
 
 const $ = selector => document.querySelector(selector);
@@ -206,10 +207,7 @@ function getCleanMediaUrl(rawUrl) {
 }
 
 function getEpisodeCardVideoUrl(episode) {
-    const cleanUrl = getCleanMediaUrl(episode?.mediaUrl || episode?.videoUrl || episode?.hlsUrl || '');
-    if (!cleanUrl || cleanUrl.includes('.m3u8')) return '';
-    const hookStart = getEpisodeHookStart(episode);
-    return `${cleanUrl}#t=${hookStart},${hookStart + 5}`;
+    return getCleanMediaUrl(episode?.hlsUrl || episode?.videoUrl || episode?.mediaUrl || '');
 }
 
 function sortSeriesEpisodes(episodes) {
@@ -466,12 +464,12 @@ function episodeCard(episode, tagOverride = null) {
     const coverSrc = image(episode.thumbnailUrl || series.coverImage);
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
 
-    // Zero wasted mobile data: preload="none" and only attach preview src when hovered/touched
+    // The preview source is attached by the grid observer only while its card is centered.
     const previewVideoHtml = previewVideoUrl
-        ? `<video class="card-preview-video" data-preview-src="${esc(previewVideoUrl)}" muted loop playsinline preload="none" style="position:absolute; inset:0; opacity:0; transition:opacity 0.22s ease;"></video>`
+        ? `<video class="card-preview-video" data-preview-src="${esc(previewVideoUrl)}" muted loop playsinline preload="metadata" style="position:absolute; inset:0; opacity:0; transition:opacity 0.22s ease;"></video>`
         : '';
 
-    return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}">
+    return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}" data-video-url="${esc(previewVideoUrl)}">
         <div class="card-image">
             <img src="${coverSrc}" alt="${esc(episode.title)}" loading="lazy" decoding="async">
             ${previewVideoHtml}
@@ -487,28 +485,6 @@ function episodeCard(episode, tagOverride = null) {
         </div>
     </article>`;
 }
-
-// On-demand hover/touch preview without preloading grid videos over mobile data
-document.addEventListener('pointerenter', (event) => {
-    const epCard = event.target.closest?.('.episode-card');
-    if (!epCard) return;
-    const vid = epCard.querySelector('video[data-preview-src]');
-    if (!vid) return;
-    if (!vid.src) {
-        vid.src = vid.dataset.previewSrc;
-    }
-    vid.style.opacity = '1';
-    vid.play().catch(() => {});
-}, true);
-
-document.addEventListener('pointerleave', (event) => {
-    const epCard = event.target.closest?.('.episode-card');
-    if (!epCard) return;
-    const vid = epCard.querySelector('video[data-preview-src]');
-    if (!vid) return;
-    vid.pause();
-    vid.style.opacity = '0';
-}, true);
 
 async function loadDiscover() {
     try {
@@ -544,7 +520,7 @@ async function loadDiscover() {
 
         const featured = $('#featured-series');
         if (featured) {
-            featured.innerHTML = `<div style="text-align: center; padding: 28px 20px; background: linear-gradient(135deg, #1b1b1e, #121215); border: 1px solid rgba(212,160,23,0.28); border-radius: 16px; margin-bottom: 24px;"><h2 style="margin: 0 0 6px; color: #f3ca52; font-family: 'Space Grotesk', sans-serif; font-size: 20px;">Choose a Series</h2><p style="margin: 0; color: #b4b4be; font-size: 13.5px;">Select any series below to watch all its episodes in order, or jump straight into a trending chapter.</p></div>`;
+            featured.innerHTML = `<div class="featured-strip-card"><h2>Choose a Series</h2><p>Select any series below to watch all its episodes in order, or jump straight into a trending chapter.</p></div>`;
         }
 
         const seriesGrid = $('#series-grid');
@@ -718,15 +694,15 @@ async function toggleSeriesCompletion(seriesId, currentCompleted) {
 /* ============================================================================ */
 /* TIKTOK STYLE FEED, CREATOR PROFILE LINK & LOW-DATA STREAMING */
 /* ============================================================================ */
-function buildFollowBadgeMarkup(isFollowing) {
+function buildFollowBadgeMarkup(isFollowing, creatorId = '') {
     if (isFollowing) {
-        return `<div class="follow-badge-icon" aria-label="Following" style="position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: #22c55e; color: #ffffff; border: 2px solid #0b0b0b; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9); display: flex; align-items: center; justify-content: center; z-index: 6; transition: transform 0.18s ease, background 0.2s ease;">
+        return `<button type="button" class="follow-badge-icon" data-action="follow-creator" data-creator="${esc(creatorId)}" data-following="true" aria-label="Unfollow creator" title="Unfollow creator" style="position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: #22c55e; color: #ffffff; border: 2px solid #0b0b0b; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9); display: flex; align-items: center; justify-content: center; z-index: 6; transition: transform 0.18s ease, background 0.2s ease;">
             <svg viewBox="0 0 24 24" width="13" height="13" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-        </div>`;
+        </button>`;
     }
-    return `<div class="follow-badge-icon" aria-label="Follow" style="position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #ffd24c 0%, #d4a017 100%); color: #0b0b0b; border: 2px solid #0b0b0b; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 0 1.5px rgba(255, 210, 76, 0.45); display: flex; align-items: center; justify-content: center; z-index: 6; transition: transform 0.18s ease, background 0.2s ease;">
+    return `<button type="button" class="follow-badge-icon" data-action="follow-creator" data-creator="${esc(creatorId)}" data-following="false" aria-label="Follow creator" title="Follow creator" style="position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #ffd24c 0%, #d4a017 100%); color: #0b0b0b; border: 2px solid #0b0b0b; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 0 1.5px rgba(255, 210, 76, 0.45); display: flex; align-items: center; justify-content: center; z-index: 6; transition: transform 0.18s ease, background 0.2s ease;">
         <svg viewBox="0 0 24 24" width="13" height="13" stroke="#0b0b0b" stroke-width="4.2" stroke-linecap="round" fill="none" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-    </div>`;
+    </button>`;
 }
 
 function ensureUnmutePill(videoEl) {
@@ -1111,27 +1087,14 @@ async function openEpisode(id, preloadedEpisodes = null) {
                 ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
                 : `<span style="font-weight:800; color:#fff; font-size:18px; line-height:1;">${fallbackInitial}</span>`;
 
-            const miniAvatarHtml = creatorImgUrl
-                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}">`
-                : fallbackInitial;
-
-            const creatorTriggerHtml = creatorId
-                ? `<button type="button" class="feed-creator-trigger" data-open-creator-profile="${esc(creatorId)}" title="View ${esc(creatorName)}'s profile">
-                        <span class="feed-creator-avatar">${miniAvatarHtml}</span>
-                        <span>@${esc(creatorName)}</span>
-                        <span style="font-size:11px; color:#f3ca52;">Profile →</span>
-                   </button>`
-                : `<span style="font-size:13.5px; font-weight:700; color:#f3ca52;">@${esc(creatorName)}</span>`;
-
             const epNumText = episode.episodeNumber ? `Episode ${episode.episodeNumber} · ` : '';
             const isFollowing = Boolean(episode.isFollowing);
-            const followIconBadge = buildFollowBadgeMarkup(isFollowing);
+            const followIconBadge = buildFollowBadgeMarkup(isFollowing, creatorId);
 
             cardEl.innerHTML = `
                 <video preload="${index === 0 ? 'metadata' : 'none'}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
                 ${lockScreen}
                 <div class="feed-overlay">
-                    ${creatorTriggerHtml}
                     <h3 style="margin:2px 0 0; font-size:18px; font-weight:700;">${esc(episode.title)}</h3>
                     <p style="margin:2px 0 0; font-size:13.5px; opacity:0.9;">${epNumText}${esc(episode.seriesId?.title || '')}</p>
                     <p class="feed-stats-line" style="margin:2px 0 0; font-size:12px; color:#d4a017;">
@@ -1139,14 +1102,14 @@ async function openEpisode(id, preloadedEpisodes = null) {
                     </p>
                 </div>
                 <div class="feed-sidebar">
-                    <button type="button" class="feed-action-btn" data-action="follow-creator" data-creator="${esc(creatorId)}" ${isFollowing || !creatorId ? 'disabled style="pointer-events:none; opacity:1;"' : 'style="opacity:1;"'} title="${isFollowing ? 'Following Creator' : 'Follow Creator'}">
-                        <div style="width: 48px; height: 48px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; position: relative; overflow: visible;">
-                            <div style="width: 46px; height: 46px; border-radius: 50%; overflow: hidden; border: 2.5px solid #ffffff; background: #222; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);">
+                    <div class="feed-creator-actions">
+                        <button type="button" class="feed-avatar" ${creatorId ? `data-open-creator-profile="${esc(creatorId)}" data-creator-id="${esc(creatorId)}"` : 'disabled'} title="View ${esc(creatorName)}'s profile" aria-label="View ${esc(creatorName)}'s profile">
+                            <span class="feed-avatar-image">
                                 ${profileDisplayHtml}
-                            </div>
-                            ${creatorId ? followIconBadge : ''}
-                        </div>
-                    </button>
+                            </span>
+                        </button>
+                        ${creatorId ? `<span class="feed-follow-button">${followIconBadge}</span>` : ''}
+                    </div>
                     <button type="button" class="feed-action-btn" data-action="toggle-like" data-episode-id="${episode._id}" title="Like">
                         <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="${episode.isLiked ? '#e74c3c' : 'none'}" color="${episode.isLiked ? '#e74c3c' : 'currentColor'}"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
                         <span class="like-count-text">${formatViews(episode.likeCount || 0)}</span>
@@ -1257,6 +1220,38 @@ function unlockFeedEpisodeInDOM(episodeId) {
 }
 
 const saveProgressTimers = new Map();
+function rememberWatchProgress(episodeId, percentage, completed = false) {
+    const key = String(episodeId || '');
+    if (!key) return { percent: 0, completed: false };
+
+    const previous = state.watchProgress.get(key) || { percent: 0, completed: false };
+    const incoming = Math.max(0, Math.min(100, Number(percentage) || 0));
+    const isCompleted = Boolean(previous.completed || completed || incoming >= 92);
+    const progress = {
+        percent: isCompleted ? 100 : Math.max(previous.percent, incoming),
+        completed: isCompleted
+    };
+    state.watchProgress.set(key, progress);
+    return progress;
+}
+
+function watchProgressForItem(item) {
+    const episodeId = item?.episodeId?._id || item?.episodeId;
+    return rememberWatchProgress(episodeId, item?.watchedPercentage, item?.completed);
+}
+
+function watchProgressRing(item) {
+    const progress = watchProgressForItem(item);
+    const circumference = 119.38;
+    const offset = circumference * (1 - progress.percent / 100);
+    const label = progress.completed ? '✓' : `${Math.round(progress.percent)}%`;
+    return `<svg class="watch-progress-ring${progress.completed ? ' is-complete' : ''}" viewBox="0 0 44 44" role="img" aria-label="${progress.completed ? 'Completed' : `${Math.round(progress.percent)} percent watched`}">
+        <circle class="watch-progress-track" cx="22" cy="22" r="19"></circle>
+        <circle class="watch-progress-arc" cx="22" cy="22" r="19" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"></circle>
+        <text x="22" y="22">${label}</text>
+    </svg>`;
+}
+
 async function saveProgressFeed(episode, video, completed = false, immediate = false) {
     if (!episode || !episode._id || (!completed && video.currentTime === 0)) return;
     const epKey = String(episode._id);
@@ -1265,11 +1260,14 @@ async function saveProgressFeed(episode, video, completed = false, immediate = f
         saveProgressTimers.delete(epKey);
         const durationToUse = (video.duration && Number.isFinite(video.duration)) ? video.duration : (Number(episode.duration) || 60);
         const rawPct = completed ? 100 : Math.min(100, Math.round((video.currentTime / durationToUse) * 100));
-        const isCompleted = Boolean(completed || rawPct >= 92);
-        const watchedPercentage = isCompleted ? 100 : rawPct;
+        const progress = rememberWatchProgress(epKey, rawPct, completed);
+        const isCompleted = progress.completed;
+        const watchedPercentage = progress.percent;
+        episode.watchedPercentage = watchedPercentage;
+        episode.completed = isCompleted;
 
         try {
-            await api(`/episodes/${episode._id}/watch`, {
+            const saved = await api(`/episodes/${episode._id}/watch`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1278,10 +1276,13 @@ async function saveProgressFeed(episode, video, completed = false, immediate = f
                     completed: isCompleted
                 })
             });
+            rememberWatchProgress(epKey, saved?.watchedPercentage ?? watchedPercentage, saved?.completed ?? isCompleted);
             const activeTab = getActiveSectionName();
             if (activeTab === 'history') loadHistory();
             if (activeTab === 'continue') loadContinue();
-        } catch {}
+        } catch (error) {
+            toast(error.message, 'error');
+        }
     };
 
     const existingTimer = saveProgressTimers.get(epKey);
@@ -1798,13 +1799,13 @@ async function loadWallet() {
         if (balEl) balEl.textContent = storyCoins.toLocaleString();
 
         const earnEl = $('#wallet-earned');
-        if (earnEl) earnEl.textContent = availableCreatorEarnings.toLocaleString();
+        if (earnEl) earnEl.textContent = availableCreatorEarnings.toFixed(2);
 
         const rewardsBalEl = $('#rewards-balance');
         if (rewardsBalEl) rewardsBalEl.textContent = promotionalCoins.toLocaleString();
 
         $$('[data-wallet-balance]').forEach(el => { el.textContent = storyCoins.toLocaleString(); });
-        $$('[data-wallet-earned]').forEach(el => { el.textContent = totalEarned.toLocaleString(); });
+        $$('[data-wallet-earned]').forEach(el => { el.textContent = totalEarned.toFixed(2); });
         $$('[data-wallet-spent]').forEach(el => { el.textContent = totalSpent.toLocaleString(); });
         $$('[data-wallet-naira]').forEach(el => { el.textContent = formatNaira(estimatedNaira); });
 
@@ -2146,13 +2147,16 @@ async function loadCreator(preferredSeriesId = null) {
             const statsContainer = $('#creator-stats');
             if (statsContainer) {
                 statsContainer.innerHTML = [
-                    ['TOTAL VIEWS', creator.totalViews, ''],
-                    ['UNIQUE VIEWERS', creator.uniqueViewers || 0, ''],
-                    ['RETURNING VIEWERS', creator.returningViewers || 0, ''],
-                    ['TOTAL EARNINGS', creator.totalEarnings, ''],
-                    ['FOLLOWERS', creator.totalFollowers, 'data-action="view-followers" style="cursor:pointer; text-decoration: underline; text-decoration-color: #d4a017;" title="Click to view and follow back"'],
-                    ['SERIES', seriesList.length, '']
-                ].map(item => `<div class="stat-card" ${item[2] || ''}><span class="eyebrow">${item[0]}</span><strong>${Number(item[1] || 0).toLocaleString()}</strong></div>`).join('');
+                    ['TOTAL VIEWS', creator.totalViews, '', `${Number(creator.uniqueViewers || 0).toLocaleString()} unique · ${Number(creator.returningViewers || 0).toLocaleString()} returning`],
+                    ['TOTAL EARNINGS', creator.totalEarnings, '', ''],
+                    ['FOLLOWERS', creator.totalFollowers, 'data-action="view-followers" style="cursor:pointer; text-decoration: underline; text-decoration-color: #d4a017;" title="Click to view and follow back"', ''],
+                    ['SERIES', seriesList.length, '', 'Published series']
+                ].map(([label, value, attributes, detail]) => {
+                    const formattedValue = label === 'TOTAL EARNINGS'
+                        ? `₦${Number(value || 0).toFixed(2)}`
+                        : Number(value || 0).toLocaleString();
+                    return `<div class="stat-card" ${attributes}><span class="eyebrow">${label}</span><strong>${formattedValue}</strong>${detail ? `<small class="creator-stat-detail">${detail}</small>` : ''}</div>`;
+                }).join('');
             }
 
             const seriesGrid = $('#my-series-grid');
@@ -2897,9 +2901,8 @@ async function loadHistory() {
                     <div style="flex: 1; min-width: 0;">
                         <strong style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${esc(item.seriesId?.title || 'Series')}</strong>
                         <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(item.episodeId.title || 'Episode')}</p>
-                        <div class="progress" style="width: 100%; max-width: 200px;"><i style="width: ${Math.round(Number(item.watchedPercentage || 0))}%;"></i></div>
                     </div>
-                    <span style="color: #d4a017; font-weight: 600; font-size: 13px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+                    ${watchProgressRing(item)}
                 </button>
             `).join('') || '<p>Your watched episodes will appear here.</p>';
         }
@@ -2915,15 +2918,14 @@ async function loadContinue() {
 
         const listEl = $('#continue-list');
         if (listEl) {
-            listEl.innerHTML = list.filter(item => !item.completed && item.episodeId).map(item => `
+            listEl.innerHTML = list.filter(item => item.episodeId && !watchProgressForItem(item).completed).map(item => `
                 <button class="profile-list-row history-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width: 100%; cursor: pointer; text-align: left; margin-bottom: 10px; border-radius: 8px;">
                     <div style="width: 90px; height: 60px; border-radius: 6px; background-color: #333; background-image: url('${image(item.seriesId?.coverImage)}'); background-size: cover; background-position: center; flex-shrink: 0;"></div>
                     <div style="flex: 1; min-width: 0;">
                         <strong style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${esc(item.seriesId?.title || 'Series')}</strong>
                         <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(item.episodeId.title || 'Episode')}</p>
-                        <div class="progress" style="width: 100%; max-width: 200px;"><i style="width: ${Math.round(Number(item.watchedPercentage || 0))}%;"></i></div>
                     </div>
-                    <span style="color: #d4a017; font-weight: 600; font-size: 13px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+                    ${watchProgressRing(item)}
                 </button>
             `).join('') || '<p>Nothing to continue yet.</p>';
         }
@@ -3016,7 +3018,7 @@ function renderProfile(profile) {
         recentEl.innerHTML = historyItems.slice(0, 4).filter(i => i.episodeId).map(item => `
             <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
                 <strong style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(item.episodeId.title || 'Episode')}</strong>
-                <span style="color:var(--gold-bright); font-size:12px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+                ${watchProgressRing(item)}
             </button>
         `).join('') || '<p class="muted">No recently watched episodes yet.</p>';
     }
@@ -3036,7 +3038,7 @@ function renderProfile(profile) {
         historyEl.innerHTML = historyItems.filter(i => i.episodeId).map(item => `
             <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
                 <span style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><strong>${esc(item.seriesId?.title || 'Series')}</strong> · ${esc(item.episodeId.title || 'Episode')}</span>
-                <span style="color:var(--gold-bright); font-size:12px;">${Math.round(Number(item.watchedPercentage || 0))}%</span>
+                ${watchProgressRing(item)}
             </button>
         `).join('') || '<p class="muted">Your watch history will appear here.</p>';
     }
@@ -3723,56 +3725,57 @@ document.addEventListener('click', async event => {
             event.preventDefault();
             const creatorId = followBtn.dataset.creator;
             if (creatorId && creatorId !== 'undefined') {
+                const isFollowing = followBtn.dataset.following === 'true' ||
+                    state.feedEpisodes.some(ep =>
+                        String(ep.seriesId?.creatorId?._id) === String(creatorId) && ep.isFollowing
+                    );
                 $$(`[data-action="follow-creator"][data-creator="${creatorId}"]`).forEach(btn => {
                     btn.disabled = true;
-                    btn.style.pointerEvents = 'none';
-                    const iconBadge = btn.querySelector('.follow-badge-icon');
+                    const iconBadge = btn.matches('.follow-badge-icon') ? btn : btn.querySelector('.follow-badge-icon');
                     if (iconBadge) {
                         iconBadge.innerHTML = '<span style="font-size:10px; font-weight:900; color:#0b0b0b;">···</span>';
                     }
-                    if (btn.tagName.toLowerCase() === 'button' && !iconBadge) {
+                    if (!iconBadge) {
                         btn.textContent = 'Updating...';
                     }
                 });
 
                 try {
-                    const res = await api(`/creators/${creatorId}/follow`, { method: 'POST' });
-
-                    if (res && res.alreadyFollowing) {
-                        toast('You already follow this creator', 'info');
-                    } else {
-                        toast('Following creator!', 'success');
-                    }
+                    const res = await api(`/creators/${creatorId}/follow`, {
+                        method: isFollowing ? 'DELETE' : 'POST'
+                    });
+                    const nextFollowing = Boolean(res?.isFollowing ?? !isFollowing);
+                    toast(nextFollowing ? 'Following creator!' : 'Unfollowed creator', 'success');
 
                     state.feedEpisodes.forEach(ep => {
                         if (String(ep.seriesId?.creatorId?._id) === String(creatorId)) {
-                            ep.isFollowing = true;
+                            ep.isFollowing = nextFollowing;
                         }
                     });
 
                     $$(`[data-action="follow-creator"][data-creator="${creatorId}"]`).forEach(btn => {
-                        const iconBadge = btn.querySelector('.follow-badge-icon');
+                        const iconBadge = btn.matches('.follow-badge-icon') ? btn : btn.querySelector('.follow-badge-icon');
                         if (iconBadge) {
-                            iconBadge.outerHTML = buildFollowBadgeMarkup(true);
+                            iconBadge.outerHTML = buildFollowBadgeMarkup(nextFollowing, creatorId);
                         }
-                        if (btn.tagName.toLowerCase() === 'button' && !iconBadge) {
-                            btn.textContent = 'Following';
+                        if (!iconBadge) {
+                            btn.disabled = nextFollowing;
+                            btn.textContent = nextFollowing ? 'Following' : 'Follow creator';
                         }
                     });
 
-                    emitAppEvent('afristory:follow-updated', { creatorId, isFollowing: true });
+                    emitAppEvent('afristory:follow-updated', { creatorId, isFollowing: nextFollowing });
                     loadCreator().catch(() => {});
                 } catch (error) {
                     toast(error.message, 'error');
                     $$(`[data-action="follow-creator"][data-creator="${creatorId}"]`).forEach(btn => {
                         btn.disabled = false;
-                        btn.style.pointerEvents = 'auto';
-                        const iconBadge = btn.querySelector('.follow-badge-icon');
+                        const iconBadge = btn.matches('.follow-badge-icon') ? btn : btn.querySelector('.follow-badge-icon');
                         if (iconBadge) {
-                            iconBadge.outerHTML = buildFollowBadgeMarkup(false);
+                            iconBadge.outerHTML = buildFollowBadgeMarkup(isFollowing, creatorId);
                         }
-                        if (btn.tagName.toLowerCase() === 'button' && !iconBadge) {
-                            btn.textContent = 'Follow Back';
+                        if (!iconBadge) {
+                            btn.textContent = isFollowing ? 'Following' : 'Follow creator';
                         }
                     });
                 }

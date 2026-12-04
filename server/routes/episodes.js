@@ -566,18 +566,49 @@ export default async function episodeRoutes(fastify) {
       const episode = await Episode.findById(episodeId);
       if (!episode) return sendError(reply, 'Episode not found', 404);
 
-      let history = await History.findOne({ userId: request.user._id, episodeId });
-      if (!history) {
-        history = new History({ userId: request.user._id, episodeId, seriesId: episode.seriesId });
+      const historyFilter = { userId: request.user._id, episodeId };
+      const existingHistory = await History.findOne(historyFilter);
+      const currentPercent = Number(existingHistory?.watchedPercentage) || 0;
+      const incomingPercent = watchedPercentage === undefined
+        ? currentPercent
+        : Number(watchedPercentage);
+      const highWaterPercent = Math.max(
+        currentPercent,
+        Number.isFinite(incomingPercent) ? Math.min(100, Math.max(0, incomingPercent)) : currentPercent
+      );
+      const isCompleted = Boolean(existingHistory?.completed || completed === true || highWaterPercent >= 92);
+      const update = {
+        $setOnInsert: {
+          userId: request.user._id,
+          episodeId,
+          seriesId: episode.seriesId,
+        },
+      };
+
+      if (isCompleted) {
+        update.$set = {
+          watchedPercentage: 100,
+          completed: true,
+          completedAt: existingHistory?.completedAt || new Date(),
+          lastPosition: 0,
+        };
+      } else {
+        update.$max = { watchedPercentage: highWaterPercent };
+        if (lastPosition !== undefined) update.$set = { lastPosition };
       }
-      if (lastPosition !== undefined) history.lastPosition = lastPosition;
-      if (watchedPercentage !== undefined) history.watchedPercentage = watchedPercentage;
-      if (completed !== undefined) {
-        history.completed = completed;
-        if (completed && !history.completedAt) history.completedAt = new Date();
+
+      let updatedHistory;
+      try {
+        updatedHistory = await History.findOneAndUpdate(historyFilter, update, {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true,
+        });
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        updatedHistory = await History.findOneAndUpdate(historyFilter, update, { new: true });
       }
-      await history.save();
-      return sendSuccess(reply, history, 'Watch history updated successfully');
+      return sendSuccess(reply, updatedHistory, 'Watch history updated successfully');
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to update watch history', 500, error.message);
