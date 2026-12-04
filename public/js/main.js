@@ -434,8 +434,25 @@ function ensureClassificationControls() {
 /* ============================================================================ */
 /* SERIES & EPISODE CARDS (DATA-SMART PREVIEW ON INTERACTION) */
 /* ============================================================================ */
+function setSeriesCoverAspect(img) {
+    if (!img.naturalWidth) return;
+
+    const ratio = img.naturalWidth / (img.naturalHeight || 1);
+    img.classList.toggle('is-full-bleed', ratio >= 0.82 && ratio <= 1.22);
+    img.classList.toggle('is-adaptive-contain', ratio < 0.82 || ratio > 1.22);
+}
+
+function initializeSeriesCoverImages(container) {
+    container.querySelectorAll('.card-image-main').forEach(img => {
+        img.onload = () => setSeriesCoverAspect(img);
+        if (img.complete) setSeriesCoverAspect(img);
+    });
+}
+
 function card(series, opts = {}) {
     const completed = isSeriesCompleted(series);
+    const safeTitle = esc(series.title);
+    const safeCoverUrl = esc(image(series.coverImage).replace(/[\u0000-\u001f\u007f\\']/g, char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`));
     const statusBadge = completed
         ? `<span class="card-tag" style="background: rgba(34, 197, 94, 0.92); color: #09150e; font-weight: 800;">✓ COMPLETED</span>`
         : `<span class="card-tag">${esc(series.genre || 'SERIES')}</span>`;
@@ -451,11 +468,12 @@ function card(series, opts = {}) {
 
     return `<article class="series-card" data-series-id="${esc(series._id)}">
         <div class="card-image">
-            <img src="${image(series.coverImage)}" alt="${esc(series.title)}" loading="lazy" decoding="async">
+            <div class="card-image-backdrop" style="background-image: url('${safeCoverUrl}')"></div>
+            <img class="card-image-main" src="${safeCoverUrl}" alt="${safeTitle}" loading="lazy" />
             ${statusBadge}
         </div>
         <div class="card-body">
-            <h3 class="card-title">${esc(series.title)}</h3>
+            <h3 class="card-title">${safeTitle}</h3>
             <div class="card-meta">
                 <span>${esc(series.language || 'English')} · ${esc(series.genre || 'Story')}</span>
                 ${completed ? '<span style="color:#22c55e;">Completed</span>' : ''}
@@ -624,6 +642,7 @@ async function loadDiscover() {
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
             seriesGrid.innerHTML = state.series.map(s => card(s)).join('') || '<div class="empty-state" style="grid-column:1/-1;">No series match this filter yet.</div>';
+            initializeSeriesCoverImages(seriesGrid);
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -3543,6 +3562,7 @@ async function searchLibrary(event) {
         if (resEl) {
             clearEpisodeCardPreviews();
             resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
+            initializeSeriesCoverImages(resEl);
             observeEpisodeCardPreviews(resEl, false);
         }
     } catch (error) {
@@ -3557,6 +3577,7 @@ async function loadTrending() {
         if (listEl) {
             clearEpisodeCardPreviews();
             listEl.innerHTML = (result.trending || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
+            initializeSeriesCoverImages(listEl);
             observeEpisodeCardPreviews(listEl, false);
         }
     } catch (error) {
@@ -3569,7 +3590,10 @@ async function loadFavorites() {
         const result = await api('/favorites') || {};
         const list = result.favorites || result.data || result || [];
         const favEl = $('#favorites-list');
-        if (favEl) favEl.innerHTML = list.map(s => card(s)).join('') || '<p>Save stories from the player to build your library.</p>';
+        if (favEl) {
+            favEl.innerHTML = list.map(s => card(s)).join('') || '<p>Save stories from the player to build your library.</p>';
+            initializeSeriesCoverImages(favEl);
+        }
     } catch (error) {
         toast(error.message, 'error');
     }

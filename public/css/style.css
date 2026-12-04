@@ -4,8 +4,6 @@
 .discover-instruction-banner{height:auto;min-height:0;padding:16px 20px;margin:0 0 12px;background:#1b1b1b;border:1px solid #343434;border-radius:10px}
 .discover-instruction-banner h2{font-size:20px}
 .discover-instruction-banner p{color:#b4b4be;font-size:13px;line-height:1.4;margin:5px 0 0}
-#series-grid .series-card:not(.episode-card) .card-image{aspect-ratio:4/5}
-#series-grid .series-card:not(.episode-card) .card-image img{object-position:center top}
 @media(max-width:800px){
 #series-grid.content-grid,#favorites-list.content-grid,#trending-list.content-grid,#search-results.content-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
@@ -18,5 +16,52 @@
 .progress-ring-svg{width:46px!important;height:46px!important;display:block;transform:rotate(-90deg);fill:none!important}
 .progress-ring-track{fill:none!important;stroke:rgba(255, 255, 255, 0.14)!important;stroke-width:4!important}
 .progress-ring-fill{fill:none!important;stroke:#d4a017!important;stroke-width:4!important;stroke-linecap:round!important}
+
+#series-grid .series-card:not(.episode-card) .card-image,
+#favorites-list .series-card:not(.episode-card) .card-image,
+#trending-list .series-card:not(.episode-card) .card-image,
+#search-results .series-card:not(.episode-card) .card-image,
+.series-card:not(.episode-card) .card-image{
+aspect-ratio:1/1!important;
+width:100%!important;
+height:auto!important;
+position:relative!important;
+overflow:hidden!important;
+background:#141418!important;
+display:flex!important;
+align-items:center!important;
+justify-content:center!important
+}
+.series-card:not(.episode-card) .card-image-backdrop{
+position:absolute;
+inset:-12px;
+background-size:cover;
+background-position:center;
+filter:blur(18px) brightness(.45);
+transform:scale(1.12);
+z-index:0;
+pointer-events:none
+}
+.series-card .card-image img.card-image-main{
+position:relative!important;
+z-index:1!important;
+width:100%!important;
+height:100%!important;
+object-fit:contain!important;
+object-position:center center!important;
+display:block!important
+}
+.series-card .card-image img.card-image-main.is-full-bleed{object-fit:cover!important}
+.series-card:not(.episode-card) .card-image .badge,.series-card:not(.episode-card) .card-image .pill,.series-card:not(.episode-card) .card-image .card-tag{z-index:2!important}
+.series-card .card-image img.card-image-main.is-adaptive-contain{object-fit:contain!important}
+@media(max-width:800px){
+.main-content{padding-left:8px!important;padding-right:8px!important}
+#series-grid,#favorites-list,#trending-list,#search-results{
+display:grid!important;
+grid-template-columns:repeat(2,minmax(0,1fr))!important;
+gap:8px!important;
+width:100%!important
+}
+}
 .progress-ring-svg.is-complete .progress-ring-fill{stroke:#2ecc71!important}
 .progress-ring-label{fill:#fff!important;font-size:11px;font-weight:700;transform-box:view-box;transform:rotate(90deg);transform-origin:50% 50%}
