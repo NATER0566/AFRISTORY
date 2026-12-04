@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import Notification from '../models/Notification.js';
-import AdRewardBatch from '../models/AdRevenueBatch.js';
+import AdRevenueBatch from '../models/AdRevenueBatch.js';
 import AdRewardSession from '../models/AdRewardSession.js';
 import CoinLot from '../models/CoinLot.js';
 import Creator from '../models/Creator.js';
@@ -280,11 +280,8 @@ async function reconcileEarningForAds(earning, session, batchId) {
   }).session(session);
   if (adSessions.length !== rewardIds.length) return false;
 
-  const revenueById = new Map(
-    adSessions.map((item) => [item.rewardId, numeric(item.reconciledRevenueNaira)])
-  );
   const promoGross = isPromoEarning
-    ? calculateAttributedPromoGross(earning.promoAdAllocations, revenueById)
+    ? calculateReconciledPromoGross(earning.promoAdAllocations, adSessions)
     : 0;
   const directGross = isPromoEarning
     ? 0
@@ -594,6 +591,7 @@ export async function purchaseVipPackage({
           userId,
           type: 'VIP_PURCHASE',
           source: 'PURCHASED',
+          direction: 'DEBIT',
           amount: decimal(price),
           reference,
           status: 'SUCCESS',
@@ -775,12 +773,27 @@ export async function unlockEpisode({
       ],
       { session }
     );
+    await Episode.updateOne(
+      { _id: episode._id },
+      {
+        $inc: {
+          totalUnlocks: 1,
+          unlockCount: 1,
+          ...(normalizedMethod === 'DIRECT_AD' ? { totalAdUnlocks: 1 } : {}),
+        },
+      },
+      { session }
+    );
     episode.totalUnlocks = (episode.totalUnlocks || 0) + 1;
     if (normalizedMethod === 'DIRECT_AD') episode.totalAdUnlocks = (episode.totalAdUnlocks || 0) + 1;
-    await episode.save({ session });
+
+    const epLabel = episode.episodeNumber ? `Ep ${episode.episodeNumber}: ${episode.title}` : episode.title;
+    const txDescription =
+      normalizedMethod === 'DIRECT_AD'
+        ? `Ad Unlock · "${series.title}" — ${epLabel}`
+        : `Episode Unlock · "${series.title}" — ${epLabel}`;
 
     const transactionType = 'EPISODE_UNLOCK';
-    const status = normalizedMethod === 'DIRECT_AD' || normalizedMethod === 'PROMOTIONAL' ? 'PENDING' : 'SUCCESS';
     const earningSource = {
       PURCHASED: 'PURCHASED_COIN',
       PROMOTIONAL: 'PROMO_AD',
@@ -794,8 +807,9 @@ export async function unlockEpisode({
           userId,
           type: transactionType,
           source,
-          direction: 'DEBIT',
+          direction: normalizedMethod === 'DIRECT_AD' ? 'NEUTRAL' : 'DEBIT',
           amount: decimal(normalizedMethod === 'DIRECT_AD' ? 0 : cost),
+          description: txDescription,
           reference,
           status: 'SUCCESS',
           episodeId: episode._id,
@@ -810,6 +824,10 @@ export async function unlockEpisode({
           metadata: {
             unlockId: unlock._id,
             method: normalizedMethod,
+            isDirectAdUnlock: normalizedMethod === 'DIRECT_AD',
+            seriesTitle: series.title,
+            episodeTitle: episode.title,
+            episodeNumber: episode.episodeNumber || null,
             promotionalCoinsUsed,
             purchasedCoinsUsed,
           },
@@ -840,7 +858,7 @@ export async function unlockEpisode({
         creatorId,
         episode,
         unlock,
-        source: normalizedMethod === 'VIP_CREDIT' ? earningSource.VIP_CREDIT : 'PURCHASED_COIN',
+        source: 'VIP_CREDIT',
         grossNaira,
         session,
       });
@@ -884,7 +902,7 @@ export async function unlockEpisode({
       }
     }
 
-    return { replay: false, unlock, transaction, episode, creatorId, sourceAdIds };
+    return { replay: false, unlock, transaction, episode, wallet, creatorId, sourceAdIds };
   }, existingSession);
 }
 
@@ -906,7 +924,7 @@ export async function reconcileAdRevenueBatch({
   if (!Number.isFinite(revenue) || revenue < 0) throw ledgerError('Net ad revenue must be non-negative.');
 
   return inTransaction(async (session) => {
-    const existingBatch = await AdRewardBatch.findOne({ reference }).session(session);
+    const existingBatch = await AdRevenueBatch.findOne({ reference }).session(session);
     if (existingBatch) return { duplicate: true, batch: existingBatch };
 
     const completions = await AdRewardSession.find({
