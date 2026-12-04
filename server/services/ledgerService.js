@@ -670,6 +670,8 @@ export async function unlockEpisode({
           { session }
         );
         if (consumed.modifiedCount !== 1) throw ledgerError('Ad session has already been used.', 409);
+      } else if (await Unlock.exists({ sourceAdIds: rewardId }).session(session)) {
+        throw ledgerError('Ad session has already been used.', 409);
       }
       sourceAdIds = [rewardId];
     } else if (normalizedMethod === 'VIP_CREDIT') {
