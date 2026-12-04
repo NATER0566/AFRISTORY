@@ -76,17 +76,26 @@ export default async function walletRoutes(fastify) {
       const total = await Transaction.countDocuments({ walletId: wallet._id });
 
       return sendSuccess(reply, {
-        transactions: transactions.map((item) => ({
-          ...item.toObject(),
-          amount: formatDecimal(item.amount),
-          direction: getTransactionDirection(item.type, item.amount, item.direction),
-          promotionalCoinsUsed: formatDecimal(item.promotionalCoinsUsed),
-          purchasedCoinsUsed: formatDecimal(item.purchasedCoinsUsed),
-          grossNaira: formatDecimal(item.grossNaira),
-          creatorShareNaira: formatDecimal(item.creatorShareNaira),
-          platformShareNaira: formatDecimal(item.platformShareNaira),
-          providerFeeNaira: formatDecimal(item.providerFeeNaira),
-        })),
+        transactions: transactions.map((item) => {
+          const isNeutralAdUnlock =
+            Number(item.amount || 0) === 0 &&
+            (String(item.type || '').toUpperCase() === 'AD_UNLOCK' ||
+              String(item.unit || '').toLowerCase() === 'ad_unlock');
+
+          return {
+            ...item.toObject(),
+            amount: formatDecimal(item.amount),
+            direction: isNeutralAdUnlock
+              ? 'NEUTRAL'
+              : getTransactionDirection(item.type, item.amount, item.direction),
+            promotionalCoinsUsed: formatDecimal(item.promotionalCoinsUsed),
+            purchasedCoinsUsed: formatDecimal(item.purchasedCoinsUsed),
+            grossNaira: formatDecimal(item.grossNaira),
+            creatorShareNaira: formatDecimal(item.creatorShareNaira),
+            platformShareNaira: formatDecimal(item.platformShareNaira),
+            providerFeeNaira: formatDecimal(item.providerFeeNaira),
+          };
+        }),
         pagination: {
           page: currentPage,
           limit: pageLimit,
