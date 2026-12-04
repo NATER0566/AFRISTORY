@@ -59,6 +59,10 @@ const userSchema = new mongoose.Schema(
       enum: ['USER', 'ADMIN', 'CREATOR'],
       default: 'USER',
     },
+    isAdmin: {
+      type: Boolean,
+      default: false,
+    },
     coins: {
       type: Number,
       min: 0,

@@ -9,12 +9,13 @@
     <style>
         /* AFRISTORY DARK THEME */
         :root { 
-            --bg: #111111; 
-            --dark: #0a0a0a; 
-            --card-bg: #1b1b1b;
+            --bg: #0e0e10;
+            --dark: #0a0a0c;
+            --card-bg: #18181d;
             --text: #f5f5f5; 
             --muted: #999999;
             --primary: #d4a017; 
+            --primary-bright: #f3ca52;
             --border: #333333; 
             --success: #2ecc71; 
             --danger: #e74c3c; 
@@ -121,6 +122,10 @@
         
         .empty-state { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; border: 1px dashed #333; border-radius: 8px; }
         .action-cell { display: flex; gap: 8px; }
+        .health-summary, .muted-copy { color: var(--muted); margin: 12px 0 20px; }
+        .preview-box { padding: 16px; margin: 12px 0 20px; background: #101014; border: 1px solid var(--border); border-radius: 8px; line-height: 1.6; }
+        .table-controls { display: flex; gap: 12px; align-items: center; justify-content: flex-end; color: var(--muted); margin: -12px 0 28px; }
+        .btn:not(.btn-primary):not(.btn-success):not(.btn-danger) { color: var(--text); background: #28282d; border: 1px solid #444; }
 
         /* Initial Loader */
         #page-loader { position: fixed; inset: 0; background: var(--bg); z-index: 9999; display: flex; align-items: center; justify-content: center; flex-direction: column; font-weight: bold; color: var(--primary); font-size: 18px; letter-spacing: 1px; }
@@ -134,6 +139,11 @@
             .sidebar-close-btn { display: block; }
             .sidebar-brand { margin-top: 10px; }
             .card-grid, .form-grid-2 { grid-template-columns: 1fr; }
+            .main-content { padding-left: 14px; padding-right: 14px; }
+            .card { padding: 18px; }
+            .card p { font-size: 26px; }
+            .action-cell { flex-wrap: wrap; }
+            th, td { padding: 12px; }
         }
     </style>
 </head>
@@ -154,11 +164,13 @@
         <div class="sidebar-brand">AFRI<span>STORY</span></div>
         
         <div class="sidebar-category">Overview</div>
-        <button class="nav-item active" onclick="switchTab('dashboard', this); loadDashboardStats();">Dashboard</button>
+        <button class="nav-item active" onclick="switchTab('dashboard', this); loadDashboardStats();">Overview &amp; Revenue</button>
+        <button class="nav-item" onclick="switchTab('reconciliation', this); loadReconciliation();">Ad Reconciliation</button>
         
         <div class="sidebar-category">Community &amp; Creators</div>
-        <button class="nav-item" onclick="switchTab('users', this); loadUsers();">User Management</button>
+        <button class="nav-item" onclick="switchTab('users', this); loadUsers();">Users &amp; Creators</button>
         <button class="nav-item" onclick="switchTab('creators', this); loadCreators();">Creator Approvals</button>
+        <button class="nav-item" onclick="switchTab('content', this); loadContent();">Series &amp; Episodes</button>
         
         <div class="sidebar-category">Homepage Content</div>
         <button class="nav-item" onclick="switchTab('image-slides', this); loadSlides();">Promo Image Slides</button>
@@ -166,7 +178,8 @@
         
         <div class="sidebar-category">Operations</div>
         <button class="nav-item" onclick="switchTab('moderation', this); loadReports();">Moderation</button>
-        <button class="nav-item" onclick="switchTab('payouts', this); loadPayouts();">Financial Payouts</button>
+        <button class="nav-item" onclick="switchTab('payouts', this); loadPayouts(); loadPayoutAccounts();">Payouts &amp; Banks</button>
+        <button class="nav-item" onclick="switchTab('ledger', this); loadLedger(); loadHealth();">Live Ledger</button>
         <button class="nav-item" onclick="switchTab('financial-config', this); loadFinancialConfig();">Financial Configuration</button>
         
         <button class="nav-item" onclick="window.location.href='/'" style="margin-top: 30px; border-top: 1px solid var(--border);">Exit to App</button>
@@ -178,24 +191,78 @@
         <!-- ================= DASHBOARD TAB ================= -->
         <div id="dashboard" class="view-section active">
             <h2>Platform Overview</h2>
-            <div class="card-grid" id="stats-grid">
-                <div class="card"><h3>Total Users</h3><p id="stat-users">-</p></div>
-                <div class="card"><h3>Active Creators</h3><p id="stat-creators">-</p></div>
-                <div class="card"><h3>Pending Approvals</h3><p id="stat-pending">-</p></div>
+            <div style="display:flex;justify-content:flex-end;margin-bottom:16px;">
+                <button id="refresh-live-data" class="btn btn-primary" type="button">Refresh Live Data</button>
             </div>
+            <div class="card-grid" id="stats-grid">
+                <div class="empty-state">Loading live database metrics...</div>
+            </div>
+            <h3 class="section-subhead">Platform Revenue &amp; Creator Liabilities</h3>
+            <div class="card-grid" id="revenue-grid"></div>
+            <h3 class="section-subhead">Promotional Ad Pipeline &amp; Creator Payouts</h3>
+            <div class="card-grid" id="pipeline-grid"></div>
+            <p id="health-summary" class="health-summary" aria-live="polite"></p>
         </div>
 
         <!-- ================= USERS TAB ================= -->
         <div id="users" class="view-section">
-            <h2>User Management</h2>
+            <h2>Users &amp; Creators</h2>
+            <div class="form-grid-2">
+                <div class="form-group"><label for="user-search">Search users</label><input id="user-search" type="search" placeholder="Name, handle, or email"></div>
+                <div class="form-group"><label for="user-role-filter">Role</label><select id="user-role-filter"><option value="">All roles</option><option value="USER">Viewer</option><option value="CREATOR">Creator</option><option value="ADMIN">Admin</option></select></div>
+            </div>
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Name / Handle</th><th>Email</th><th>Role</th><th>Purchased Coins</th><th>Promotional Coins</th><th>Creator Balance</th><th>Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="users-tbody"></tbody>
                 </table>
             </div>
+            <div class="table-controls"><button class="btn" id="users-prev" type="button">Previous</button><span id="users-page"></span><button class="btn" id="users-next" type="button">Next</button></div>
+        </div>
+
+        <!-- ================= RECONCILIATION TAB ================= -->
+        <div id="reconciliation" class="view-section">
+            <h2>Robins Ads Reconciliation</h2>
+            <p class="muted-copy">Live consumed ad sessions awaiting settlement. Reconciliation is atomic and each reward ID can be allocated only once.</p>
+            <form id="live-reconciliation-form" class="admin-form">
+                <div class="form-grid-2">
+                    <div class="form-group"><label>Period Start</label><input name="periodStart" type="datetime-local" required></div>
+                    <div class="form-group"><label>Period End</label><input name="periodEnd" type="datetime-local" required></div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group"><label>Reconciled Net Ad Revenue (₦)</label><input name="providerNetRevenueNaira" type="number" min="0" step="0.01" required></div>
+                    <div class="form-group"><label>Period / Batch Label</label><input name="periodLabel" type="text" placeholder="e.g. December 2026"></div>
+                </div>
+                <div class="form-group"><label>Provider Reference</label><input name="reference" type="text" placeholder="Robins provider batch reference" required></div>
+                <div id="reconciliation-preview" class="preview-box" aria-live="polite">Enter the period and revenue, then preview the allocation.</div>
+                <div class="action-cell">
+                    <button class="btn" id="preview-reconciliation" type="button">Preview Allocation</button>
+                    <button class="btn btn-primary" type="submit">Reconcile Batch</button>
+                </div>
+            </form>
+            <h3 class="section-subhead">Eligible Creator Breakdown</h3>
+            <div class="table-container"><table><thead><tr><th>Creator</th><th>Pending Earnings</th><th>Pending Amount (₦)</th><th>Eligible Direct Unlocks</th></tr></thead><tbody id="reconciliation-creators-tbody"></tbody></table></div>
+            <h3 class="section-subhead">Reconciliation History</h3>
+            <div class="table-container"><table><thead><tr><th>Batch</th><th>Period</th><th>Ads</th><th>Net Revenue</th><th>Creator 40%</th><th>Platform 60%</th><th>Processed</th></tr></thead><tbody id="reconciliation-history-tbody"></tbody></table></div>
+        </div>
+
+        <!-- ================= CONTENT MODERATION TAB ================= -->
+        <div id="content" class="view-section">
+            <h2>Series &amp; Episodes</h2>
+            <div class="form-group"><label for="content-search">Search content</label><input id="content-search" type="search" placeholder="Series or episode title"></div>
+            <h3 class="section-subhead">Series</h3>
+            <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Views</th><th>Visibility</th><th>Featured</th><th>Actions</th></tr></thead><tbody id="series-tbody"></tbody></table></div>
+            <h3 class="section-subhead">Episodes</h3>
+            <div class="table-container"><table><thead><tr><th>Episode</th><th>Series / Creator</th><th>Views</th><th>Unlocks</th><th>Coin Price</th><th>Visibility</th><th>Actions</th></tr></thead><tbody id="episodes-tbody"></tbody></table></div>
+        </div>
+
+        <!-- ================= LIVE LEDGER TAB ================= -->
+        <div id="ledger" class="view-section">
+            <h2>Live Platform Ledger &amp; Health</h2>
+            <p id="ledger-health" class="health-summary" aria-live="polite">Checking database connection...</p>
+            <div class="table-container"><table><thead><tr><th>Time</th><th>Type</th><th>Description</th><th>User</th><th>Amount</th><th>Status</th></tr></thead><tbody id="ledger-tbody"></tbody></table></div>
         </div>
 
         <!-- ================= CREATOR APPROVALS TAB ================= -->
@@ -317,7 +384,15 @@
 
         <!-- ================= PAYOUTS TAB ================= -->
         <div id="payouts" class="view-section">
-            <h2>Creator Withdrawal Requests</h2>
+            <h2>Creator Payouts &amp; Banks</h2>
+            <h3 class="section-subhead">Creator Bank Accounts</h3>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th>Creator</th><th>Email</th><th>Bank</th><th>Account Name</th><th>Account Number</th><th>Verification</th><th>Actions</th></tr></thead>
+                    <tbody id="payout-accounts-tbody"></tbody>
+                </table>
+            </div>
+            <h3 class="section-subhead">Withdrawal Requests</h3>
             <div class="table-container">
                 <table>
                     <thead>

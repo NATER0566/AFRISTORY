@@ -67,11 +67,11 @@ export default async function seriesRoutes(fastify, opts) {
         query.status = String(status).toUpperCase();
       }
 
-      let sortBy = { createdAt: -1 };
+      let sortBy = { isFeatured: -1, createdAt: -1 };
       if (sort === 'trending') {
-        sortBy = { totalViews: -1, createdAt: -1 };
+        sortBy = { isFeatured: -1, totalViews: -1, createdAt: -1 };
       } else if (sort === 'rating') {
-        sortBy = { rating: -1, createdAt: -1 };
+        sortBy = { isFeatured: -1, rating: -1, createdAt: -1 };
       }
 
       const [series, total] = await Promise.all([

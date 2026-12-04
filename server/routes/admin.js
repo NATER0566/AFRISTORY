@@ -12,6 +12,9 @@ import Transaction from '../models/Transaction.js';
 import Unlock from '../models/Unlock.js';
 import AdRewardSession from '../models/AdRewardSession.js';
 import FinancialConfig from '../models/FinancialConfig.js';
+import Follow from '../models/Follow.js';
+import Notification from '../models/Notification.js';
+import Subscription from '../models/Subscription.js';
 import { verifyAdmin } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { paginate, formatDecimal } from '../utils/helpers.js';
@@ -140,8 +143,24 @@ async function computeAdminAccountingSummary() {
         $group: {
           _id: null,
           reconciledRevenueNaira: { $sum: safeDouble('$providerNetRevenueNaira') },
-          allocatedCreatorNaira: { $sum: safeDouble('$creatorShareNaira') },
-          allocatedPlatformNaira: { $sum: safeDouble('$platformShareNaira') },
+          allocatedCreatorNaira: {
+            $sum: {
+              $cond: [
+                { $gt: [safeDouble('$creatorShareNaira'), 0] },
+                safeDouble('$creatorShareNaira'),
+                { $multiply: [safeDouble('$providerNetRevenueNaira'), 0.4] },
+              ],
+            },
+          },
+          allocatedPlatformNaira: {
+            $sum: {
+              $cond: [
+                { $gt: [safeDouble('$platformShareNaira'), 0] },
+                safeDouble('$platformShareNaira'),
+                { $multiply: [safeDouble('$providerNetRevenueNaira'), 0.6] },
+              ],
+            },
+          },
         },
       },
     ]),
@@ -251,9 +270,331 @@ async function computeAdminAccountingSummary() {
     recentReconciliationBatches: recentBatches.map((batch) => ({
       ...batch,
       providerNetRevenueNaira: formatDecimal(batch.providerNetRevenueNaira || 0),
-      creatorShareNaira: formatDecimal(batch.creatorShareNaira || 0),
-      platformShareNaira: formatDecimal(batch.platformShareNaira || 0),
+      creatorShareNaira: formatDecimal(
+        toNum(batch.creatorShareNaira) || toNum(batch.providerNetRevenueNaira) * 0.4
+      ),
+      platformShareNaira: formatDecimal(
+        toNum(batch.platformShareNaira) || toNum(batch.providerNetRevenueNaira) * 0.6
+      ),
     })),
+  };
+}
+
+async function getAdminLiveOverview() {
+  const day = 24 * 60 * 60 * 1000;
+  const now = new Date();
+  const [last24Hours, last7Days, last30Days] = [1, 7, 30].map(
+    (days) => new Date(now.getTime() - days * day)
+  );
+  const creatorUserIds = await Creator.distinct('userId');
+  const creatorIdsFilter = creatorUserIds.length ? creatorUserIds : [new mongoose.Types.ObjectId()];
+  const [
+    totalUsers,
+    newUsers24h,
+    newUsers7d,
+    newUsers30d,
+    activeCreators,
+    verifiedCreators,
+    adminAccounts,
+    suspendedAccounts,
+    totalSeries,
+    totalEpisodes,
+    freeEpisodes,
+    coinLockedEpisodes,
+    totalViews,
+    totalUnlocks,
+    purchasedUnlocks,
+    promoUnlocks,
+    directAdUnlocks,
+    vipUnlocks,
+    totalFollows,
+    activeSubscriptions,
+    activeNotifications,
+    creatorWalletTotals,
+    pendingPayoutTotals,
+    paidPayoutTotals,
+    purchaseTotals,
+    purchasedCreatorLiability,
+    adRevenueByPurpose,
+    promoLots,
+    promoUnlockTotals,
+    pendingPromoUnlockCoins,
+    pendingAdCreatorEarnings,
+    verifiedRewardAdsCount,
+    unreconciledDirectAdUnlocks,
+  ] = await Promise.all([
+    User.countDocuments(),
+    User.countDocuments({ createdAt: { $gte: last24Hours } }),
+    User.countDocuments({ createdAt: { $gte: last7Days } }),
+    User.countDocuments({ createdAt: { $gte: last30Days } }),
+    User.countDocuments({ role: { $in: ['CREATOR', 'creator'] }, isActive: true }),
+    Creator.countDocuments({ isVerified: true }),
+    User.countDocuments({ $or: [{ role: { $in: ['ADMIN', 'admin'] } }, { isAdmin: true }] }),
+    User.countDocuments({ isActive: false }),
+    Series.countDocuments(),
+    Episode.countDocuments(),
+    Episode.countDocuments({ isFree: true }),
+    Episode.countDocuments({ isFree: { $ne: true } }),
+    Episode.aggregate([
+      { $group: { _id: null, total: { $sum: safeDouble('$totalViews') } } },
+    ]),
+    Unlock.countDocuments({ isActive: true }),
+    Unlock.countDocuments({
+      isActive: true,
+      $or: [{ method: 'PURCHASED' }, { method: 'COIN', source: 'PURCHASED' }],
+    }),
+    Unlock.countDocuments({
+      isActive: true,
+      $or: [{ method: 'PROMOTIONAL' }, { method: 'COIN', source: 'PROMOTIONAL' }],
+    }),
+    Unlock.countDocuments({ isActive: true, method: { $in: ['AD', 'DIRECT_AD'] } }),
+    Unlock.countDocuments({ isActive: true, method: { $in: ['VIP', 'VIP_CREDIT'] } }),
+    Follow.countDocuments(),
+    Subscription.countDocuments({ status: 'ACTIVE', expiresAt: { $gt: now } }),
+    Notification.countDocuments({ read: false }),
+    Wallet.aggregate([
+      { $match: { userId: { $in: creatorIdsFilter } } },
+      {
+        $group: {
+          _id: null,
+          available: { $sum: safeDouble('$availableCreatorEarnings') },
+          pending: { $sum: safeDouble('$pendingCreatorEarnings') },
+          paid: { $sum: safeDouble('$withdrawnCreatorEarnings') },
+        },
+      },
+    ]),
+    Transaction.aggregate([
+      { $match: { type: 'PAYOUT', status: 'PENDING' } },
+      { $group: { _id: null, total: { $sum: safeDouble('$amount') } } },
+    ]),
+    Transaction.aggregate([
+      { $match: { type: 'PAYOUT', status: 'SUCCESS' } },
+      { $group: { _id: null, total: { $sum: safeDouble('$amount') } } },
+    ]),
+    Promise.all([
+      Transaction.aggregate([
+        { $match: { type: 'COIN_PURCHASE', source: 'PURCHASED', status: 'SUCCESS' } },
+        {
+          $group: {
+            _id: null,
+            gross: { $sum: safeDouble('$grossNaira') },
+            fees: { $sum: safeDouble('$providerFeeNaira') },
+          },
+        },
+      ]),
+      CoinLot.aggregate([
+        { $match: { source: 'PURCHASED' } },
+        {
+          $group: {
+            _id: null,
+            gross: { $sum: safeDouble('$cashValueNaira') },
+            fees: { $sum: safeDouble('$providerFeeNaira') },
+          },
+        },
+      ]),
+    ]),
+    CreatorEarning.aggregate([
+      { $match: { source: 'PURCHASED_COIN' } },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $cond: [
+                { $gt: [safeDouble('$purchasedCreatorAmountNaira'), 0] },
+                safeDouble('$purchasedCreatorAmountNaira'),
+                safeDouble('$creatorAmountNaira'),
+              ],
+            },
+          },
+        },
+      },
+    ]),
+    AdRevenueBatch.aggregate([
+      { $match: { status: 'RECONCILED' } },
+      { $unwind: '$completions' },
+      {
+        $group: {
+          _id: '$completions.purpose',
+          gross: { $sum: safeDouble('$completions.netRevenueNaira') },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    CoinLot.aggregate([
+      { $match: { source: 'PROMOTIONAL' } },
+      {
+        $group: {
+          _id: {
+            $cond: [
+              { $gt: [{ $size: { $ifNull: ['$rewardAdIds', []] } }, 0] },
+              'AD_BACKED',
+              'UNBACKED',
+            ],
+          },
+          issued: { $sum: '$initialCoins' },
+          payoutWeightNaira: { $sum: safeDouble('$cashValueNaira') },
+        },
+      },
+    ]),
+    Unlock.aggregate([
+      { $match: { isActive: true } },
+      {
+        $project: {
+          promoSpent: safeDouble('$promotionalCoinsUsed'),
+          adBackedSpent: {
+            $sum: {
+              $map: {
+                input: { $ifNull: ['$promoAdAllocations', []] },
+                as: 'allocation',
+                in: { $convert: { input: '$$allocation.coins', to: 'double', onError: 0, onNull: 0 } },
+              },
+            },
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          promoSpent: { $sum: '$promoSpent' },
+          adBackedSpent: { $sum: '$adBackedSpent' },
+        },
+      },
+    ]),
+    Unlock.aggregate([
+      { $match: { isActive: true, 'promoAdAllocations.0': { $exists: true } } },
+      { $unwind: '$promoAdAllocations' },
+      {
+        $lookup: {
+          from: AdRewardSession.collection.name,
+          localField: 'promoAdAllocations.rewardId',
+          foreignField: 'rewardId',
+          as: 'adSession',
+        },
+      },
+      { $unwind: '$adSession' },
+      { $match: { 'adSession.reconciledRevenueNaira': null } },
+      {
+        $group: {
+          _id: null,
+          coins: {
+            $sum: {
+              $convert: {
+                input: '$promoAdAllocations.coins',
+                to: 'double',
+                onError: 0,
+                onNull: 0,
+              },
+            },
+          },
+        },
+      },
+    ]),
+    CreatorEarning.aggregate([
+      { $match: { source: { $in: ['DIRECT_AD', 'PROMO_AD'] }, status: 'PENDING' } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: safeDouble('$pendingCreatorAmountNaira') },
+        },
+      },
+    ]),
+    AdRewardSession.countDocuments({
+      provider: 'ROBINADS',
+      status: { $in: ['COMPLETED', 'CONSUMED'] },
+    }),
+    AdRewardSession.countDocuments({
+      provider: 'ROBINADS',
+      purpose: 'DIRECT_EPISODE_UNLOCK',
+      status: 'CONSUMED',
+      reconciledRevenueNaira: null,
+    }),
+  ]);
+
+  const adRevenue = Object.fromEntries(
+    adRevenueByPurpose.map((row) => [row._id, { gross: toNum(row.gross), count: row.count }])
+  );
+  const promoAdGross = adRevenue.PROMO_REWARD?.gross || 0;
+  const directAdGross = adRevenue.DIRECT_EPISODE_UNLOCK?.gross || 0;
+  const purchaseGross = Math.max(
+    toNum(purchaseTotals[0][0]?.gross),
+    toNum(purchaseTotals[1][0]?.gross)
+  );
+  const purchaseFees = Math.max(
+    toNum(purchaseTotals[0][0]?.fees),
+    toNum(purchaseTotals[1][0]?.fees)
+  );
+  const purchasedLiability = toNum(purchasedCreatorLiability[0]?.total);
+  const purchasedPlatformNet = purchaseGross - purchasedLiability - purchaseFees;
+  const promoCreatorShare = promoAdGross * 0.4;
+  const promoPlatformShare = promoAdGross - promoCreatorShare;
+  const directPlatformShare = directAdGross * 0.6;
+  const promoLotsBySource = Object.fromEntries(
+    promoLots.map((row) => [
+      row._id,
+      { issued: toNum(row.issued), payoutWeightNaira: toNum(row.payoutWeightNaira) },
+    ])
+  );
+  const promoSpent = promoUnlockTotals[0] || {};
+  const wallet = creatorWalletTotals[0] || {};
+  const money = (value) => Number((Number(value) || 0).toFixed(2));
+
+  return {
+    growth: {
+      totalUsers,
+      newUsers24h,
+      newUsers7d,
+      newUsers30d,
+      activeCreators,
+      verifiedCreators,
+      adminAccounts,
+      suspendedAccounts,
+      totalSeries,
+      totalEpisodes,
+      freeEpisodes,
+      coinLockedEpisodes,
+      totalVideoViews: toNum(totalViews[0]?.total),
+      totalUnlocks,
+      purchasedCoinUnlocks: purchasedUnlocks,
+      promotionalCoinUnlocks: promoUnlocks,
+      directWatchAdUnlocks: directAdUnlocks,
+      vipCreditUnlocks: vipUnlocks,
+      totalFollows,
+      activeSubscriptions,
+      activeNotifications,
+    },
+    revenue: {
+      purchasedCoinGrossNaira: money(purchaseGross),
+      purchasedCoinCreatorLiabilityNaira: money(purchasedLiability),
+      purchasedCoinProcessingFeesNaira: money(purchaseFees),
+      purchasedCoinPlatformNetNaira: money(purchasedPlatformNet),
+      promoAdReconciledGrossNaira: money(promoAdGross),
+      promoAdCreatorShareNaira: money(promoCreatorShare),
+      promoAdPlatformShareNaira: money(promoPlatformShare),
+      directAdReconciledGrossNaira: money(directAdGross),
+      directAdCreatorShareNaira: money(directAdGross * 0.4),
+      directAdPlatformShareNaira: money(directPlatformShare),
+      bannerAdRevenueNaira: null,
+      bannerAdsTracked: false,
+      totalPlatformRevenueNaira: money(purchasedPlatformNet + promoPlatformShare + directPlatformShare),
+      totalCreatorAvailableNaira: money(wallet.available),
+      totalCreatorPendingWithdrawalNaira: money(toNum(pendingPayoutTotals[0]?.total)),
+      totalCreatorPaidOutNaira: money(toNum(paidPayoutTotals[0]?.total)),
+      totalCreatorPendingEarningsNaira: money(wallet.pending),
+    },
+    promotionalPipeline: {
+      verifiedRewardAdsCount,
+      adBackedPromoCoinsIssued: money(promoLotsBySource.AD_BACKED?.issued || 0),
+      adBackedPromoCoinsSpent: money(toNum(promoSpent.adBackedSpent)),
+      unreconciledPromoUnlockCoins: money(toNum(pendingPromoUnlockCoins[0]?.coins)),
+      unreconciledDirectAdUnlocks,
+      unreconciledAdCreatorEarningsNaira: money(toNum(pendingAdCreatorEarnings[0]?.total)),
+      unbackedPromoCoinsIssued: money(promoLotsBySource.UNBACKED?.issued || 0),
+      unbackedPromoPayoutWeightNaira: money(promoLotsBySource.UNBACKED?.payoutWeightNaira || 0),
+      unbackedPromoCoinsSpent: money(
+        Math.max(0, toNum(promoSpent.promoSpent) - toNum(promoSpent.adBackedSpent))
+      ),
+    },
   };
 }
 
@@ -275,6 +616,372 @@ const bannerSchema = new mongoose.Schema({
 const Banner = mongoose.models.Banner || mongoose.model('Banner', bannerSchema);
 
 export default async function adminRoutes(fastify) {
+  fastify.decorateRequest('adminAuthorized', false);
+  fastify.addHook('preHandler', async (request, reply) => {
+    if (!(await verifyAdmin(request, reply))) return reply;
+  });
+
+  fastify.get('/overview', async (request, reply) => {
+    try {
+      return sendSuccess(reply, await getAdminLiveOverview());
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch live admin overview', 500, error.message);
+    }
+  });
+
+  fastify.get('/revenue', async (request, reply) => {
+    try {
+      const { revenue } = await getAdminLiveOverview();
+      return sendSuccess(reply, revenue);
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch live revenue summary', 500, error.message);
+    }
+  });
+
+  fastify.get('/reconciliation/preview', async (request, reply) => {
+    try {
+      const { periodStart, periodEnd, providerNetRevenueNaira } = request.query || {};
+      const verifiedFrom = periodStart ? new Date(periodStart) : null;
+      const verifiedTo = periodEnd ? new Date(periodEnd) : null;
+      if (
+        (periodStart && !Number.isFinite(verifiedFrom.getTime())) ||
+        (periodEnd && !Number.isFinite(verifiedTo.getTime())) ||
+        (verifiedFrom && verifiedTo && verifiedTo <= verifiedFrom)
+      ) {
+        return sendError(reply, 'A valid reconciliation period is required.', 400);
+      }
+
+      const filter = {
+        provider: 'ROBINADS',
+        status: 'CONSUMED',
+        reconciledRevenueNaira: null,
+      };
+      if (verifiedFrom || verifiedTo) {
+        filter.verifiedAt = {};
+        if (verifiedFrom) filter.verifiedAt.$gte = verifiedFrom;
+        if (verifiedTo) filter.verifiedAt.$lt = verifiedTo;
+      }
+      const completions = await AdRewardSession.find(filter)
+        .select('rewardId purpose creatorId userId verifiedAt')
+        .sort({ verifiedAt: 1, rewardId: 1 })
+        .lean();
+      const rewardIds = completions.map((item) => item.rewardId).filter(Boolean);
+      const creatorsForAds = completions
+        .filter((item) => item.purpose === 'DIRECT_EPISODE_UNLOCK' && item.creatorId)
+        .map((item) => String(item.creatorId));
+      const creatorProfiles = creatorsForAds.length
+        ? await Creator.find({ _id: { $in: [...new Set(creatorsForAds)] } })
+            .select('brandName')
+            .lean()
+        : [];
+      const pendingEarnings = rewardIds.length
+        ? await CreatorEarning.find({
+            status: 'PENDING',
+            $or: [
+              { sourceAdIds: { $in: rewardIds } },
+              { 'promoAdAllocations.rewardId': { $in: rewardIds } },
+            ],
+          })
+            .populate('creatorId', 'brandName')
+            .select('creatorId pendingCreatorAmountNaira sourceAdIds promoAdAllocations')
+            .lean()
+        : [];
+      const byCreator = new Map();
+      const profileById = new Map(creatorProfiles.map((creator) => [String(creator._id), creator]));
+      for (const creatorId of creatorsForAds) {
+        const creator = profileById.get(creatorId);
+        const current = byCreator.get(creatorId) || {
+          creatorId,
+          creatorName: creator?.brandName || 'Creator',
+          pendingEarningsCount: 0,
+          pendingCreatorNaira: 0,
+          eligibleDirectUnlocks: 0,
+        };
+        current.eligibleDirectUnlocks += 1;
+        byCreator.set(creatorId, current);
+      }
+      for (const earning of pendingEarnings) {
+        const creatorId = String(earning.creatorId?._id || earning.creatorId || '');
+        if (!creatorId) continue;
+        const current = byCreator.get(creatorId) || {
+          creatorId,
+          creatorName: earning.creatorId?.brandName || 'Creator',
+          pendingEarningsCount: 0,
+          pendingCreatorNaira: 0,
+          eligibleDirectUnlocks: 0,
+        };
+        current.pendingEarningsCount += 1;
+        current.pendingCreatorNaira += toNum(earning.pendingCreatorAmountNaira);
+        byCreator.set(creatorId, current);
+      }
+      const rewardRevenue = Number(providerNetRevenueNaira);
+      const hasRevenue = providerNetRevenueNaira !== undefined && Number.isFinite(rewardRevenue);
+      const creatorShare = hasRevenue ? Math.round(rewardRevenue * 0.4 * 100) / 100 : null;
+      return sendSuccess(reply, {
+        eligibleCompletionCount: completions.length,
+        eligiblePromoRewardCount: completions.filter((item) => item.purpose === 'PROMO_REWARD').length,
+        eligibleDirectUnlockCount: completions.filter(
+          (item) => item.purpose === 'DIRECT_EPISODE_UNLOCK'
+        ).length,
+        pendingCreatorEarningsCount: pendingEarnings.length,
+        eligibleCreatorBreakdown: [...byCreator.values()].map((item) => ({
+          ...item,
+          pendingCreatorNaira: Number(item.pendingCreatorNaira.toFixed(2)),
+        })),
+        providerNetRevenueNaira: hasRevenue ? rewardRevenue : null,
+        creatorShareNaira: creatorShare,
+        platformShareNaira: hasRevenue ? Number((rewardRevenue - creatorShare).toFixed(2)) : null,
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to preview ad reconciliation', 500, error.message);
+    }
+  });
+
+  fastify.post('/reconcile-promo-ads', async (request, reply) => {
+    try {
+      const {
+        periodStart,
+        periodEnd,
+        periodLabel,
+        providerNetRevenueNaira,
+        reference,
+      } = request.body || {};
+      const result = await reconcileAdRevenueBatch({
+        periodStart,
+        periodEnd,
+        periodLabel,
+        providerNetRevenueNaira,
+        reconciledBy: request.user._id,
+        reference,
+      });
+      return sendSuccess(
+        reply,
+        result,
+        result.duplicate ? 'Ad revenue batch already reconciled' : 'Ad revenue batch reconciled'
+      );
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, error.message || 'Failed to reconcile ad revenue', error.statusCode || 400);
+    }
+  });
+
+  fastify.get('/reconciliation/history', async (request, reply) => {
+    try {
+      const { page = 1, limit = 20 } = request.query || {};
+      const { skip, limit: pageSize, page: currentPage } = paginate(page, limit);
+      const [batches, total] = await Promise.all([
+        AdRevenueBatch.find()
+          .populate('reconciledBy', 'username email')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(pageSize)
+          .lean(),
+        AdRevenueBatch.countDocuments(),
+      ]);
+      return sendSuccess(reply, {
+        batches,
+        pagination: {
+          page: currentPage,
+          limit: pageSize,
+          total,
+          pages: Math.ceil(total / pageSize),
+        },
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch reconciliation history', 500, error.message);
+    }
+  });
+
+  fastify.get('/payout-accounts', async (request, reply) => {
+    try {
+      const accounts = await Creator.find({
+        'bankAccount.accountNumber': { $exists: true, $nin: [null, ''] },
+      })
+        .populate('userId', 'username email')
+        .sort({ updatedAt: -1 })
+        .lean();
+      return sendSuccess(
+        reply,
+        accounts.map((creator) => ({
+          creatorId: creator._id,
+          creatorName: creator.brandName,
+          user: creator.userId,
+          bankAccount: creator.bankAccount || {},
+        }))
+      );
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch creator payout accounts', 500, error.message);
+    }
+  });
+
+  fastify.patch('/creators/:id/payout-account', async (request, reply) => {
+    try {
+      const { status, reason } = request.body || {};
+      const payoutStatus = String(status || '').toUpperCase();
+      if (!['VERIFIED', 'REJECTED'].includes(payoutStatus)) {
+        return sendError(reply, 'Status must be VERIFIED or REJECTED.', 400);
+      }
+      const creator = await Creator.findById(request.params.id);
+      if (!creator) return sendError(reply, 'Creator not found', 404);
+      if (
+        payoutStatus === 'VERIFIED' &&
+        ['bankName', 'accountName', 'accountNumber'].some(
+          (field) => !String(creator.bankAccount?.[field] || '').trim()
+        )
+      ) {
+        return sendError(reply, 'A complete bank name, account name, and account number are required.', 400);
+      }
+      creator.bankAccount = {
+        ...(creator.bankAccount?.toObject?.() || creator.bankAccount || {}),
+        payoutStatus,
+      };
+      await creator.save();
+      if (creator.userId) {
+        await createNotification({
+          userId: creator.userId,
+          type: 'SYSTEM',
+          title: payoutStatus === 'VERIFIED' ? 'Payout account verified' : 'Payout account rejected',
+          message:
+            payoutStatus === 'VERIFIED'
+              ? 'Your creator payout account has been verified.'
+              : `Your creator payout account was rejected${reason ? `: ${reason}` : '.'}`,
+          targetUrl: '#wallet',
+          dedupeKey: `payout-account-${creator._id}-${Date.now()}`,
+        });
+      }
+      return sendSuccess(reply, creator, 'Creator payout account updated');
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to update creator payout account', 500, error.message);
+    }
+  });
+
+  fastify.get('/content', async (request, reply) => {
+    try {
+      const { page = 1, limit = 50, search } = request.query || {};
+      const { skip, limit: pageSize, page: currentPage } = paginate(page, limit);
+      const seriesFilter = search ? { title: { $regex: search, $options: 'i' } } : {};
+      const [series, seriesCount, episodes, episodeCount] = await Promise.all([
+        Series.find(seriesFilter)
+          .populate('creatorId', 'brandName penName userId')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(pageSize)
+          .lean(),
+        Series.countDocuments(seriesFilter),
+        Episode.find(search ? { title: { $regex: search, $options: 'i' } } : {})
+          .populate({
+            path: 'seriesId',
+            select: 'title creatorId',
+            populate: { path: 'creatorId', select: 'brandName penName' },
+          })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(pageSize)
+          .lean(),
+        Episode.countDocuments(search ? { title: { $regex: search, $options: 'i' } } : {}),
+      ]);
+      return sendSuccess(reply, {
+        series,
+        episodes,
+        pagination: {
+          page: currentPage,
+          limit: pageSize,
+          seriesTotal: seriesCount,
+          episodeTotal: episodeCount,
+        },
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch content inventory', 500, error.message);
+    }
+  });
+
+  fastify.get('/ledger', async (request, reply) => {
+    try {
+      const [transactions, earnings, batches] = await Promise.all([
+        Transaction.find().populate('userId', 'username email').sort({ createdAt: -1 }).limit(50).lean(),
+        CreatorEarning.find()
+          .populate('userId', 'username email')
+          .sort({ createdAt: -1 })
+          .limit(50)
+          .lean(),
+        AdRevenueBatch.find().sort({ createdAt: -1 }).limit(50).lean(),
+      ]);
+      const entries = [
+        ...transactions.map((item) => {
+          const amountNaira = toNum(item.grossNaira);
+          const amount = amountNaira > 0 ? amountNaira : toNum(item.amount);
+          const unit = amountNaira > 0 || ['PAYOUT', 'WITHDRAWAL'].includes(item.type) ? 'NGN' : 'coins';
+          const isDebit = item.direction === 'DEBIT';
+          return {
+            id: String(item._id),
+            type: item.type,
+            source: item.source,
+            status: item.status,
+            description: item.description,
+            user: item.userId,
+            amount: isDebit ? -amount : amount,
+            unit,
+            createdAt: item.createdAt,
+          };
+        }),
+        ...earnings.map((item) => ({
+          id: String(item._id),
+          type: 'CREATOR_EARNING',
+          source: item.source,
+          status: item.status,
+          description: `Creator earnings for ${item.source}`,
+          user: item.userId,
+          amount: toNum(item.creatorAmountNaira),
+          unit: 'NGN',
+          createdAt: item.createdAt,
+        })),
+        ...batches.map((item) => ({
+          id: String(item._id),
+          type: 'AD_RECONCILIATION',
+          source: 'ROBINADS',
+          status: item.status,
+          description: `${item.periodLabel || item.reference} · gross ${formatDecimal(item.providerNetRevenueNaira)} · creator ${formatDecimal(item.creatorShareNaira || 0)}`,
+          user: null,
+          amount:
+            toNum(item.platformShareNaira) ||
+            Math.round(toNum(item.providerNetRevenueNaira) * 0.6 * 100) / 100,
+          unit: 'NGN',
+          createdAt: item.createdAt,
+        })),
+      ]
+        .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
+        .slice(0, 50);
+      return sendSuccess(reply, entries);
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch live ledger', 500, error.message);
+    }
+  });
+
+  fastify.get('/health', async (request, reply) => {
+    try {
+      return sendSuccess(reply, {
+        database: {
+          status: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+          readyState: mongoose.connection.readyState,
+          name: mongoose.connection.name || null,
+        },
+        uptimeSeconds: process.uptime(),
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch platform health', 500, error.message);
+    }
+  });
+
   // =========================================================================
   // 1. DASHBOARD ANALYTICS, ACCOUNTING & FINANCIAL CONFIG
   // =========================================================================
@@ -300,10 +1007,7 @@ export default async function adminRoutes(fastify) {
         Episode.countDocuments(),
         Report.countDocuments({ status: 'PENDING' }),
         Transaction.countDocuments({ type: 'PAYOUT', status: 'PENDING' }),
-        computeAdminAccountingSummary().catch((err) => {
-          fastify.log.error({ err }, 'Accounting summary fallback triggered');
-          return { grossPurchasedCoinSalesNaira: 0 };
-        }),
+        computeAdminAccountingSummary(),
       ]);
 
       return sendSuccess(reply, {
@@ -517,10 +1221,11 @@ export default async function adminRoutes(fastify) {
   fastify.post('/ad-revenue/reconcile', async (request, reply) => {
     try {
       if (!(await verifyAdmin(request, reply))) return;
-      const { periodStart, periodEnd, providerNetRevenueNaira, reference } = request.body || {};
+      const { periodStart, periodEnd, periodLabel, providerNetRevenueNaira, reference } = request.body || {};
       const result = await reconcileAdRevenueBatch({
         periodStart,
         periodEnd,
+        periodLabel,
         providerNetRevenueNaira,
         reconciledBy: request.user._id,
         reference,
@@ -601,6 +1306,7 @@ export default async function adminRoutes(fastify) {
       if (search) {
         query.$or = [
           { username: { $regex: search, $options: 'i' } },
+          { 'profile.displayName': { $regex: search, $options: 'i' } },
           { email: { $regex: search, $options: 'i' } },
         ];
       }
@@ -613,9 +1319,25 @@ export default async function adminRoutes(fastify) {
           .sort({ createdAt: -1 }),
         User.countDocuments(query),
       ]);
+      const wallets = users.length
+        ? await Wallet.find({ userId: { $in: users.map((user) => user._id) } }).lean()
+        : [];
+      const walletsByUser = new Map(wallets.map((wallet) => [String(wallet.userId), wallet]));
 
       return sendSuccess(reply, {
-        users,
+        users: users.map((user) => {
+          const wallet = walletsByUser.get(String(user._id));
+          return {
+            ...user.toObject(),
+            wallet: wallet
+              ? {
+                  purchasedCoins: formatDecimal(wallet.purchasedCoins || 0),
+                  promotionalCoins: formatDecimal(wallet.promotionalCoins || 0),
+                  creatorAvailableNaira: formatDecimal(wallet.availableCreatorEarnings || 0),
+                }
+              : { purchasedCoins: 0, promotionalCoins: 0, creatorAvailableNaira: 0 },
+          };
+        }),
         pagination: {
           page: p,
           limit: l,
@@ -650,6 +1372,46 @@ export default async function adminRoutes(fastify) {
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to fetch user details', 500, error.message);
+    }
+  });
+
+  fastify.patch('/users/:userId', async (request, reply) => {
+    try {
+      const { role, isActive, isVerifiedCreator } = request.body || {};
+      if (role !== undefined && !['USER', 'CREATOR', 'ADMIN'].includes(String(role).toUpperCase())) {
+        return sendError(reply, 'Role must be USER, CREATOR, or ADMIN.', 400);
+      }
+      if (isActive !== undefined && typeof isActive !== 'boolean') {
+        return sendError(reply, 'isActive must be a boolean.', 400);
+      }
+      if (isVerifiedCreator !== undefined && typeof isVerifiedCreator !== 'boolean') {
+        return sendError(reply, 'isVerifiedCreator must be a boolean.', 400);
+      }
+      const user = await User.findById(request.params.userId);
+      if (!user) return sendError(reply, 'User not found', 404);
+      if (role !== undefined) user.role = String(role).toUpperCase();
+      if (isActive !== undefined) user.isActive = isActive;
+      await user.save();
+
+      if (isVerifiedCreator !== undefined) {
+        await Creator.findOneAndUpdate(
+          { userId: user._id },
+          {
+            $set: {
+              isVerified: isVerifiedCreator,
+              applicationStatus: isVerifiedCreator ? 'APPROVED' : 'PENDING',
+            },
+          }
+        );
+        if (isVerifiedCreator && user.role === 'USER') {
+          user.role = 'CREATOR';
+          await user.save();
+        }
+      }
+      return sendSuccess(reply, user, 'User updated successfully');
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to update user', 400, error.message);
     }
   });
 
@@ -872,6 +1634,50 @@ export default async function adminRoutes(fastify) {
     }
   });
 
+  fastify.patch('/series/:id', async (request, reply) => {
+    try {
+      const { isPublished, isFeatured, isFlagged } = request.body || {};
+      if (
+        (isPublished !== undefined && typeof isPublished !== 'boolean') ||
+        (isFeatured !== undefined && typeof isFeatured !== 'boolean') ||
+        (isFlagged !== undefined && typeof isFlagged !== 'boolean')
+      ) {
+        return sendError(reply, 'Series moderation fields must be booleans.', 400);
+      }
+      const series = await Series.findById(request.params.id);
+      if (!series) return sendError(reply, 'Series not found', 404);
+      if (isPublished !== undefined) series.isPublished = isPublished;
+      if (isFeatured !== undefined) series.isFeatured = isFeatured;
+      if (isFlagged !== undefined) series.isFlagged = isFlagged;
+      await series.save();
+      return sendSuccess(reply, series, 'Series moderation updated');
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to update series moderation', 400, error.message);
+    }
+  });
+
+  fastify.patch('/episodes/:id', async (request, reply) => {
+    try {
+      const { isPublished, isFlagged } = request.body || {};
+      if (
+        (isPublished !== undefined && typeof isPublished !== 'boolean') ||
+        (isFlagged !== undefined && typeof isFlagged !== 'boolean')
+      ) {
+        return sendError(reply, 'Episode moderation fields must be booleans.', 400);
+      }
+      const episode = await Episode.findById(request.params.id);
+      if (!episode) return sendError(reply, 'Episode not found', 404);
+      if (isPublished !== undefined) episode.isPublished = isPublished;
+      if (isFlagged !== undefined) episode.isFlagged = isFlagged;
+      await episode.save();
+      return sendSuccess(reply, episode, 'Episode moderation updated');
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to update episode moderation', 400, error.message);
+    }
+  });
+
   fastify.delete('/episodes/:episodeId', async (request, reply) => {
     try {
       if (!(await verifyAdmin(request, reply))) return;
@@ -1004,6 +1810,119 @@ export default async function adminRoutes(fastify) {
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to fetch payouts', 500, error.message);
+    }
+  });
+
+  fastify.patch('/payouts/:transactionId', async (request, reply) => {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const action = String(request.body?.action || request.body?.status || '').toUpperCase();
+      const isApproval = ['APPROVE', 'PAID', 'SUCCESS'].includes(action);
+      const isRejection = ['REJECT', 'REJECTED'].includes(action);
+      if (!isApproval && !isRejection) {
+        await session.abortTransaction();
+        return sendError(reply, 'Action must be APPROVE or REJECT.', 400);
+      }
+      const tx = await Transaction.findOne({
+        _id: request.params.transactionId,
+        type: 'PAYOUT',
+      }).session(session);
+      if (!tx) {
+        await session.abortTransaction();
+        return sendError(reply, 'Withdrawal transaction not found', 404);
+      }
+      if (tx.status !== 'PENDING') {
+        await session.abortTransaction();
+        return sendError(reply, `Transaction is already ${tx.status}`, 400);
+      }
+
+      const payoutAmount = toNum(tx.amount);
+      if (isApproval) {
+        const payoutReference = String(request.body?.payoutReference || request.body?.reference || '').trim();
+        if (!payoutReference) {
+          await session.abortTransaction();
+          return sendError(reply, 'A transfer reference is required to mark a payout paid.', 400);
+        }
+        tx.status = 'SUCCESS';
+        tx.payoutReference = payoutReference;
+        tx.adminNotes = request.body?.notes || '';
+        tx.processedAt = new Date();
+        await tx.save({ session });
+
+        const wallet = await Wallet.findOneAndUpdate(
+          { userId: tx.userId },
+          { $inc: { withdrawnCreatorEarnings: tx.amount, totalWithdrawn: tx.amount } },
+          { session, new: true }
+        );
+        if (!wallet) throw new Error('Creator wallet was not found for this payout.');
+        const earnings = await CreatorEarning.find({
+          userId: tx.userId,
+          $or: [
+            { status: 'AVAILABLE' },
+            { status: 'PENDING', availableCreatorAmountNaira: { $gt: 0 } },
+          ],
+        })
+          .sort({ createdAt: 1 })
+          .session(session);
+        let remainingToMark = payoutAmount;
+        for (const earning of earnings) {
+          if (remainingToMark <= 0.001) break;
+          const recordedAvailable = toNum(earning.availableCreatorAmountNaira);
+          const available =
+            recordedAvailable > 0
+              ? recordedAvailable
+              : earning.status === 'AVAILABLE'
+                ? Math.max(
+                    0,
+                    toNum(earning.creatorAmountNaira) - toNum(earning.withdrawnCreatorAmountNaira)
+                  )
+                : 0;
+          if (available <= 0) continue;
+          const withdrawn = Math.min(available, remainingToMark);
+          earning.availableCreatorAmountNaira = decimal(available - withdrawn);
+          earning.withdrawnCreatorAmountNaira = decimal(
+            toNum(earning.withdrawnCreatorAmountNaira) + withdrawn
+          );
+          earning.withdrawnAt = new Date();
+          earning.payoutTransactionId = tx._id;
+          if (earning.status === 'AVAILABLE' && available - withdrawn <= 0.001) {
+            earning.status = 'WITHDRAWN';
+          }
+          await earning.save({ session });
+          remainingToMark -= withdrawn;
+        }
+      } else {
+        const reason = String(request.body?.reason || 'Declined by administration').trim();
+        tx.status = 'REJECTED';
+        tx.adminNotes = reason;
+        tx.processedAt = new Date();
+        await tx.save({ session });
+        const wallet = await Wallet.findOneAndUpdate(
+          { userId: tx.userId },
+          { $inc: { availableCreatorEarnings: tx.amount, lockedEarnings: tx.amount } },
+          { session, new: true }
+        );
+        if (!wallet) throw new Error('Creator wallet was not found for this payout.');
+      }
+      await session.commitTransaction();
+      createNotification({
+        userId: tx.userId,
+        type: isApproval ? 'PAYOUT_COMPLETED' : 'SYSTEM',
+        title: isApproval ? 'Withdrawal Processed' : 'Withdrawal Request Declined',
+        message: isApproval
+          ? `Your withdrawal of ₦${formatDecimal(payoutAmount)} has been paid.`
+          : `Your withdrawal was rejected: ${tx.adminNotes}`,
+        targetUrl: '#wallet',
+        dedupeKey: `admin-payout-${tx._id}-${tx.status}`,
+      }).catch((error) => fastify.log.error(error));
+      return sendSuccess(reply, tx, isApproval ? 'Payout marked paid' : 'Payout rejected');
+    } catch (error) {
+      if (session.inTransaction()) await session.abortTransaction();
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to update payout', 500, error.message);
+    } finally {
+      await session.endSession();
     }
   });
 

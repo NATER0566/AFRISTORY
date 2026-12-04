@@ -67,14 +67,19 @@ export async function verifyAuth(request, reply) {
 }
 
 export async function verifyAdmin(request, reply) {
+  if (request.adminAuthorized === true) return true;
   if (!(await verifyAuth(request, reply))) return false;
 
-  if (!request.user || request.user.role !== 'ADMIN') {
+  if (
+    !request.user ||
+    (request.user.isAdmin !== true && String(request.user.role || '').toLowerCase() !== 'admin')
+  ) {
     console.warn(`[MIDDLEWARE_ADMIN_FORBIDDEN] User ${request.user?.email} (Role: ${request.user?.role}) attempted to access admin route ${request.url}`);
     if (reply.sent) return false;
     sendError(reply, 'Forbidden - admin access required', 403);
     return false;
   }
+  request.adminAuthorized = true;
   return true;
 }
 

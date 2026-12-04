@@ -16,6 +16,8 @@ const notificationSchema = new mongoose.Schema(
         'LIKE',
         'SERIES_UPDATED',
         'PAYOUT_READY',
+        'PAYOUT_COMPLETED',
+        'PAYOUT_REJECTED',
         'SUBSCRIPTION_EXPIRING',
         'NEW_FOLLOWER',
         'REWARD_AVAILABLE',
@@ -24,6 +26,8 @@ const notificationSchema = new mongoose.Schema(
         'NEW_EPISODE_UNLOCK',
         'PAYMENT_SUCCESS',  // NEW: Copilot found this was missing
         'CREATOR_VERIFIED', // NEW: Copilot found this was missing
+        'CREATOR_REJECTED',
+        'ACCOUNT_SUSPENDED',
         'SYSTEM',
       ],
       required: true,

@@ -263,6 +263,14 @@ const seriesSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isFeatured: {
+      type: Boolean,
+      default: false,
+    },
+    isFlagged: {
+      type: Boolean,
+      default: false,
+    },
     isPremiumExclusive: {
       type: Boolean,
       default: false,
@@ -329,6 +337,7 @@ seriesSchema.pre('save', async function () {
 
 // Index for better query performance
 seriesSchema.index({ creatorId: 1, status: 1 });
+seriesSchema.index({ isPublished: 1, isFeatured: -1, createdAt: -1 });
 seriesSchema.index({ title: 'text', description: 'text', tags: 'text' });
 
 export default mongoose.model('Series', seriesSchema);

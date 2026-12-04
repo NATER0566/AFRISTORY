@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import Notification from '../models/Notification.js';
 import AdRewardBatch from '../models/AdRevenueBatch.js';
 import AdRewardSession from '../models/AdRewardSession.js';
 import CoinLot from '../models/CoinLot.js';
@@ -890,6 +891,7 @@ export async function unlockEpisode({
 export async function reconcileAdRevenueBatch({
   periodStart,
   periodEnd,
+  periodLabel = '',
   providerNetRevenueNaira,
   reconciledBy,
   reference = generateReference('ADREV'),
@@ -940,7 +942,10 @@ export async function reconcileAdRevenueBatch({
           reference,
           periodStart: start,
           periodEnd: end,
+          periodLabel: String(periodLabel || '').trim(),
           providerNetRevenueNaira: decimal(revenue),
+          creatorShareNaira: decimal(money(revenue * 0.4)),
+          platformShareNaira: decimal(money(revenue - money(revenue * 0.4))),
           perCompletionRevenueNaira: decimal(revenue / completions.length),
           eligibleCompletionCount: completions.length,
           completions: batchCompletions,
@@ -972,8 +977,25 @@ export async function reconcileAdRevenueBatch({
       ],
     }).session(session);
     let promotedCount = 0;
+    const notifiedUsers = new Set();
     for (const earning of pendingEarnings) {
-      if (await reconcileEarningForAds(earning, session, batch._id)) promotedCount += 1;
+      if (await reconcileEarningForAds(earning, session, batch._id)) {
+        promotedCount += 1;
+        notifiedUsers.add(String(earning.userId));
+      }
+    }
+    if (notifiedUsers.size) {
+      await Notification.create(
+        [...notifiedUsers].map((userId) => ({
+          userId,
+          type: 'REWARD_EARNED',
+          title: 'Ad revenue reconciled',
+          message: 'Your eligible creator earnings are now available for withdrawal.',
+          targetUrl: '#wallet',
+          dedupeKey: `ad-reconciliation-${batch._id}-${userId}`,
+        })),
+        { session }
+      );
     }
     return { duplicate: false, batch, promotedCount };
   }, existingSession);

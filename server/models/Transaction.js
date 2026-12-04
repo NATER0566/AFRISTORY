@@ -68,6 +68,9 @@ const transactionSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    adminNotes: { type: String, default: '' },
+    payoutReference: { type: String, default: null },
+    processedAt: { type: Date, default: null },
     status: {
       type: String,
       enum: ['PENDING', 'SUCCESS', 'FAILED', 'REJECTED'],

@@ -125,6 +125,10 @@ const episodeSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isFlagged: {
+      type: Boolean,
+      default: false,
+    },
     publishedAt: {
       type: Date,
       default: null,

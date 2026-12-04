@@ -47,20 +47,10 @@ function refreshAdsBridge() {
 /* ADMIN VISIBILITY CHECKER */
 /* ============================================================================ */
 function applyAdminVisibility() {
-    let isAdmin = false;
-
-    if (state.user && String(state.user.role).toUpperCase() === 'ADMIN') {
-        isAdmin = true;
-    } else {
-        try {
-            const token = localStorage.getItem('token');
-            if (token) {
-                const payload = JSON.parse(atob(token.split('.')[1]));
-                const role = payload.role || (payload.user && payload.user.role);
-                if (role && String(role).toUpperCase() === 'ADMIN') isAdmin = true;
-            }
-        } catch (e) {}
-    }
+    const isAdmin = Boolean(
+        state.user &&
+        (state.user.isAdmin === true || String(state.user.role || '').toLowerCase() === 'admin')
+    );
 
     const desktopBtn = $('#desktop-admin-btn');
     if (desktopBtn) {
@@ -79,7 +69,7 @@ function applyAdminVisibility() {
 /* FRONTEND ERROR LOGGING TO RENDER BACKEND */
 /* ============================================================================ */
 async function logFrontendError(type, message, stack) {
-    if (!state.user) return;
+    if (!state.user || !(state.user.isAdmin === true || String(state.user.role || '').toLowerCase() === 'admin')) return;
     try {
         console.error(`[Frontend Error Caught]: ${type} - ${message}`);
         await fetch('/api/admin/log-client-error', {
@@ -2411,7 +2401,7 @@ function injectCreatorForm(existingBrandName = '', rejectionReason = '') {
         </form>
     `;
 
-    $('#become-creator-form').addEventListener('submit', handleCreatorSubmit);
+    $('#become-creator-form')?.addEventListener('submit', handleCreatorSubmit);
 }
 
 /* ============================================================================ */

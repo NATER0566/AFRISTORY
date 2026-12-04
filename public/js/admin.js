@@ -10,6 +10,16 @@ const swalConfig = {
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+const formatNaira = value => value === null || value === undefined
+    ? 'Not tracked'
+    : `₦${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const numberValue = value => Number(value || 0).toLocaleString();
+let usersPage = 1;
+let usersTotalPages = 1;
+let contentSearchTimer = null;
 
 function getAuthHeaders() {
     const headers = { 'Content-Type': 'application/json' };
@@ -104,24 +114,59 @@ async function uploadToCloudinary(file, type) {
 // DATA LOADERS
 // ============================================================================
 window.loadDashboardStats = async function() {
-    const data = await adminApi('/dashboard/stats');
+    const data = await adminApi('/overview');
     if (!data) return;
 
     const grid = $('#stats-grid');
-    if (!grid) return;
-
-    grid.innerHTML = `
-        <div class="card"><h3>Total Users</h3><p>${(data.totalUsers || 0).toLocaleString()}</p></div>
-        <div class="card"><h3>Verified Creators</h3><p>${(data.totalCreators || 0).toLocaleString()}</p></div>
-        <div class="card"><h3>Total Episodes</h3><p>${(data.totalEpisodes || 0).toLocaleString()}</p></div>
-        <div class="card"><h3>Total Transaction Vol</h3><p>₦${(data.totalVolume || 0).toLocaleString()}</p></div>
-        <div class="card" style="border-left: 4px solid #e74c3c;">
-            <h3>Pending Reports</h3><p>${data.pendingReports || 0}</p>
-        </div>
-        <div class="card" style="border-left: 4px solid #d4a017;">
-            <h3>Pending Payouts</h3><p>${data.pendingPayouts || 0}</p>
-        </div>
-    `;
+    const revenueGrid = $('#revenue-grid');
+    const pipelineGrid = $('#pipeline-grid');
+    const g = data.growth || {};
+    const r = data.revenue || {};
+    const p = data.promotionalPipeline || {};
+    if (grid) {
+        grid.innerHTML = [
+            ['Registered Users', numberValue(g.totalUsers)],
+            ['New Users · 24h / 7d / 30d', `${numberValue(g.newUsers24h)} / ${numberValue(g.newUsers7d)} / ${numberValue(g.newUsers30d)}`],
+            ['Active Creators', numberValue(g.activeCreators)],
+            ['Verified Creators', numberValue(g.verifiedCreators)],
+            ['Admin Accounts', numberValue(g.adminAccounts)],
+            ['Suspended Accounts', numberValue(g.suspendedAccounts)],
+            ['Series', numberValue(g.totalSeries)],
+            ['Episodes · Free / Locked', `${numberValue(g.freeEpisodes)} / ${numberValue(g.coinLockedEpisodes)}`],
+            ['Video Views', numberValue(g.totalVideoViews)],
+            ['Unlocks · Purchased / Promo / Ad / VIP', `${numberValue(g.purchasedCoinUnlocks)} / ${numberValue(g.promotionalCoinUnlocks)} / ${numberValue(g.directWatchAdUnlocks)} / ${numberValue(g.vipCreditUnlocks)}`],
+            ['Follows / Active Subscriptions', `${numberValue(g.totalFollows)} / ${numberValue(g.activeSubscriptions)}`],
+            ['Unread Notifications', numberValue(g.activeNotifications)]
+        ].map(([label, value]) => `<div class="card"><h3>${label}</h3><p>${escapeHtml(value)}</p></div>`).join('');
+    }
+    if (revenueGrid) {
+        revenueGrid.innerHTML = [
+            ['Purchased Coin Gross', formatNaira(r.purchasedCoinGrossNaira)],
+            ['Purchased Coin Creator Liability', formatNaira(r.purchasedCoinCreatorLiabilityNaira)],
+            ['Purchased Coin Processing Fees', formatNaira(r.purchasedCoinProcessingFeesNaira)],
+            ['Purchased Coin Platform Net', formatNaira(r.purchasedCoinPlatformNetNaira)],
+            ['Reconciled Promo Ad Gross', formatNaira(r.promoAdReconciledGrossNaira)],
+            ['Promo Creator Share · 40%', formatNaira(r.promoAdCreatorShareNaira)],
+            ['Promo Platform Share · 60%', formatNaira(r.promoAdPlatformShareNaira)],
+            ['Banner Ad Revenue', r.bannerAdsTracked ? formatNaira(r.bannerAdRevenueNaira) : 'Not tracked'],
+            ['Total Platform Revenue', formatNaira(r.totalPlatformRevenueNaira)]
+        ].map(([label, value]) => `<div class="card"><h3>${label}</h3><p>${escapeHtml(value)}</p></div>`).join('');
+    }
+    if (pipelineGrid) {
+        pipelineGrid.innerHTML = [
+            ['Verified Reward Ads', numberValue(p.verifiedRewardAdsCount)],
+            ['Ad-Backed Coins · Issued / Spent', `${numberValue(p.adBackedPromoCoinsIssued)} / ${numberValue(p.adBackedPromoCoinsSpent)}`],
+            ['Unreconciled Promo Unlock Coins', numberValue(p.unreconciledPromoUnlockCoins)],
+            ['Unreconciled Direct Ad Unlocks', numberValue(p.unreconciledDirectAdUnlocks)],
+            ['Pending Ad Creator Earnings', formatNaira(p.unreconciledAdCreatorEarningsNaira)],
+            ['Unbacked Promo Coins · Issued / Spent', `${numberValue(p.unbackedPromoCoinsIssued)} / ${numberValue(p.unbackedPromoCoinsSpent)}`],
+            ['Unbacked Promo Payout Weight', formatNaira(p.unbackedPromoPayoutWeightNaira)],
+            ['Creator Available', formatNaira(r.totalCreatorAvailableNaira)],
+            ['Pending Withdrawals', formatNaira(r.totalCreatorPendingWithdrawalNaira)],
+            ['Creator Paid Out', formatNaira(r.totalCreatorPaidOutNaira)]
+        ].map(([label, value]) => `<div class="card"><h3>${label}</h3><p>${escapeHtml(value)}</p></div>`).join('');
+    }
+    await loadHealth();
 };
 
 window.loadFinancialConfig = async function() {
@@ -157,6 +202,7 @@ window.loadFinancialConfig = async function() {
     coinBody.querySelectorAll('tr[data-coin-package]').forEach(row => {
         const coinsInput = row.querySelector('[data-field="coins"]');
         const nairaInput = row.querySelector('[data-field="naira"]');
+        if (!coinsInput || !nairaInput) return;
         coinsInput?.addEventListener('input', () => {
             const c = Math.max(1, Math.floor(Number(coinsInput.value) || 0));
             nairaInput.value = String(c * 2);
@@ -177,21 +223,29 @@ async function saveFinancialConfig() {
         const vipPackages = {};
 
         $$('#financial-coin-packages tr[data-coin-package]').forEach(row => {
-            const coins = Math.max(1, Math.floor(Number(row.querySelector('[data-field="coins"]').value) || 0));
-            const naira = Math.max(2, Math.floor(Number(row.querySelector('[data-field="naira"]').value) || coins * 2));
+            const coinsInput = row.querySelector('[data-field="coins"]');
+            const nairaInput = row.querySelector('[data-field="naira"]');
+            const activeInput = row.querySelector('[data-field="active"]');
+            if (!coinsInput || !nairaInput || !activeInput) throw new Error('Coin package form is incomplete.');
+            const coins = Math.max(1, Math.floor(Number(coinsInput.value) || 0));
+            const naira = Math.max(2, Math.floor(Number(nairaInput.value) || coins * 2));
             coinPackages[row.dataset.coinPackage] = {
                 coins,
                 naira,
                 promotionalCoins: 0,
-                active: row.querySelector('[data-field="active"]').checked
+                active: activeInput.checked
             };
         });
 
         $$('#financial-vip-packages tr[data-vip-package]').forEach(row => {
+            const priceInput = row.querySelector('[data-field="purchasedCoinPrice"]');
+            const creditsInput = row.querySelector('[data-field="vipCreditsGranted"]');
+            const activeInput = row.querySelector('[data-field="active"]');
+            if (!priceInput || !creditsInput || !activeInput) throw new Error('VIP package form is incomplete.');
             vipPackages[row.dataset.vipPackage] = {
-                purchasedCoinPrice: Math.max(0, Math.floor(Number(row.querySelector('[data-field="purchasedCoinPrice"]').value) || 0)),
-                vipCreditsGranted: Math.max(0, Math.floor(Number(row.querySelector('[data-field="vipCreditsGranted"]').value) || 0)),
-                active: row.querySelector('[data-field="active"]').checked
+                purchasedCoinPrice: Math.max(0, Math.floor(Number(priceInput.value) || 0)),
+                vipCreditsGranted: Math.max(0, Math.floor(Number(creditsInput.value) || 0)),
+                active: activeInput.checked
             };
         });
 
@@ -224,6 +278,7 @@ async function reconcileAdRevenue(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const submitBtn = form.querySelector('button[type="submit"]');
+    if (!submitBtn) throw new Error('Reconciliation submit button is missing.');
     const originalText = submitBtn ? submitBtn.textContent : '';
 
     const values = new FormData(form);
@@ -243,6 +298,13 @@ async function reconcileAdRevenue(event) {
         }
         return;
     }
+    const netRevenue = Number(values.get('providerNetRevenueNaira'));
+    if (!Number.isFinite(netRevenue) || netRevenue < 0) {
+        if (window.Swal) {
+            Swal.fire({ title: 'Invalid Revenue', text: 'Enter a non-negative reconciled net revenue amount.', icon: 'warning', ...swalConfig });
+        }
+        return;
+    }
 
     if (submitBtn) {
         submitBtn.disabled = true;
@@ -250,16 +312,17 @@ async function reconcileAdRevenue(event) {
     }
 
     try {
-        const result = await adminApi('/ad-revenue/reconcile', 'POST', {
+        const result = await adminApi('/reconcile-promo-ads', 'POST', {
             periodStart: startDate.toISOString(),
             periodEnd: endDate.toISOString(),
-            providerNetRevenueNaira: Number(values.get('providerNetRevenueNaira')),
+            providerNetRevenueNaira: netRevenue,
+            periodLabel: String(values.get('periodLabel') || '').trim(),
             reference: String(values.get('reference') || '').trim() || undefined
         });
 
         if (result) {
             form.reset();
-            loadDashboardStats();
+            await Promise.all([loadDashboardStats(), loadReconciliation()]);
             if (window.Swal) {
                 Swal.fire({
                     title: 'Reconciled',
@@ -277,22 +340,109 @@ async function reconcileAdRevenue(event) {
     }
 }
 
+async function loadReconciliationPreview() {
+    const form = $('#live-reconciliation-form');
+    const preview = $('#reconciliation-preview');
+    const creatorsBody = $('#reconciliation-creators-tbody');
+    if (!form || !preview) return;
+    const values = new FormData(form);
+    const start = values.get('periodStart');
+    const end = values.get('periodEnd');
+    const amount = values.get('providerNetRevenueNaira');
+    const params = new URLSearchParams();
+    if (start) params.set('periodStart', new Date(start).toISOString());
+    if (end) params.set('periodEnd', new Date(end).toISOString());
+    if (amount !== '') params.set('providerNetRevenueNaira', amount);
+    preview.textContent = 'Loading eligible Robins Ads sessions...';
+    const data = await adminApi(`/reconciliation/preview?${params}`);
+    if (!data) {
+        preview.textContent = 'Preview could not be loaded.';
+        return;
+    }
+    const providerGross = data.providerNetRevenueNaira === null ? 'Enter net revenue to calculate shares.' : formatNaira(data.providerNetRevenueNaira);
+    const creatorShare = data.creatorShareNaira === null ? '—' : formatNaira(data.creatorShareNaira);
+    const platformShare = data.platformShareNaira === null ? '—' : formatNaira(data.platformShareNaira);
+    preview.innerHTML = `
+        <strong>${numberValue(data.eligibleCompletionCount)} eligible ad sessions</strong>
+        (${numberValue(data.eligiblePromoRewardCount)} promo rewards, ${numberValue(data.eligibleDirectUnlockCount)} direct unlocks).
+        <br>Net revenue: ${escapeHtml(providerGross)} · Creator 40%: ${escapeHtml(creatorShare)} · AfriStory 60%: ${escapeHtml(platformShare)}
+        <br>${numberValue(data.pendingCreatorEarningsCount)} pending creator earning records will be evaluated at reconciliation.
+    `;
+    if (creatorsBody) {
+        creatorsBody.innerHTML = data.eligibleCreatorBreakdown?.length
+            ? data.eligibleCreatorBreakdown.map(creator => `
+                <tr><td>${escapeHtml(creator.creatorName)}</td><td>${numberValue(creator.pendingEarningsCount)}</td>
+                <td>${formatNaira(creator.pendingCreatorNaira)}</td><td>${numberValue(creator.eligibleDirectUnlocks)}</td></tr>
+            `).join('')
+            : '<tr><td colspan="4" class="empty-state">No creator earnings are currently pending reconciliation.</td></tr>';
+    }
+}
+
+async function loadReconciliationHistory() {
+    const tbody = $('#reconciliation-history-tbody');
+    if (!tbody) return;
+    const data = await adminApi('/reconciliation/history?limit=50');
+    if (!data || !Array.isArray(data.batches) || !data.batches.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No reconciliation batches found.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = data.batches.map(batch => `
+        <tr><td>${escapeHtml(batch.periodLabel || batch.reference)}</td>
+        <td>${new Date(batch.periodStart).toLocaleDateString()} – ${new Date(batch.periodEnd).toLocaleDateString()}</td>
+        <td>${numberValue(batch.eligibleCompletionCount)}</td>
+        <td>${formatNaira(batch.providerNetRevenueNaira)}</td>
+        <td>${formatNaira(batch.creatorShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.4)}</td>
+        <td>${formatNaira(batch.platformShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.6)}</td>
+        <td>${new Date(batch.createdAt).toLocaleString()}</td></tr>
+    `).join('');
+}
+
+window.loadReconciliation = async function() {
+    await Promise.all([loadReconciliationPreview(), loadReconciliationHistory()]);
+};
+
 window.loadUsers = async function() {
     const tbody = $('#users-tbody');
     if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Loading users...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Loading users...</td></tr>';
 
-    const data = await adminApi('/users?limit=50');
-    if (!data || !data.users || !data.users.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No users found.</td></tr>';
+    const params = new URLSearchParams({ page: String(usersPage), limit: '25' });
+    const search = $('#user-search')?.value?.trim();
+    const role = $('#user-role-filter')?.value;
+    if (search) params.set('search', search);
+    if (role) params.set('role', role);
+    const data = await adminApi(`/users?${params}`);
+    if (!data) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Unable to load users.</td></tr>';
+        return;
+    }
+    if (!Array.isArray(data.users) || !data.users.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No users found.</td></tr>';
         return;
     }
 
+    usersTotalPages = Math.max(1, Number(data.pagination?.pages) || 1);
+    const pageLabel = $('#users-page');
+    if (pageLabel) pageLabel.textContent = `Page ${usersPage} of ${usersTotalPages} · ${numberValue(data.pagination?.total)} users`;
+    const prev = $('#users-prev');
+    const next = $('#users-next');
+    if (prev) prev.disabled = usersPage <= 1;
+    if (next) next.disabled = usersPage >= usersTotalPages;
     tbody.innerHTML = data.users.map(user => `
         <tr>
-            <td><strong>${user.username || 'Unknown'}</strong></td>
-            <td>${user.email || 'No email'}</td>
-            <td>${user.role || 'USER'}</td>
+            <td><strong>${escapeHtml(user.profile?.displayName || user.username || 'Unknown')}</strong><br><small>@${escapeHtml(user.username || '')}</small></td>
+            <td>${escapeHtml(user.email || 'No email')}</td>
+            <td>
+                <select data-action="change-role" data-id="${escapeHtml(user._id)}" aria-label="Change role">
+                    <option value="USER" ${String(user.role).toUpperCase() === 'USER' ? 'selected' : ''}>Viewer</option>
+                    <option value="CREATOR" ${String(user.role).toUpperCase() === 'CREATOR' ? 'selected' : ''}>Creator</option>
+                    <option value="ADMIN" ${String(user.role).toUpperCase() === 'ADMIN' ? 'selected' : ''}>Admin</option>
+                </select>
+                ${String(user.role).toUpperCase() === 'CREATOR' ? `<button class="btn" data-action="verify-user-creator" data-id="${escapeHtml(user._id)}" data-verified="true">Verify badge</button>` : ''}
+            </td>
+            <td>${numberValue(user.wallet?.purchasedCoins)}</td>
+            <td>${numberValue(user.wallet?.promotionalCoins)}</td>
+            <td>${formatNaira(user.wallet?.creatorAvailableNaira)}</td>
             <td><span class="badge badge-${user.isActive ? 'active' : 'suspended'}">${user.isActive ? 'Active' : 'Suspended'}</span></td>
             <td class="action-cell">
                 ${user.isActive
@@ -407,20 +557,97 @@ window.loadPayouts = async function() {
     }
     tbody.innerHTML = data.payouts.map(tx => `
         <tr>
-            <td>${tx.userId?.email || 'N/A'}</td>
-            <td><strong style="color:#2ecc71;">₦${Number(tx.amount || 0).toLocaleString()}</strong></td>
+            <td>${escapeHtml(tx.userId?.email || 'N/A')}</td>
+            <td><strong style="color:#2ecc71;">${formatNaira(tx.amount)}</strong></td>
             <td>
-                ${tx.metadata?.bankName || 'Wallet'}
-                ${tx.metadata?.accountName ? `<br><small style="color:#ddd;">${tx.metadata.accountName}</small>` : ''}
-                <br><small style="color:#aaa;">${tx.metadata?.accountNumber || ''}</small>
+                ${escapeHtml(tx.metadata?.bankName || 'Wallet')}
+                ${tx.metadata?.accountName ? `<br><small style="color:#ddd;">${escapeHtml(tx.metadata.accountName)}</small>` : ''}
+                <br><small style="color:#aaa;">${escapeHtml(tx.metadata?.accountNumber || '')}</small>
             </td>
             <td><span class="badge badge-pending">Pending Transfer</span></td>
             <td class="action-cell">
-                <button class="btn btn-success" data-action="process-payout" data-id="${tx._id}" data-process="approve">Mark Paid</button>
-                <button class="btn btn-danger" data-action="process-payout" data-id="${tx._id}" data-process="reject">Decline</button>
+                <button class="btn btn-success" data-action="process-payout" data-id="${escapeHtml(tx._id)}" data-process="approve">Approve &amp; Mark Paid</button>
+                <button class="btn btn-danger" data-action="process-payout" data-id="${escapeHtml(tx._id)}" data-process="reject">Reject</button>
             </td>
         </tr>
     `).join('');
+};
+
+window.loadPayoutAccounts = async function() {
+    const tbody = $('#payout-accounts-tbody');
+    if (!tbody) return;
+    const accounts = await adminApi('/payout-accounts');
+    if (!Array.isArray(accounts) || !accounts.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No creator bank accounts on file.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = accounts.map(item => {
+        const account = item.bankAccount || {};
+        const status = String(account.payoutStatus || 'PENDING').toUpperCase();
+        return `<tr>
+            <td>${escapeHtml(item.creatorName || item.user?.username || 'Creator')}</td>
+            <td>${escapeHtml(item.user?.email || 'N/A')}</td>
+            <td>${escapeHtml(account.bankName || 'Not provided')}</td>
+            <td>${escapeHtml(account.accountName || 'Not provided')}</td>
+            <td>${escapeHtml(account.accountNumber || 'Not provided')}</td>
+            <td><span class="badge badge-${status === 'VERIFIED' ? 'active' : status === 'REJECTED' ? 'suspended' : 'pending'}">${escapeHtml(status)}</span></td>
+            <td class="action-cell">
+                <button class="btn btn-success" data-action="payout-account" data-id="${escapeHtml(item.creatorId)}" data-status="VERIFIED">Verify</button>
+                <button class="btn btn-danger" data-action="payout-account" data-id="${escapeHtml(item.creatorId)}" data-status="REJECTED">Reject</button>
+            </td></tr>`;
+    }).join('');
+};
+
+window.loadContent = async function() {
+    const seriesBody = $('#series-tbody');
+    const episodesBody = $('#episodes-tbody');
+    if (!seriesBody || !episodesBody) return;
+    const search = $('#content-search')?.value?.trim();
+    const params = new URLSearchParams({ limit: '50' });
+    if (search) params.set('search', search);
+    const data = await adminApi(`/content?${params}`);
+    if (!data) return;
+    seriesBody.innerHTML = data.series?.length ? data.series.map(series => `
+        <tr><td>${escapeHtml(series.title)}</td><td>${escapeHtml(series.creatorId?.brandName || series.creatorId?.penName || 'Unknown')}</td>
+        <td>${numberValue(series.totalViews)}</td><td>${series.isPublished ? 'Published' : 'Unpublished'}</td>
+        <td>${series.isFeatured ? 'Yes' : 'No'}</td><td class="action-cell">
+            <button class="btn" data-action="toggle-series-publish" data-id="${escapeHtml(series._id)}" data-published="${!series.isPublished}">${series.isPublished ? 'Unpublish' : 'Publish'}</button>
+            <button class="btn" data-action="toggle-series-featured" data-id="${escapeHtml(series._id)}" data-featured="${!series.isFeatured}">${series.isFeatured ? 'Unfeature' : 'Feature'}</button>
+        </td></tr>`).join('') : '<tr><td colspan="6" class="empty-state">No series found.</td></tr>';
+    episodesBody.innerHTML = data.episodes?.length ? data.episodes.map(episode => `
+        <tr><td>${escapeHtml(episode.title)}</td><td>${escapeHtml(episode.seriesId?.title || 'Unknown')}<br><small>${escapeHtml(episode.seriesId?.creatorId?.brandName || episode.seriesId?.creatorId?.penName || '')}</small></td>
+        <td>${numberValue(episode.totalViews)}</td><td>${numberValue(episode.totalUnlocks)}</td>
+        <td>${numberValue(episode.coinCost)}</td><td>${episode.isPublished ? 'Published' : 'Unpublished'}</td>
+        <td class="action-cell">
+            <button class="btn" data-action="toggle-episode-publish" data-id="${escapeHtml(episode._id)}" data-published="${!episode.isPublished}">${episode.isPublished ? 'Unpublish' : 'Publish'}</button>
+            <button class="btn btn-danger" data-action="delete-episode" data-id="${escapeHtml(episode._id)}">Delete</button>
+        </td></tr>`).join('') : '<tr><td colspan="7" class="empty-state">No episodes found.</td></tr>';
+};
+
+window.loadLedger = async function() {
+    const tbody = $('#ledger-tbody');
+    if (!tbody) return;
+    const entries = await adminApi('/ledger');
+    if (!Array.isArray(entries) || !entries.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No ledger transactions found.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = entries.map(entry => `
+        <tr><td>${entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '—'}</td>
+        <td>${escapeHtml(entry.type || '')}<br><small>${escapeHtml(entry.source || '')}</small></td>
+        <td>${escapeHtml(entry.description || '')}</td><td>${escapeHtml(entry.user?.username || entry.user?.email || 'Platform')}</td>
+        <td style="color:${Number(entry.amount) < 0 ? '#e74c3c' : '#2ecc71'}">${Number(entry.amount) < 0 ? '−' : '+'}${formatNaira(entry.unit === 'NGN' ? Math.abs(Number(entry.amount)) : null)}${entry.unit === 'coins' ? ` ${numberValue(Math.abs(Number(entry.amount)))} coins` : ''}</td>
+        <td>${escapeHtml(entry.status || '')}</td></tr>`).join('');
+};
+
+window.loadHealth = async function() {
+    const overviewHealth = $('#health-summary');
+    const ledgerHealth = $('#ledger-health');
+    const health = await adminApi('/health');
+    if (!health) return;
+    const text = `MongoDB ${health.database?.status || 'unknown'} · uptime ${Math.floor(Number(health.uptimeSeconds) / 3600)}h ${Math.floor((Number(health.uptimeSeconds) % 3600) / 60)}m · checked ${new Date(health.checkedAt).toLocaleTimeString()}`;
+    if (overviewHealth) overviewHealth.textContent = text;
+    if (ledgerHealth) ledgerHealth.textContent = text;
 };
 
 // ============================================================================
@@ -428,6 +655,7 @@ window.loadPayouts = async function() {
 // ============================================================================
 document.addEventListener('click', async event => {
     try {
+        if (!(event.target instanceof Element)) return;
         // Toggle User Status
         const toggleUserBtn = event.target.closest('[data-action="toggle-user"]');
         if (toggleUserBtn) {
@@ -444,6 +672,14 @@ document.addEventListener('click', async event => {
             if (!isConfirmed) return;
             const res = await adminApi(`/users/${userId}/${action}`, 'PUT');
             if (res) loadUsers();
+        }
+
+        const verifyUserCreatorBtn = event.target.closest('[data-action="verify-user-creator"]');
+        if (verifyUserCreatorBtn) {
+            const res = await adminApi(`/users/${verifyUserCreatorBtn.dataset.id}`, 'PATCH', {
+                isVerifiedCreator: verifyUserCreatorBtn.dataset.verified === 'true'
+            });
+            if (res) await loadUsers();
         }
 
         // Approve Creator
@@ -548,24 +784,95 @@ document.addEventListener('click', async event => {
             });
             if (!result.isConfirmed || !result.value) return;
             const payload = isApprove ? { payoutReference: result.value } : { reason: result.value };
-            const res = await adminApi(`/payouts/${id}/${action}`, 'PUT', payload);
+            const res = await adminApi(`/payouts/${id}`, 'PATCH', {
+                action: isApprove ? 'APPROVE' : 'REJECT',
+                ...(isApprove ? { payoutReference: result.value } : { reason: result.value })
+            });
             if (res) {
-                Swal.fire({ title: 'Success', text: `Payout ${action}d successfully.`, icon: 'success', ...swalConfig });
-                loadPayouts();
-                loadDashboardStats();
+                Swal.fire({ title: 'Success', text: isApprove ? 'Payout marked paid.' : 'Payout rejected.', icon: 'success', ...swalConfig });
+                await Promise.all([loadPayouts(), loadDashboardStats()]);
             }
+        }
+
+        const payoutAccountBtn = event.target.closest('[data-action="payout-account"]');
+        if (payoutAccountBtn) {
+            const status = payoutAccountBtn.dataset.status;
+            const result = await Swal.fire({
+                title: `${status === 'VERIFIED' ? 'Verify' : 'Reject'} payout account?`,
+                input: status === 'REJECTED' ? 'text' : undefined,
+                inputLabel: status === 'REJECTED' ? 'Reason (optional)' : undefined,
+                showCancelButton: true,
+                ...swalConfig
+            });
+            if (!result.isConfirmed) return;
+            const res = await adminApi(`/creators/${payoutAccountBtn.dataset.id}/payout-account`, 'PATCH', {
+                status,
+                reason: result.value || ''
+            });
+            if (res) await loadPayoutAccounts();
+        }
+
+        const seriesPublishBtn = event.target.closest('[data-action="toggle-series-publish"]');
+        const seriesFeaturedBtn = event.target.closest('[data-action="toggle-series-featured"]');
+        if (seriesPublishBtn || seriesFeaturedBtn) {
+            const button = seriesPublishBtn || seriesFeaturedBtn;
+            const field = seriesPublishBtn ? 'isPublished' : 'isFeatured';
+            const value = button.dataset[seriesPublishBtn ? 'published' : 'featured'] === 'true';
+            const res = await adminApi(`/series/${button.dataset.id}`, 'PATCH', { [field]: value });
+            if (res) await loadContent();
+        }
+
+        const episodePublishBtn = event.target.closest('[data-action="toggle-episode-publish"]');
+        if (episodePublishBtn) {
+            const res = await adminApi(`/episodes/${episodePublishBtn.dataset.id}`, 'PATCH', {
+                isPublished: episodePublishBtn.dataset.published === 'true'
+            });
+            if (res) await loadContent();
+        }
+
+        const deleteEpisodeBtn = event.target.closest('[data-action="delete-episode"]');
+        if (deleteEpisodeBtn) {
+            const confirmation = await Swal.fire({
+                title: 'Delete episode permanently?',
+                text: 'This action cannot be undone.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Delete episode',
+                ...swalConfig
+            });
+            if (!confirmation.isConfirmed) return;
+            const res = await adminApi(`/episodes/${deleteEpisodeBtn.dataset.id}`, 'DELETE');
+            if (res) await loadContent();
         }
     } catch (e) {
         console.error('Click Handler Error:', e);
     }
 });
 
+document.addEventListener('change', async event => {
+    if (!(event.target instanceof Element)) return;
+    const roleSelect = event.target.closest('[data-action="change-role"]');
+    if (roleSelect) {
+        const res = await adminApi(`/users/${roleSelect.dataset.id}`, 'PATCH', { role: roleSelect.value });
+        if (res) await loadUsers();
+    }
+});
+
 document.addEventListener('submit', async event => {
+    if (!(event.target instanceof HTMLFormElement)) return;
+    if (event.target.id === 'live-reconciliation-form') {
+        await reconcileAdRevenue(event);
+        return;
+    }
     // Handle Image Banner Upload
     if (event.target.id === 'image-slide-form') {
         event.preventDefault();
         const form = event.target;
         const btn = form.querySelector('button');
+        if (!btn) {
+            console.error('Image upload button is missing.');
+            return;
+        }
         const originalText = btn.textContent;
         btn.disabled = true;
         btn.textContent = 'Uploading Image...';
@@ -605,6 +912,10 @@ document.addEventListener('submit', async event => {
         event.preventDefault();
         const form = event.target;
         const btn = form.querySelector('button');
+        if (!btn) {
+            console.error('Video upload button is missing.');
+            return;
+        }
         const originalText = btn.textContent;
         btn.disabled = true;
         btn.textContent = 'Uploading Video...';
@@ -648,7 +959,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!response.ok) throw new Error('Not logged in');
         const data = await response.json();
         const user = data.data || data.user || data;
-        if (!user || String(user.role).toUpperCase() !== 'ADMIN') throw new Error('Not an admin');
+        if (!user || !(user.isAdmin === true || String(user.role || '').toLowerCase() === 'admin')) {
+            throw new Error('Not an admin');
+        }
     } catch (error) {
         window.location.replace('/');
         return;
@@ -656,7 +969,31 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const loader = $('#page-loader');
     if (loader) loader.style.display = 'none';
-    loadDashboardStats();
+    await loadDashboardStats();
+    $('#refresh-live-data')?.addEventListener('click', async () => {
+        await Promise.all([loadDashboardStats(), loadLedger(), loadHealth(), loadReconciliation()]);
+    });
     $('#save-financial-config')?.addEventListener('click', saveFinancialConfig);
     $('#ad-revenue-reconcile-form')?.addEventListener('submit', reconcileAdRevenue);
+    $('#preview-reconciliation')?.addEventListener('click', loadReconciliationPreview);
+    $('#user-search')?.addEventListener('input', () => {
+        usersPage = 1;
+        loadUsers();
+    });
+    $('#user-role-filter')?.addEventListener('change', () => {
+        usersPage = 1;
+        loadUsers();
+    });
+    $('#users-prev')?.addEventListener('click', () => {
+        usersPage = Math.max(1, usersPage - 1);
+        loadUsers();
+    });
+    $('#users-next')?.addEventListener('click', () => {
+        usersPage = Math.min(usersTotalPages, usersPage + 1);
+        loadUsers();
+    });
+    $('#content-search')?.addEventListener('input', () => {
+        clearTimeout(contentSearchTimer);
+        contentSearchTimer = setTimeout(loadContent, 250);
+    });
 });
