@@ -46,6 +46,49 @@ function formatWalletSnapshot(wallet, user = null) {
   };
 }
 
+const UNRECONCILED_AD_FILTER = {
+  $nor: [
+    { adReconciled: true },
+    { isReconciled: true },
+    { reconciledAt: { $ne: null } },
+    { payoutStatus: 'RECONCILED' },
+  ],
+};
+
+async function getCreatorUnlockContext(userId) {
+  const creator = await Creator.findOne({ userId }).select('_id').lean();
+  if (!creator) {
+    return { creator: null, scope: null, seriesTitleMap: new Map() };
+  }
+
+  const creatorSeries = await Series.find({ creatorId: creator._id })
+    .select('_id title')
+    .lean();
+  const creatorSeriesIds = creatorSeries.map((s) => s._id);
+  const seriesTitleMap = new Map(creatorSeries.map((s) => [String(s._id), s.title || '']));
+
+  const creatorEpisodeIds = creatorSeriesIds.length
+    ? await Episode.find({ seriesId: { $in: creatorSeriesIds } }).distinct('_id')
+    : [];
+
+  const orClauses = [{ creatorId: creator._id }];
+  if (creatorSeriesIds.length) {
+    orClauses.push({ seriesId: { $in: creatorSeriesIds } });
+  }
+  if (creatorEpisodeIds.length) {
+    orClauses.push({ episodeId: { $in: creatorEpisodeIds } });
+  }
+
+  return {
+    creator,
+    scope: {
+      isActive: true,
+      $or: orClauses,
+    },
+    seriesTitleMap,
+  };
+}
+
 export default async function walletRoutes(fastify) {
   fastify.get('/me/balance', async (request, reply) => {
     try {
@@ -53,10 +96,93 @@ export default async function walletRoutes(fastify) {
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
       const wallet = await Wallet.findOne({ userId: request.user._id });
       if (!wallet) return sendError(reply, 'Wallet not found', 404);
-      return sendSuccess(reply, formatWalletSnapshot(wallet, request.user));
+
+      const { creator, scope } = await getCreatorUnlockContext(request.user._id);
+      let pendingDirectAdUnlocks = 0;
+      let directAdUnlocksTotal = 0;
+
+      if (creator && scope) {
+        const directAdQuery = { ...scope, method: 'DIRECT_AD' };
+        [directAdUnlocksTotal, pendingDirectAdUnlocks] = await Promise.all([
+          Unlock.countDocuments(directAdQuery),
+          Unlock.countDocuments({ ...directAdQuery, ...UNRECONCILED_AD_FILTER }),
+        ]);
+      }
+
+      return sendSuccess(reply, {
+        ...formatWalletSnapshot(wallet, request.user),
+        isCreator: Boolean(creator),
+        pendingDirectAdUnlocks,
+        directAdUnlocksTotal,
+      });
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to fetch wallet', 500, error.message);
+    }
+  });
+
+  fastify.get('/me/creator-unlocks', async (request, reply) => {
+    try {
+      await verifyAuth(request, reply);
+      if (!request.user) return sendError(reply, 'Unauthorized', 401);
+
+      const { creator, scope, seriesTitleMap } = await getCreatorUnlockContext(request.user._id);
+      if (!creator || !scope) {
+        return sendSuccess(reply, { isCreator: false, unlocks: [] });
+      }
+
+      const limit = Math.min(50, Math.max(1, Number(request.query?.limit) || 20));
+      const rawUnlocks = await Unlock.find(scope)
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .populate('episodeId', 'title episodeNumber coinCost seriesId')
+        .lean();
+
+      const unlocks = rawUnlocks.map((item) => {
+        const method = String(item.method || 'PURCHASED').toUpperCase();
+        const isDirectAd = method === 'DIRECT_AD';
+        const isPromo = method === 'PROMOTIONAL';
+        const isReconciled = Boolean(
+          item.adReconciled ||
+            item.isReconciled ||
+            item.reconciledAt ||
+            String(item.payoutStatus || '').toUpperCase() === 'RECONCILED'
+        );
+
+        const rawShare = formatDecimal(item.creatorShareNaira || 0);
+        const creditedNaira = (isDirectAd || isPromo) && !isReconciled ? 0 : rawShare;
+
+        let statusLabel = 'Credited';
+        if (isDirectAd) {
+          statusLabel = isReconciled ? 'Ad Reconciled' : 'Pending Ad Settlement';
+        } else if (isPromo) {
+          statusLabel = isReconciled ? 'Promo Reconciled' : 'Pending Promo Settlement';
+        }
+
+        const resolvedSeriesId = String(
+          item.seriesId || item.episodeId?.seriesId || ''
+        );
+
+        return {
+          _id: item._id,
+          method,
+          episodeTitle: item.episodeId?.title || 'Episode',
+          episodeNumber: item.episodeId?.episodeNumber || null,
+          seriesTitle: seriesTitleMap.get(resolvedSeriesId) || '',
+          coinCost: formatDecimal(item.episodeId?.coinCost || 0),
+          promotionalCoinsUsed: formatDecimal(item.promotionalCoinsUsed || 0),
+          purchasedCoinsUsed: formatDecimal(item.purchasedCoinsUsed || 0),
+          creditedNaira,
+          isReconciled,
+          statusLabel,
+          createdAt: item.createdAt,
+        };
+      });
+
+      return sendSuccess(reply, { isCreator: true, unlocks });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch creator unlocks', 500, error.message);
     }
   });
 
