@@ -590,7 +590,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     $('close-modal-btn')?.addEventListener('click', () => {
-        authModal.classList.remove('active');
+        authModal?.classList.remove('active');
         document.body.style.overflow = '';
     });
 
@@ -667,8 +667,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('login-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        const email = $('login-email').value.trim().toLowerCase();
-        const password = $('login-password').value;
+        const emailInput = $('login-email');
+        const passwordInput = $('login-password');
+        if (!emailInput || !passwordInput) return alertMessage('error', 'The sign-in form is incomplete.');
+        const email = emailInput.value.trim().toLowerCase();
+        const password = passwordInput.value;
         const rememberMe = Boolean($('remember-me')?.checked);
         
         if (!emailOk(email)) {
@@ -706,9 +709,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('register-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        const username = $('reg-username').value.trim();
-        const email = $('reg-email').value.trim().toLowerCase();
-        const password = $('reg-password').value;
+        const usernameInput = $('reg-username');
+        const emailInput = $('reg-email');
+        const passwordInput = $('reg-password');
+        if (!usernameInput || !emailInput || !passwordInput) {
+            return alertMessage('error', 'The registration form is incomplete.');
+        }
+        const username = usernameInput.value.trim();
+        const email = emailInput.value.trim().toLowerCase();
+        const password = passwordInput.value;
         const confirmPw = $('reg-confirm')?.value;
         const termsChecked = $('reg-terms')?.checked;
 
@@ -751,7 +760,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('forgot-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        const email = $('forgot-email').value.trim().toLowerCase();
+        const emailInput = $('forgot-email');
+        if (!emailInput) return alertMessage('error', 'The reset form is incomplete.');
+        const email = emailInput.value.trim().toLowerCase();
         if (!emailOk(email)) return alertMessage('error', 'Enter a valid email');
         
         const btn = event.target.querySelector('button[type="submit"]');
@@ -777,8 +788,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('reset-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        const code = $('reset-code').value.trim();
-        const newPassword = $('reset-password').value;
+        const codeInput = $('reset-code');
+        const passwordInput = $('reset-password');
+        if (!codeInput || !passwordInput) return alertMessage('error', 'The password reset form is incomplete.');
+        const code = codeInput.value.trim();
+        const newPassword = passwordInput.value;
         
         if (!codeOk(code)) return alertMessage('error', 'Enter the six-digit reset code.');
         if (!passwordOk(newPassword)) return alertMessage('error', 'New password must be at least 8 characters with an uppercase letter, lowercase letter, and a number.');
@@ -811,7 +825,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('verify-form')?.addEventListener('submit', async event => {
         event.preventDefault();
-        const code = $('verify-code').value.trim();
+        const codeInput = $('verify-code');
+        if (!codeInput) return alertMessage('error', 'The verification form is incomplete.');
+        const code = codeInput.value.trim();
         if (!codeOk(code)) return alertMessage('error', 'Enter the six-digit code');
         
         const btn = event.target.querySelector('button[type="submit"]');
@@ -836,7 +852,8 @@ document.addEventListener('DOMContentLoaded', () => {
     $('resend-otp')?.addEventListener('click', async (event) => {
         if (!currentAuthEmail) return alertMessage('error', 'Email session lost');
         
-        const btn = event.target;
+        const btn = event.currentTarget;
+        if (!btn) return;
         const originalText = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = 'Sending...';
@@ -891,7 +908,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         async init() {
-            if (!this.track) return;
+            if (!this.track || !this.dotsContainer) return;
             const episodes = await getTrendingEpisodesOnce();
             this.slides = episodes.filter(ep => resolveEpisodeVideoUrl(ep)).slice(0, 5);
             if (this.slides.length > 0) {
@@ -900,6 +917,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         render() {
+            if (!this.track || !this.dotsContainer) return;
             this.track.innerHTML = '';
             this.dotsContainer.innerHTML = '';
 
@@ -1041,7 +1059,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         async init() {
-            if(!this.track) return;
+            if (!this.track || !this.dotsContainer) return;
             try {
                 const res = await fetch('/api/admin/banners?type=IMAGE');
                 if (!res.ok) return;
@@ -1056,6 +1074,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         render() {
+            if (!this.track || !this.dotsContainer) return;
             this.track.innerHTML = '';
             this.dotsContainer.innerHTML = '';
 
@@ -1119,7 +1138,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         async init() {
-            if(!this.track) return;
+            if (!this.track || !this.dotsContainer) return;
             try {
                 const res = await fetch('/api/admin/banners?type=VIDEO');
                 if (!res.ok) return;
@@ -1133,6 +1152,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         render() {
+            if (!this.track || !this.dotsContainer) return;
             this.track.innerHTML = '';
             this.dotsContainer.innerHTML = '';
 

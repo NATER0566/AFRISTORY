@@ -4,6 +4,10 @@ import mongoose from 'mongoose';
 import Transaction from '../models/Transaction.js';
 import { getTransactionDelta, getTransactionDirection } from '../utils/transactionDirection.js';
 import { calculateAttributedPromoGross } from '../utils/promoRevenue.js';
+import {
+  calculatePromoCreatorShare,
+  calculatePurchasedCoinCreatorEarnings,
+} from '../utils/creatorRevenue.js';
 
 test('known wallet deductions normalize to debit even when stored amount is positive', () => {
   for (const type of ['EPISODE_UNLOCK', 'UNLOCK', 'SPEND', 'COIN_SPEND', 'WITHDRAWAL', 'PAYOUT', 'DEBIT']) {
@@ -63,4 +67,7 @@ test('promo unlocks receive only the reconciled ad revenue fraction represented 
   assert.equal(firstUnlock, 4);
   assert.equal(secondUnlock, 6);
   assert.equal(firstUnlock * 0.4 + secondUnlock * 0.4, 4);
+  assert.equal(calculatePromoCreatorShare(firstUnlock), 1.6);
+  assert.equal(firstUnlock - calculatePromoCreatorShare(firstUnlock), 2.4);
+  assert.equal(calculatePurchasedCoinCreatorEarnings(5), 10);
 });

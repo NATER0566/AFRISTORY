@@ -13,6 +13,12 @@ import { createNotification } from '../utils/notificationService.js';
 
 const ELIGIBLE_CREATOR_SOURCES = ['PURCHASED_COIN', 'DIRECT_AD', 'PROMO_AD', 'VIP_CREDIT'];
 
+function creatorWithoutBankAccount(creator) {
+  const data = creator.toObject();
+  delete data.bankAccount;
+  return data;
+}
+
 async function buildCreatorEarningsSummary({ creatorId, userId }) {
   const [wallet, grouped] = await Promise.all([
     Wallet.findOne({ userId }).lean(),
@@ -102,6 +108,92 @@ async function buildCreatorEarningsSummary({ creatorId, userId }) {
 }
 
 export default async function creatorRoutes(fastify) {
+  fastify.get('/me/payout', async (request, reply) => {
+    try {
+      await verifyAuth(request, reply);
+      if (reply.sent) return;
+      if (!request.user) return sendError(reply, 'Unauthorized', 401);
+
+      const creator = await Creator.findOne({ userId: request.user._id }).select('bankAccount');
+      const account = creator?.bankAccount;
+      const accountNumber = String(account?.accountNumber || '').trim();
+      const configured = Boolean(
+        accountNumber &&
+          account?.accountName &&
+          (account?.bankName || account?.bankCode)
+      );
+
+      if (!configured) {
+        return sendSuccess(reply, { configured: false, payout: null });
+      }
+
+      const status = account.payoutStatus || 'PENDING';
+      const maskedAccountNumber =
+        accountNumber.length > 4 ? `****${accountNumber.slice(-4)}` : '****';
+
+      return sendSuccess(reply, {
+        configured: true,
+        payout: {
+          bankName: account.bankName || account.bankCode,
+          accountNumber: maskedAccountNumber,
+          accountNumberMasked: maskedAccountNumber,
+          accountName: account.accountName,
+          payoutStatus: status,
+          status,
+        },
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to fetch payout details', 500, error.message);
+    }
+  });
+
+  fastify.put('/me/payout', async (request, reply) => {
+    try {
+      await verifyAuth(request, reply);
+      if (reply.sent) return;
+      if (!request.user) return sendError(reply, 'Unauthorized', 401);
+
+      const { bankName, bankCode, accountNumber, accountName } = request.body || {};
+      const normalizedAccount = String(accountNumber || '').trim();
+      const normalizedName = String(accountName || '').trim();
+      const normalizedBankName = String(bankName || '').trim();
+      const normalizedBankCode = String(bankCode || '').trim();
+      if (!normalizedAccount || !normalizedName || (!normalizedBankName && !normalizedBankCode)) {
+        return sendError(reply, 'Bank name, account number, and account name are required', 400);
+      }
+
+      const creator = await Creator.findOne({ userId: request.user._id });
+      if (!creator) return sendError(reply, 'Creator profile not found', 404);
+
+      creator.bankAccount = {
+        bankName: normalizedBankName || null,
+        bankCode: normalizedBankCode || null,
+        accountNumber: normalizedAccount,
+        accountName: normalizedName,
+        payoutStatus: 'PENDING',
+      };
+      await creator.save();
+
+      const maskedAccountNumber =
+        normalizedAccount.length > 4 ? `****${normalizedAccount.slice(-4)}` : '****';
+      return sendSuccess(reply, {
+        configured: true,
+        payout: {
+          bankName: normalizedBankName || normalizedBankCode,
+          accountNumber: maskedAccountNumber,
+          accountNumberMasked: maskedAccountNumber,
+          accountName: normalizedName,
+          payoutStatus: 'PENDING',
+          status: 'PENDING',
+        },
+      });
+    } catch (error) {
+      fastify.log.error(error);
+      return sendError(reply, 'Failed to save payout details', 500, error.message);
+    }
+  });
+
   // Get top creators
   fastify.get('/top/creators', async (request, reply) => {
     try {
@@ -115,7 +207,7 @@ export default async function creatorRoutes(fastify) {
       return sendSuccess(
         reply,
         creators.map((c) => ({
-          ...c.toObject(),
+          ...creatorWithoutBankAccount(c),
           totalViews: formatDecimal(c.totalViews),
           totalEarnings: formatDecimal(c.totalEarnings),
         }))
@@ -152,7 +244,7 @@ export default async function creatorRoutes(fastify) {
       });
 
       return sendSuccess(reply, {
-        ...creator.toObject(),
+        ...creatorWithoutBankAccount(creator),
         applicationStatus: creator.isVerified ? 'APPROVED' : creator.applicationStatus || 'PENDING',
         totalViews: formatDecimal(creator.totalViews),
         uniqueViewers: creator.uniqueViewers || 0,
@@ -339,7 +431,7 @@ export default async function creatorRoutes(fastify) {
       });
 
       return sendSuccess(reply, {
-        ...creator.toObject(),
+        ...creatorWithoutBankAccount(creator),
         totalViews: formatDecimal(creator.totalViews),
         uniqueViewers: creator.uniqueViewers || 0,
         returningViewers: creator.returningViewers || 0,
@@ -422,7 +514,12 @@ export default async function creatorRoutes(fastify) {
         });
       }
 
-      return sendSuccess(reply, creator, 'Creator application submitted successfully', 201);
+      return sendSuccess(
+        reply,
+        creatorWithoutBankAccount(creator),
+        'Creator application submitted successfully',
+        201
+      );
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to process creator application', 500, error.message);
@@ -453,11 +550,26 @@ export default async function creatorRoutes(fastify) {
       if (socialLinks) creator.socialLinks = { ...creator.socialLinks, ...socialLinks };
       if (profileImage) creator.profileImage = profileImage;
       if (coverImage) creator.coverImage = coverImage;
-      if (bankAccount) creator.bankAccount = bankAccount;
+      if (bankAccount) {
+        const currentAccount = creator.bankAccount || {};
+        const nextAccount = {
+          bankName: bankAccount.bankName ?? currentAccount.bankName,
+          bankCode: bankAccount.bankCode ?? currentAccount.bankCode,
+          accountNumber: bankAccount.accountNumber ?? currentAccount.accountNumber,
+          accountName: bankAccount.accountName ?? currentAccount.accountName,
+        };
+        const changed = Object.keys(nextAccount).some(
+          (key) => String(nextAccount[key] || '') !== String(currentAccount[key] || '')
+        );
+        creator.bankAccount = {
+          ...nextAccount,
+          payoutStatus: changed ? 'PENDING' : currentAccount.payoutStatus || 'PENDING',
+        };
+      }
 
       await creator.save();
 
-      return sendSuccess(reply, creator, 'Creator profile updated successfully');
+      return sendSuccess(reply, creatorWithoutBankAccount(creator), 'Creator profile updated successfully');
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to update creator profile', 500, error.message);

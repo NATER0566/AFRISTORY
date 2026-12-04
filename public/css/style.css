@@ -69,6 +69,8 @@ display:block!important
 .series-card .card-image img.card-image-main.is-full-bleed{object-fit:cover!important}
 .series-card:not(.episode-card) .card-image .badge,.series-card:not(.episode-card) .card-image .pill,.series-card:not(.episode-card) .card-image .card-tag{z-index:2!important}
 .series-card .card-image img.card-image-main.is-adaptive-contain{object-fit:contain!important}
+.balance-card #wallet-coin-breakdown{color:#e4e4ec!important;display:block}
+.wallet-pending-earnings{color:#e4e4ec;display:block;font-size:12px;line-height:1.45;margin-top:8px}.wallet-stat .wallet-pending-earnings{color:#e4e4ec!important}
 @media(max-width:800px){
 .main-content{padding-left:8px!important;padding-right:8px!important}
 #series-grid,#favorites-list,#trending-list,#search-results{

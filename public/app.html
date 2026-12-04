@@ -414,6 +414,22 @@
       object-fit: contain !important;
     }
 
+    .balance-card #wallet-coin-breakdown {
+      color: #e4e4ec !important;
+      display: block;
+    }
+
+    .wallet-pending-earnings {
+      color: #e4e4ec;
+      display: block;
+      font-size: 12px;
+      line-height: 1.45;
+      margin-top: 8px;
+    }
+    .wallet-stat .wallet-pending-earnings {
+      color: #e4e4ec !important;
+    }
+
     @media (max-width: 800px) {
       .main-content {
         padding-left: 8px !important;
@@ -1912,6 +1928,7 @@
             <span class="eyebrow">TOTAL EARNED (NAIRA)</span>
             <strong>₦ <span id="wallet-earned">0</span></strong>
             <span>Verified creator &amp; affiliate earnings ready for payout</span>
+            <span id="wallet-pending-earnings" class="wallet-pending-earnings">Pending: ₦0.00 · 0 promotional unlock coins awaiting reconciliation</span>
           </div>
         </div>
 

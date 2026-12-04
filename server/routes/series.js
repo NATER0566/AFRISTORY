@@ -108,7 +108,10 @@ export default async function seriesRoutes(fastify, opts) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const series = await Series.findById(seriesId).populate('creatorId');
+      const series = await Series.findById(seriesId).populate(
+        'creatorId',
+        'brandName profileImage userId'
+      );
 
       if (!series) {
         return sendError(reply, 'Series not found', 404);

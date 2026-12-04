@@ -187,6 +187,28 @@ const image = value => {
     return value;
 };
 
+function seriesCoverImage(value) {
+    if (!value || typeof value !== 'string') {
+        return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=600&q=75';
+    }
+    if (value.includes('unsplash.com')) {
+        try {
+            const url = new URL(value);
+            url.searchParams.set('auto', 'format');
+            url.searchParams.set('fit', 'max');
+            url.searchParams.set('w', '600');
+            url.searchParams.set('q', '75');
+            return url.toString();
+        } catch (e) {
+            return value;
+        }
+    }
+    if (value.includes('cloudinary.com')) {
+        return value.replace('/upload/', '/upload/q_auto,f_auto,w_600,c_limit/');
+    }
+    return value;
+}
+
 /* ============================================================================ */
 /* HOOK PREVIEW & EPISODE ORDER HELPERS */
 /* ============================================================================ */
@@ -435,7 +457,7 @@ function ensureClassificationControls() {
 /* SERIES & EPISODE CARDS (DATA-SMART PREVIEW ON INTERACTION) */
 /* ============================================================================ */
 function setSeriesCoverAspect(img) {
-    if (!img.naturalWidth) return;
+    if (!img || !img.naturalWidth) return;
 
     const ratio = img.naturalWidth / (img.naturalHeight || 1);
     img.classList.toggle('is-full-bleed', ratio >= 0.82 && ratio <= 1.22);
@@ -443,6 +465,7 @@ function setSeriesCoverAspect(img) {
 }
 
 function initializeSeriesCoverImages(container) {
+    if (!container) return;
     container.querySelectorAll('.card-image-main').forEach(img => {
         img.onload = () => setSeriesCoverAspect(img);
         if (img.complete) setSeriesCoverAspect(img);
@@ -452,7 +475,7 @@ function initializeSeriesCoverImages(container) {
 function card(series, opts = {}) {
     const completed = isSeriesCompleted(series);
     const safeTitle = esc(series.title);
-    const safeCoverUrl = esc(image(series.coverImage).replace(/[\u0000-\u001f\u007f\\']/g, char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`));
+    const safeCoverUrl = esc(seriesCoverImage(series.coverImage).replace(/[\u0000-\u001f\u007f\\']/g, char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`));
     const statusBadge = completed
         ? `<span class="card-tag" style="background: rgba(34, 197, 94, 0.92); color: #09150e; font-weight: 800;">✓ COMPLETED</span>`
         : `<span class="card-tag">${esc(series.genre || 'SERIES')}</span>`;
@@ -1213,7 +1236,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
                         <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
                         <span>Save</span>
                     </button>
-                    <button type="button" class="feed-action-btn" onclick="document.getElementById('comments-sheet').classList.remove('hidden')" title="Comments">
+                    <button type="button" class="feed-action-btn" onclick="document.getElementById('comments-sheet')?.classList.remove('hidden')" title="Comments">
                         <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
                         <span>Reply</span>
                     </button>
@@ -1770,6 +1793,7 @@ function ensureWalletSummaryBanner(walletInfo) {
         }
     }
 
+    if (!summaryBox) return;
     summaryBox.innerHTML = `
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
             <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">Purchased Story Coins</span>
@@ -1852,7 +1876,11 @@ function renderWalletTransactionRow(item) {
         : '';
 
     const sign = isFailedOrCancelled ? '' : (isSpend ? '-' : '+');
-    const amountColor = isFailedOrCancelled ? '#ff6b6b' : (isSpend ? '#ff6b6b' : '#2ecc71');
+    const amountColor = isFailedOrCancelled
+        ? '#ff6b6b'
+        : rawType === 'WITHDRAWAL' || rawType === 'PAYOUT'
+            ? '#f59e0b'
+            : (isSpend ? '#ff6b6b' : '#2ecc71');
     const amountText = isFailedOrCancelled
         ? '0 Coins'
         : isNairaTransaction
@@ -1951,6 +1979,11 @@ async function loadWallet() {
 
         const earnEl = $('#wallet-earned');
         if (earnEl) earnEl.textContent = availableCreatorEarnings.toFixed(2);
+        const pendingEarnEl = $('#wallet-pending-earnings');
+        if (pendingEarnEl) {
+            pendingEarnEl.textContent =
+                `Pending: ${formatNaira(pendingCreatorEarnings)} · ${pendingPromotionalUnlockCoins.toLocaleString()} promotional unlock coins awaiting reconciliation`;
+        }
 
         const rewardsBalEl = $('#rewards-balance');
         if (rewardsBalEl) rewardsBalEl.textContent = promotionalCoins.toLocaleString();
@@ -2140,6 +2173,7 @@ async function loadFollowersList() {
 function hasVerifiedPayoutDetails(source = null) {
     const candidates = [
         source,
+        source?.payout,
         source?.payoutDetails,
         source?.bankDetails,
         source?.bankAccount,
@@ -2151,7 +2185,7 @@ function hasVerifiedPayoutDetails(source = null) {
     return candidates.some(item => {
         if (item.payoutVerified === true || item.isPayoutVerified === true || item.verified === true) return true;
         const status = String(item.payoutStatus || item.status || '').toUpperCase();
-        if (status === 'VERIFIED' || status === 'ACTIVE' || status === 'APPROVED' || status === 'READY') return true;
+        if (status) return ['VERIFIED', 'ACTIVE', 'APPROVED', 'READY'].includes(status);
         const accountNum = String(item.accountNumber || item.bankAccountNumber || '').trim();
         const bankCode = String(item.bankCode || item.bankName || '').trim();
         return accountNum.length >= 6 && bankCode.length >= 2;
@@ -2257,7 +2291,7 @@ async function loadCreator(preferredSeriesId = null) {
 
             if (!syncPayoutStatusBadge(creator)) {
                 api('/creators/me/payout').then(payoutRes => {
-                    if (payoutRes) syncPayoutStatusBadge(payoutRes);
+                    if (payoutRes) syncPayoutStatusBadge(payoutRes.payout || payoutRes);
                 }).catch(() => {});
             }
 
@@ -2457,7 +2491,7 @@ function ensureUploadTelemetryUI(form, prefix) {
                 </div>
             </div>
         `;
-        if (submitBtn) {
+        if (submitBtn?.parentNode) {
             submitBtn.parentNode.insertBefore(box, submitBtn);
         } else {
             form.appendChild(box);
@@ -2539,15 +2573,17 @@ function syncNativeAppHtmlRings(form, clampedPercent, stage, isError, isSuccess)
 
 function updateUploadTelemetry(ui, { percent = 0, stage = '', bytesText = '', speedText = '', isError = false, isSuccess = false } = {}) {
     if (!ui) return;
-    ui.box.classList.remove('hidden');
-    ui.progressWrap.classList.remove('hidden');
-    ui.progressWrap.style.display = 'flex';
+    ui.box?.classList.remove('hidden');
+    ui.progressWrap?.classList.remove('hidden');
+    if (ui.progressWrap) ui.progressWrap.style.display = 'flex';
 
     const clamped = Math.max(0, Math.min(100, Math.round(percent)));
     const activeColor = isError ? '#e74c3c' : (isSuccess ? '#2ecc71' : '#d4a017');
 
-    ui.percentText.textContent = `${clamped}%`;
-    ui.percentText.style.color = isError ? '#e74c3c' : (isSuccess ? '#2ecc71' : '#ffd24c');
+    if (ui.percentText) {
+        ui.percentText.textContent = `${clamped}%`;
+        ui.percentText.style.color = isError ? '#e74c3c' : (isSuccess ? '#2ecc71' : '#ffd24c');
+    }
 
     if (ui.ringCircle) {
         const offset = UPLOAD_RING_CIRCUMFERENCE * (1 - clamped / 100);
@@ -2555,16 +2591,18 @@ function updateUploadTelemetry(ui, { percent = 0, stage = '', bytesText = '', sp
         ui.ringCircle.style.stroke = activeColor;
     }
 
-    ui.progressBar.style.width = `${clamped}%`;
-    ui.progressBar.style.background = isError
-        ? '#e74c3c'
-        : (isSuccess ? '#2ecc71' : 'linear-gradient(90deg, #b8860b, #d4a017, #f1c40f)');
+    if (ui.progressBar) {
+        ui.progressBar.style.width = `${clamped}%`;
+        ui.progressBar.style.background = isError
+            ? '#e74c3c'
+            : (isSuccess ? '#2ecc71' : 'linear-gradient(90deg, #b8860b, #d4a017, #f1c40f)');
+    }
 
-    if (stage) ui.stageText.textContent = stage;
-    if (bytesText !== undefined) ui.bytesText.textContent = bytesText;
-    if (speedText !== undefined) ui.speedText.textContent = speedText;
+    if (stage && ui.stageText) ui.stageText.textContent = stage;
+    if (bytesText !== undefined && ui.bytesText) ui.bytesText.textContent = bytesText;
+    if (speedText !== undefined && ui.speedText) ui.speedText.textContent = speedText;
 
-    syncNativeAppHtmlRings(ui.box.closest('form'), clamped, stage, isError, isSuccess);
+    syncNativeAppHtmlRings(ui.box?.closest('form'), clamped, stage, isError, isSuccess);
 }
 
 function resetUploadTelemetry(form, prefix) {
@@ -2602,7 +2640,7 @@ async function bindFileSelectionPreviews() {
             }
             ui.box.classList.remove('hidden');
             ui.progressWrap.classList.add('hidden');
-            ui.fileDetails.innerHTML = `<span>🖼 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(file.size)}</span>`;
+            if (ui.fileDetails) ui.fileDetails.innerHTML = `<span>🖼 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(file.size)}</span>`;
         });
     }
 
@@ -2620,14 +2658,14 @@ async function bindFileSelectionPreviews() {
             }
             ui.box.classList.remove('hidden');
             ui.progressWrap.classList.add('hidden');
-            ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(file.size)} · Reading duration...</span>`;
+            if (ui.fileDetails) ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(file.size)} · Reading duration...</span>`;
 
             const meta = await getLocalVideoMetadata(file);
             form.dataset.localDuration = String(meta.duration || 0);
             const extraBits = [formatFileSize(file.size)];
             if (meta.duration > 0) extraBits.push(formatDurationSeconds(meta.duration));
             if (meta.width > 0 && meta.height > 0) extraBits.push(`${meta.width}×${meta.height}`);
-            ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${extraBits.join(' · ')}</span>`;
+            if (ui.fileDetails) ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${extraBits.join(' · ')}</span>`;
         });
     }
 }
@@ -2772,12 +2810,14 @@ async function submitSeries(event) {
 
     const ui = ensureUploadTelemetryUI(form, 'series');
     if (ui) {
-        ui.fileDetails.innerHTML = `<span>🖼 <strong>${esc(cover.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(cover.size)}</span>`;
+        if (ui.fileDetails) ui.fileDetails.innerHTML = `<span>🖼 <strong>${esc(cover.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${formatFileSize(cover.size)}</span>`;
     }
 
     form.dataset.uploading = 'true';
-    submit.disabled = true;
-    submit.textContent = 'Uploading series...';
+    if (submit) {
+        submit.disabled = true;
+        submit.textContent = 'Uploading series...';
+    }
     window.AfriStoryUploadUI?.start?.('Uploading series cover...');
     updateUploadTelemetry(ui, {
         percent: 2,
@@ -2856,8 +2896,10 @@ async function submitSeries(event) {
         toast(error.message, 'error');
     } finally {
         delete form.dataset.uploading;
-        submit.disabled = false;
-        submit.textContent = 'Create Series';
+        if (submit) {
+            submit.disabled = false;
+            submit.textContent = 'Create Series';
+        }
     }
 }
 
@@ -2885,7 +2927,7 @@ async function submitUpload(event) {
     if (ui) {
         const metaParts = [formatFileSize(file.size)];
         if (localDuration > 0) metaParts.push(formatDurationSeconds(localDuration));
-        ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${metaParts.join(' · ')}</span>`;
+        if (ui.fileDetails) ui.fileDetails.innerHTML = `<span>🎬 <strong>${esc(file.name)}</strong></span><span style="color:#d4a017; font-weight:600;">${metaParts.join(' · ')}</span>`;
     }
 
     const stageEp = $('#upload-stage-ep');
@@ -2894,8 +2936,10 @@ async function submitUpload(event) {
     if (pillTitle) pillTitle.textContent = `Uploading ${String(values.get('title') || 'episode')}...`;
 
     form.dataset.uploading = 'true';
-    submit.disabled = true;
-    submit.textContent = 'Uploading episode...';
+    if (submit) {
+        submit.disabled = true;
+        submit.textContent = 'Uploading episode...';
+    }
     window.AfriStoryUploadUI?.start?.('Uploading episode...');
     updateUploadTelemetry(ui, {
         percent: 2,
@@ -2998,8 +3042,10 @@ async function submitUpload(event) {
         toast(error.message, 'error');
     } finally {
         delete form.dataset.uploading;
-        submit.disabled = false;
-        submit.textContent = 'Upload Episode';
+        if (submit) {
+            submit.disabled = false;
+            submit.textContent = 'Upload Episode';
+        }
     }
 }
 
@@ -3265,16 +3311,22 @@ async function openCreatorProfile(creatorId) {
         // Reuse stats bar for creator metrics
         const statBoxes = $$('.profile-stats-bar .profile-stat-box');
         if (statBoxes[0]) {
-            statBoxes[0].querySelector('span').textContent = 'Total Views';
-            statBoxes[0].querySelector('strong').textContent = formatViews(creator.totalViews || 0);
+            const label = statBoxes[0].querySelector('span');
+            const value = statBoxes[0].querySelector('strong');
+            if (label) label.textContent = 'Total Views';
+            if (value) value.textContent = formatViews(creator.totalViews || 0);
         }
         if (statBoxes[1]) {
-            statBoxes[1].querySelector('span').textContent = 'Published Series';
-            statBoxes[1].querySelector('strong').textContent = Number(creatorSeries.length).toLocaleString();
+            const label = statBoxes[1].querySelector('span');
+            const value = statBoxes[1].querySelector('strong');
+            if (label) label.textContent = 'Published Series';
+            if (value) value.textContent = Number(creatorSeries.length).toLocaleString();
         }
         if (statBoxes[2]) {
-            statBoxes[2].querySelector('span').textContent = 'Followers';
-            statBoxes[2].querySelector('strong').textContent = formatViews(creator.totalFollowers || 0);
+            const label = statBoxes[2].querySelector('span');
+            const value = statBoxes[2].querySelector('strong');
+            if (label) label.textContent = 'Followers';
+            if (value) value.textContent = formatViews(creator.totalFollowers || 0);
         }
 
         const savedEl = $('#profile-saved');
@@ -3324,9 +3376,11 @@ async function loadProfile(refresh = false) {
     try {
         // Restore self stat labels
         const statBoxes = $$('.profile-stats-bar .profile-stat-box');
-        if (statBoxes[0]) statBoxes[0].querySelector('span').textContent = 'Watched Episodes';
-        if (statBoxes[1]) statBoxes[1].querySelector('span').textContent = 'Saved Series';
-        if (statBoxes[2]) statBoxes[2].querySelector('span').textContent = 'Unlocked Library';
+        const labels = ['Watched Episodes', 'Saved Series', 'Unlocked Library'];
+        statBoxes.slice(0, labels.length).forEach((box, index) => {
+            const label = box.querySelector('span');
+            if (label) label.textContent = labels[index];
+        });
 
         if (!state.profile && !refresh) setSection('profile');
         if (state.profile && !refresh) {
@@ -3467,7 +3521,7 @@ function showEpisodeUnlockFeedback(result, cost, method) {
         ? `Episode unlocked with an ad • Balance: ${remainingCoins.toLocaleString()} Coins`
         : normalizedMethod === 'VIP_CREDIT'
             ? `Episode unlocked! -${Number(cost).toLocaleString()} VIP credits • Balance: ${remainingCoins.toLocaleString()} Coins`
-            : `Episode unlocked! -${Number(cost).toLocaleString()} Coins deducted • Balance: ${remainingCoins.toLocaleString()} Coins`;
+            : `Episode unlocked! -${Number(cost).toLocaleString()} Coins deducted`;
     toast(message, 'episode-unlock');
 }
 
@@ -3822,13 +3876,17 @@ document.addEventListener('click', async event => {
                     const svg = likeBtn.querySelector('svg');
                     const span = likeBtn.querySelector('.like-count-text');
                     if (res.isLiked) {
-                        svg.setAttribute('fill', '#e74c3c');
-                        svg.setAttribute('color', '#e74c3c');
+                        if (svg) {
+                            svg.setAttribute('fill', '#e74c3c');
+                            svg.setAttribute('color', '#e74c3c');
+                        }
                     } else {
-                        svg.setAttribute('fill', 'none');
-                        svg.setAttribute('color', 'currentColor');
+                        if (svg) {
+                            svg.setAttribute('fill', 'none');
+                            svg.setAttribute('color', 'currentColor');
+                        }
                     }
-                    span.textContent = formatViews(res.likeCount || 0);
+                    if (span) span.textContent = formatViews(res.likeCount || 0);
                     const epObj = state.feedEpisodes.find(e => String(e._id) === String(epId));
                     if (epObj) {
                         epObj.isLiked = res.isLiked;
@@ -4401,9 +4459,13 @@ if (payoutForm) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(values)
             }));
-            syncPayoutStatusBadge({ ...values, ...(saved || {}), verified: true });
-            emitAppEvent('afristory:payout-updated', { verified: true });
-            toast('Payout setup verified!', 'success');
+            const payout = saved?.payout || saved || values;
+            const verified = ['VERIFIED', 'ACTIVE', 'APPROVED', 'READY'].includes(
+                String(payout.payoutStatus || payout.status || '').toUpperCase()
+            );
+            syncPayoutStatusBadge(payout);
+            emitAppEvent('afristory:payout-updated', { verified });
+            toast(verified ? 'Payout account verified!' : 'Payout details saved and awaiting verification.', 'success');
         } catch (error) {
             toast(error.message || 'Could not save payout details', 'error');
         } finally {

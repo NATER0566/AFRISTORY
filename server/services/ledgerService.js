@@ -14,6 +14,10 @@ import Wallet from '../models/Wallet.js';
 import { generateReference } from '../utils/helpers.js';
 import { allocateStoryCoinSpend, getWalletCoinBalances } from '../utils/walletBalance.js';
 import { calculateAttributedPromoGross } from '../utils/promoRevenue.js';
+import {
+  calculatePromoCreatorShare,
+  calculatePurchasedCoinCreatorEarnings,
+} from '../utils/creatorRevenue.js';
 
 const VIP_PROMO_REJECTION =
   'You cannot use promotional coins to purchase VIP access. Please use purchased Story Coins to continue.';
@@ -175,14 +179,18 @@ async function createCreatorEarning({
   unlock,
   source,
   grossNaira,
+  purchasedCoinsUsed = 0,
   sourceAdIds = [],
   promoAdAllocations = [],
-  promotionalCoinsUsed = 0,
   batchId = null,
   session,
 }) {
-  const purchasedGross = source === 'PURCHASED_COIN' ? money(grossNaira) : 0;
+  const purchasedGross =
+    source === 'PURCHASED_COIN' ? calculatePurchasedCoinCreatorEarnings(purchasedCoinsUsed) : 0;
   const promoAdIds = [...new Set(promoAdAllocations.map((item) => item.rewardId))];
+  const attributedPromoCoinsUsed = money(
+    promoAdAllocations.reduce((sum, allocation) => sum + Number(allocation.coins || 0), 0)
+  );
   const promoAds = promoAdIds.length
     ? await AdRewardSession.find({
         rewardId: { $in: promoAdIds },
@@ -212,8 +220,8 @@ async function createCreatorEarning({
 
   const standardGross = source === 'PURCHASED_COIN' ? purchasedGross : money(grossNaira);
   const roundedGross = money(standardGross + promoGross);
-  const purchasedCreatorAmount = money(purchasedGross * 0.4);
-  const promoCreatorAmount = money(promoGross * 0.4);
+  const purchasedCreatorAmount = purchasedGross;
+  const promoCreatorAmount = calculatePromoCreatorShare(promoGross);
   const otherCreatorAmount =
     source !== 'PURCHASED_COIN' && !promoAdAllocations.length
       ? money(standardGross * 0.4)
@@ -245,7 +253,7 @@ async function createCreatorEarning({
         availableCreatorAmountNaira: decimal(availableCreatorAmount),
         promoCreatorAmountNaira: decimal(promoCreatorAmount),
         pendingCreatorAmountNaira: decimal(pendingCreatorAmount),
-        promotionalCoinsUsed: promoAdIds.length ? promotionalCoinsUsed : 0,
+        promotionalCoinsUsed: promoAdIds.length ? attributedPromoCoinsUsed : 0,
         promoAdAllocations,
         episodeId: episode._id,
         unlockId: unlock._id,
@@ -265,7 +273,7 @@ async function createCreatorEarning({
   );
   if (pendingPromoAd) {
     creatorWallet.pendingPromotionalUnlockCoins = decimal(
-      numeric(creatorWallet.pendingPromotionalUnlockCoins) + promotionalCoinsUsed
+      numeric(creatorWallet.pendingPromotionalUnlockCoins) + attributedPromoCoinsUsed
     );
     creatorWallet.pendingPromotionalEarningsEstimateNaira = decimal(
       numeric(creatorWallet.pendingPromotionalEarningsEstimateNaira) + promoCreatorAmount
@@ -297,7 +305,7 @@ async function reconcileEarningForAds(earning, session, batchId) {
     ? 0
     : money(adSessions.reduce((sum, item) => sum + numeric(item.reconciledRevenueNaira), 0));
   const gross = money(numeric(earning.purchasedGrossNaira) + promoGross + directGross);
-  const promoCreatorAmount = money(promoGross * 0.4);
+  const promoCreatorAmount = calculatePromoCreatorShare(promoGross);
   const creatorAmount = isPromoEarning
     ? money(numeric(earning.purchasedCreatorAmountNaira) + promoCreatorAmount)
     : money(directGross * 0.4);
@@ -832,7 +840,16 @@ export async function unlockEpisode({
         }).session(session)
       : [];
     const allAdsReconciled = sourceAdIds.length > 0 && reconciledAds.length === sourceAdIds.length;
-    if (normalizedMethod === 'VIP_CREDIT') {
+    const viewerIsCreator = String(creator.userId) === String(userId);
+    if (viewerIsCreator) {
+      transaction.creatorShareNaira = decimal(0);
+      transaction.platformShareNaira = decimal(numeric(transaction.grossNaira));
+      transaction.metadata = {
+        ...(transaction.metadata || {}),
+        promoAdAllocations,
+      };
+      await transaction.save({ session });
+    } else if (normalizedMethod === 'VIP_CREDIT') {
       await createCreatorEarning({
         creator,
         creatorId,
@@ -850,8 +867,8 @@ export async function unlockEpisode({
         unlock,
         source: purchasedCoinsUsed > 0 ? 'PURCHASED_COIN' : 'PROMO_AD',
         grossNaira,
+        purchasedCoinsUsed,
         promoAdAllocations,
-        promotionalCoinsUsed,
         session,
       });
       transaction.grossNaira = earning.grossNaira;

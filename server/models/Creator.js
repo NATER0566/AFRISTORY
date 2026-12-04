@@ -78,9 +78,15 @@ const creatorSchema = new mongoose.Schema(
       default: null,
     },
     bankAccount: {
+      bankName: { type: String, default: null },
       accountNumber: { type: String, default: null },
       bankCode: { type: String, default: null },
       accountName: { type: String, default: null },
+      payoutStatus: {
+        type: String,
+        enum: ['PENDING', 'VERIFIED', 'REJECTED'],
+        default: 'PENDING',
+      },
     },
   },
   { timestamps: true }
