@@ -13,7 +13,7 @@ import User from '../models/User.js';
 import Wallet from '../models/Wallet.js';
 import { generateReference } from '../utils/helpers.js';
 import { allocateStoryCoinSpend, getWalletCoinBalances } from '../utils/walletBalance.js';
-import { calculateAttributedPromoGross } from '../utils/promoRevenue.js';
+import { calculateReconciledPromoGross } from '../utils/promoRevenue.js';
 import {
   calculatePromoCreatorShare,
   calculatePurchasedCoinCreatorEarnings,
@@ -200,23 +200,7 @@ async function createCreatorEarning({
     : [];
   const allPromoAdsReconciled =
     promoAdIds.length > 0 && promoAds.length === promoAdIds.length;
-  let promoGross = 0;
-  if (allPromoAdsReconciled) {
-    const revenueById = new Map(
-      promoAds.map((item) => [item.rewardId, numeric(item.reconciledRevenueNaira)])
-    );
-    promoGross = calculateAttributedPromoGross(promoAdAllocations, revenueById);
-  } else if (promoAdIds.length) {
-    const [history] = await AdRewardSession.aggregate([
-      { $match: { purpose: 'PROMO_REWARD', reconciledRevenueNaira: { $ne: null } } },
-      { $group: { _id: null, averageRevenue: { $avg: '$reconciledRevenueNaira' } } },
-    ]).session(session);
-    const averageRevenue = numeric(history?.averageRevenue);
-    promoGross = calculateAttributedPromoGross(
-      promoAdAllocations,
-      new Map(promoAdIds.map((rewardId) => [rewardId, averageRevenue]))
-    );
-  }
+  const promoGross = calculateReconciledPromoGross(promoAdAllocations, promoAds);
 
   const standardGross = source === 'PURCHASED_COIN' ? purchasedGross : money(grossNaira);
   const roundedGross = money(standardGross + promoGross);

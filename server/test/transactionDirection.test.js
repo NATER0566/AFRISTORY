@@ -3,7 +3,10 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 import Transaction from '../models/Transaction.js';
 import { getTransactionDelta, getTransactionDirection } from '../utils/transactionDirection.js';
-import { calculateAttributedPromoGross } from '../utils/promoRevenue.js';
+import {
+  calculateAttributedPromoGross,
+  calculateReconciledPromoGross,
+} from '../utils/promoRevenue.js';
 import {
   calculatePromoCreatorShare,
   calculatePurchasedCoinCreatorEarnings,
@@ -70,4 +73,26 @@ test('promo unlocks receive only the reconciled ad revenue fraction represented 
   assert.equal(calculatePromoCreatorShare(firstUnlock), 1.6);
   assert.equal(firstUnlock - calculatePromoCreatorShare(firstUnlock), 2.4);
   assert.equal(calculatePurchasedCoinCreatorEarnings(5), 10);
+});
+
+test('unreconciled or partially reconciled promo ads add no Naira earnings', () => {
+  const allocations = [
+    { rewardId: 'verified-reward-1', coins: 2, totalCoins: 5 },
+    { rewardId: 'verified-reward-2', coins: 1, totalCoins: 5 },
+  ];
+
+  assert.equal(calculateReconciledPromoGross(allocations, []), 0);
+  assert.equal(
+    calculateReconciledPromoGross(allocations, [
+      { rewardId: 'verified-reward-1', reconciledRevenueNaira: 10 },
+    ]),
+    0
+  );
+  assert.equal(
+    calculateReconciledPromoGross(allocations, [
+      { rewardId: 'verified-reward-1', reconciledRevenueNaira: 10 },
+      { rewardId: 'verified-reward-2', reconciledRevenueNaira: 5 },
+    ]),
+    5
+  );
 });
