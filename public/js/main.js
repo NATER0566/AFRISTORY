@@ -890,7 +890,6 @@ function attachVideoSource(videoEl, episode = null) {
         if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
             videoEl.src = actualMediaUrl;
         } else if (window.Hls && window.Hls.isSupported()) {
-            // Adaptive low-bandwidth streaming to conserve mobile data
             const hls = new window.Hls({
                 capLevelToPlayerSize: true,
                 startLevel: -1,
@@ -934,7 +933,6 @@ const feedObserver = new IntersectionObserver((entries) => {
             safePlay(video);
             currentlyPlaying = video;
 
-            // Release distant video buffers (more than 1 slide away) to save mobile data & RAM
             const allCards = [...$$('#tiktok-feed .feed-video-card')];
             const activeIndex = allCards.indexOf(entry.target);
             allCards.forEach((c, idx) => {
@@ -1235,7 +1233,6 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const videoEl = cardEl.querySelector('video');
             videoEl.dataset.mediaUrl = actualMediaUrl;
 
-            // Attach only the first active video immediately to save mobile data
             if (index === 0) {
                 attachVideoSource(videoEl, episode);
             }
@@ -1309,6 +1306,7 @@ function unlockFeedEpisodeInDOM(episodeId) {
     if (state.currentEpisode && String(state.currentEpisode._id) === String(episodeId)) {
         state.currentEpisode.hasAccess = true;
     }
+    state.profile = null;
 
     const lockUI = document.getElementById(`lock-${episodeId}`);
     if (lockUI) {
@@ -1796,9 +1794,9 @@ function ensureWalletSummaryBanner(walletInfo) {
             <small style="display: block; margin-top: 4px; font-size: 12px; color: #aaa;">No cash value · episode unlocks only</small>
         </div>
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
-            <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">VIP Unlock Credits</span>
-            <strong style="display: block; font-size: 20px; font-weight: 800; color: #f5f5f5; line-height: 1.2;">${walletInfo.vipCredits.toLocaleString()}</strong>
-            <small style="display: block; margin-top: 4px; font-size: 12px; color: #d4a017; font-weight: 600;">${walletInfo.totalSpent.toLocaleString()} total wallet units spent</small>
+            <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">VIP &amp; Ad Unlocks</span>
+            <strong style="display: block; font-size: 20px; font-weight: 800; color: #f5f5f5; line-height: 1.2;">${walletInfo.vipCredits.toLocaleString()} <span style="font-size:12px; font-weight:600; color:#ffd24c;">VIP</span></strong>
+            <small style="display: block; margin-top: 4px; font-size: 12px; color: #d4a017; font-weight: 600;">${walletInfo.totalSpent.toLocaleString()} coins spent · ${Number(walletInfo.adUnlocksCount || 0).toLocaleString()} ad unlocks</small>
         </div>
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
             <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">Available Creator Earnings</span>
@@ -1812,18 +1810,26 @@ function renderWalletTransactionRow(item) {
     ensureWalletLedgerStyles();
 
     const rawType = String(item.type || item.category || 'TRANSACTION').toUpperCase();
+    const rawSource = String(item.source || '').toUpperCase();
+    const rawUnit = String(item.unit || '').toLowerCase();
     const txStatus = String(item.status || 'SUCCESS').toUpperCase();
     const isFailedOrCancelled = txStatus === 'FAILED' || txStatus === 'CANCELLED';
     const debitTypes = new Set(['EPISODE_UNLOCK', 'UNLOCK', 'SPEND', 'COIN_SPEND', 'WITHDRAWAL', 'PAYOUT', 'DEBIT', 'VIP_PURCHASE']);
     const creditTypes = new Set(['REWARD_EARNED', 'BONUS', 'PURCHASE', 'TOPUP', 'DEPOSIT', 'CREATOR_EARNING', 'CREDIT', 'COIN_PURCHASE', 'PROMO_REWARD']);
     const transactionDirection = String(item.direction || '').toUpperCase();
-    const isSpend = transactionDirection
-        ? transactionDirection === 'DEBIT'
-        : debitTypes.has(rawType) || (!creditTypes.has(rawType) && Number(item.amount) < 0);
     const absAmount = Math.abs(Number(item.amount || 0));
+
+    const isDirectAdUnlock =
+        rawType === 'AD_UNLOCK' ||
+        rawUnit === 'ad_unlock' ||
+        transactionDirection === 'NEUTRAL' ||
+        (rawType.includes('UNLOCK') && absAmount === 0 && !isFailedOrCancelled);
+
+    const isSpend = !isDirectAdUnlock && (transactionDirection
+        ? transactionDirection === 'DEBIT'
+        : debitTypes.has(rawType) || (!creditTypes.has(rawType) && Number(item.amount) < 0));
     const isNairaTransaction = ['WITHDRAWAL', 'PAYOUT', 'CREATOR_EARNING'].includes(rawType);
-    const isVipCreditTransaction =
-        String(item.source || '').toUpperCase() === 'VIP_CREDIT' && isSpend;
+    const isVipCreditTransaction = rawSource === 'VIP_CREDIT' && isSpend;
 
     let badgeLabel = rawType.replaceAll('_', ' ');
     let badgeBg = 'rgba(212, 160, 23, 0.16)';
@@ -1835,6 +1841,11 @@ function renderWalletTransactionRow(item) {
         badgeBg = 'rgba(231, 76, 60, 0.18)';
         badgeColor = '#ff7675';
         iconSymbol = '✕';
+    } else if (isDirectAdUnlock) {
+        badgeLabel = 'WATCH AD UNLOCK';
+        badgeBg = 'rgba(212, 160, 23, 0.2)';
+        badgeColor = '#ffd24c';
+        iconSymbol = '▶';
     } else if (rawType.includes('PURCHASE') || rawType.includes('DEPOSIT') || rawType.includes('TOPUP')) {
         badgeLabel = 'COIN PURCHASE';
         badgeBg = 'rgba(46, 204, 113, 0.16)';
@@ -1861,23 +1872,29 @@ function renderWalletTransactionRow(item) {
     const cleanTitle = rawDesc || (isFailedOrCancelled ? 'Coin Purchase Cancelled' : badgeLabel);
 
     const nairaRaw = item.nairaAmount ?? item.amountNaira ?? item.fiatAmount ?? null;
-    const nairaSubtext = (!isFailedOrCancelled && nairaRaw != null && Number(nairaRaw) > 0)
-        ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
-        : '';
+    const nairaSubtext = isDirectAdUnlock
+        ? '<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">Unlocked via Robins Ads</small>'
+        : (!isFailedOrCancelled && nairaRaw != null && Number(nairaRaw) > 0)
+            ? `<small style="display: block; font-size: 11px; color: #aaa; margin-top: 2px;">${formatNaira(nairaRaw)}</small>`
+            : '';
 
-    const sign = isFailedOrCancelled ? '' : (isSpend ? '-' : '+');
+    const sign = (isFailedOrCancelled || isDirectAdUnlock || absAmount === 0) ? '' : (isSpend ? '-' : '+');
     const amountColor = isFailedOrCancelled
         ? '#ff6b6b'
-        : rawType === 'WITHDRAWAL' || rawType === 'PAYOUT'
-            ? '#f59e0b'
-            : (isSpend ? '#ff6b6b' : '#2ecc71');
+        : isDirectAdUnlock
+            ? '#ffd24c'
+            : rawType === 'WITHDRAWAL' || rawType === 'PAYOUT'
+                ? '#f59e0b'
+                : (isSpend ? '#ff6b6b' : '#2ecc71');
     const amountText = isFailedOrCancelled
         ? '0 Coins'
-        : isNairaTransaction
-            ? `${sign}${formatNaira(absAmount)}`
-            : isVipCreditTransaction
-                ? `${sign}${absAmount.toLocaleString()} VIP Credits`
-            : `${sign}${absAmount.toLocaleString()} Coins`;
+        : isDirectAdUnlock
+            ? '0 Coins · Ad Verified'
+            : isNairaTransaction
+                ? `${sign}${formatNaira(absAmount)}`
+                : isVipCreditTransaction
+                    ? `${sign}${absAmount.toLocaleString()} VIP Credits`
+                    : `${sign}${absAmount.toLocaleString()} Coins`;
 
     const noteBoxHtml = isFailedOrCancelled
         ? `<div class="wallet-tx-note">${esc(formatCleanPaymentMessage(item.metadata?.failureReason, true))}</div>`
@@ -1910,11 +1927,14 @@ function renderWalletTransactionRow(item) {
 
 async function loadWallet() {
     try {
-        const [rawWallet = {}, rawTransactions = {}, rawPackages = null] = await Promise.all([
+        const [rawWallet = {}, rawTransactions = {}, rawPackages = null, rawProfile = null] = await Promise.all([
             api('/wallet/me/balance').catch(() => ({})),
             api('/wallet/me/transactions?limit=30').catch(() => ({})),
-            api('/payment/packages').catch(() => null)
+            api('/payment/packages').catch(() => null),
+            api('/users/me/profile').catch(() => null)
         ]);
+
+        if (rawProfile) state.profile = rawProfile;
 
         if (rawPackages && typeof rawPackages === 'object') {
             const pkgList = Object.values(rawPackages).filter(p => Number(p?.coins) > 0 && Number(p?.naira) > 0);
@@ -1944,6 +1964,54 @@ async function loadWallet() {
         const totalSpent = Number(walletObj.totalSpent ?? walletObj.spent ?? 0);
         const estimatedNaira = purchasedCoins * state.coinRateNaira;
 
+        const rawTxArray = Array.isArray(rawTransactions)
+            ? rawTransactions
+            : (rawTransactions.transactions || rawTransactions.data || []);
+
+        const txArray = rawTxArray.filter(item => {
+            const txType = String(item?.type || '').toUpperCase();
+            const txStatus = String(item?.status || 'SUCCESS').toUpperCase();
+            if (txType === 'COIN_PURCHASE' && txStatus === 'PENDING') return false;
+            return true;
+        });
+
+        // Merge any Direct Watch-Ad unlocked episodes from profile if not already present in wallet transactions
+        const existingAdUnlockEpisodeIds = new Set(
+            txArray
+                .filter(tx => String(tx?.type || '').toUpperCase() === 'AD_UNLOCK')
+                .map(tx => String(tx?.episodeId?._id || tx?.episodeId || tx?.metadata?.episodeId || ''))
+                .filter(Boolean)
+        );
+        const unlockedItems = Array.isArray(rawProfile?.unlockedEpisodes) ? rawProfile.unlockedEpisodes : [];
+        const syntheticAdUnlocks = unlockedItems
+            .filter(item => {
+                const method = String(item?.method || item?.unlockMethod || '').toUpperCase();
+                if (method !== 'AD' && method !== 'WATCH_AD') return false;
+                const ep = item?.episodeId && typeof item.episodeId === 'object' ? item.episodeId : item;
+                const epId = String(ep?._id || item?.episodeId || '');
+                return epId && !existingAdUnlockEpisodeIds.has(epId);
+            })
+            .map(item => {
+                const ep = item?.episodeId && typeof item.episodeId === 'object' ? item.episodeId : item;
+                return {
+                    type: 'AD_UNLOCK',
+                    direction: 'NEUTRAL',
+                    unit: 'ad_unlock',
+                    source: 'ROBINS_ADS',
+                    amount: 0,
+                    status: 'SUCCESS',
+                    description: `Unlocked "${ep?.title || 'Episode'}" via Watch Ad`,
+                    createdAt: item?.unlockedAt || item?.createdAt || ep?.updatedAt || new Date().toISOString()
+                };
+            });
+
+        const mergedTxArray = [...txArray, ...syntheticAdUnlocks].sort(
+            (a, b) => new Date(b?.createdAt || 0) - new Date(a?.createdAt || 0)
+        );
+        const adUnlocksCount = mergedTxArray.filter(tx =>
+            String(tx?.type || '').toUpperCase() === 'AD_UNLOCK' || String(tx?.unit || '').toLowerCase() === 'ad_unlock'
+        ).length;
+
         state.wallet = {
             storyCoins,
             totalCoins,
@@ -1951,6 +2019,7 @@ async function loadWallet() {
             promotionalCoins,
             legacyRestrictedCoins,
             vipCredits,
+            adUnlocksCount,
             pendingCreatorEarnings,
             pendingPromotionalUnlockCoins,
             availableCreatorEarnings,
@@ -1986,21 +2055,10 @@ async function loadWallet() {
         ensureWalletSummaryBanner(state.wallet);
         syncPayoutStatusBadge(walletObj);
 
-        const rawTxArray = Array.isArray(rawTransactions)
-            ? rawTransactions
-            : (rawTransactions.transactions || rawTransactions.data || []);
-
-        const txArray = rawTxArray.filter(item => {
-            const txType = String(item?.type || '').toUpperCase();
-            const txStatus = String(item?.status || 'SUCCESS').toUpperCase();
-            if (txType === 'COIN_PURCHASE' && txStatus === 'PENDING') return false;
-            return true;
-        });
-
         const transList = $('#transactions-list');
         if (transList) {
-            transList.innerHTML = txArray.length > 0
-                ? txArray.map(renderWalletTransactionRow).join('')
+            transList.innerHTML = mergedTxArray.length > 0
+                ? mergedTxArray.map(renderWalletTransactionRow).join('')
                 : '<p style="color:#999; padding: 14px 0;">No transactions yet. Claim daily rewards or top up coins to get started.</p>';
         }
 
@@ -2101,7 +2159,18 @@ async function loadRewards() {
         const histContainer = $('#rewards-history');
         if (histContainer) {
             const successfulHistory = (result.history || []).filter(item => String(item.status || 'SUCCESS').toUpperCase() === 'SUCCESS');
-            histContainer.innerHTML = successfulHistory.map(item => `<div class="data-row"><div><strong>${esc(stripUrlsFromText(item.description) || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${item.type === 'SPEND' ? '' : 'reward-positive'}">${item.type === 'SPEND' ? '-' : '+'}${Number(item.amount || 0).toLocaleString()} Coins</span></div>`).join('') || '<p>Your reward history will appear here.</p>';
+            histContainer.innerHTML = successfulHistory.map(item => {
+                const rawType = String(item.type || '').toUpperCase();
+                const absVal = Math.abs(Number(item.amount || 0));
+                const isAdUnlock = rawType === 'AD_UNLOCK' || (rawType.includes('UNLOCK') && absVal === 0);
+                const isDebit = !isAdUnlock && (rawType === 'SPEND' || rawType === 'EPISODE_UNLOCK' || rawType === 'UNLOCK' || rawType === 'DEBIT' || Number(item.amount) < 0);
+                const label = isAdUnlock
+                    ? '0 Coins · Ad Verified'
+                    : `${isDebit ? '-' : '+'}${absVal.toLocaleString()} Coins`;
+                const cls = isAdUnlock ? '' : (isDebit ? '' : 'reward-positive');
+                const styleAttr = isAdUnlock ? ' style="color:#ffd24c;"' : '';
+                return `<div class="data-row"><div><strong>${esc(stripUrlsFromText(item.description) || 'Reward activity')}</strong><p>${esc(formatDateTime(item.createdAt))}</p></div><span class="data-value ${cls}"${styleAttr}>${label}</span></div>`;
+            }).join('') || '<p>Your reward history will appear here.</p>';
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -2512,7 +2581,6 @@ function syncNativeAppHtmlRings(form, clampedPercent, stage, isError, isSuccess)
         }
     } catch (e) {}
 
-    // Sync upgraded app.html round-progress-stage & floating pill
     const roundFill = $('#round-progress-fill');
     const roundPct = $('#round-progress-pct');
     const roundTag = $('#round-progress-tag');
@@ -3204,12 +3272,27 @@ function renderProfile(profile) {
 
     const libraryEl = $('#profile-library');
     if (libraryEl) {
-        libraryEl.innerHTML = unlockedItems.map(ep => `
-            <button type="button" class="profile-list-row" data-episode-id="${esc(ep._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
-                <strong style="flex:1;">${esc(ep.title || 'Unlocked Episode')}</strong>
-                <span style="color:var(--success); font-size:12px; font-weight:700;">Unlocked</span>
+        libraryEl.innerHTML = unlockedItems.map(item => {
+            const ep = item?.episodeId && typeof item.episodeId === 'object' ? item.episodeId : item;
+            const epId = ep?._id || item?.episodeId || '';
+            const epTitle = ep?.title || item?.title || 'Unlocked Episode';
+            const seriesTitle = ep?.seriesId?.title || item?.seriesTitle || '';
+            const method = String(item?.method || item?.unlockMethod || ep?.unlockMethod || '').toUpperCase();
+            const methodBadge = method === 'AD' || method === 'WATCH_AD'
+                ? '<span style="color:#ffd24c; font-size:11.5px; font-weight:700; white-space:nowrap;">▶ Watch Ad Unlocked</span>'
+                : method === 'VIP_CREDIT' || method === 'VIP'
+                    ? '<span style="color:#d4a017; font-size:11.5px; font-weight:700; white-space:nowrap;">👑 VIP Credit Unlock</span>'
+                    : '<span style="color:var(--success); font-size:12px; font-weight:700; white-space:nowrap;">✓ Unlocked</span>';
+            return `
+            <button type="button" class="profile-list-row" data-episode-id="${esc(epId)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                <span style="min-width:0; flex:1;">
+                    <strong style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(epTitle)}</strong>
+                    ${seriesTitle ? `<small style="color:#999; font-size:12px;">${esc(seriesTitle)}</small>` : ''}
+                </span>
+                ${methodBadge}
             </button>
-        `).join('') || '<p class="muted">Unlocked premium episodes appear in your library.</p>';
+        `;
+        }).join('') || '<p class="muted">Unlocked premium episodes appear in your library.</p>';
     }
 
     const interestsEl = $('#profile-interests');
@@ -3240,7 +3323,6 @@ async function openCreatorProfile(creatorId) {
         setSection('profile');
         setProfileViewMode('creator');
 
-        // Activate Overview tab
         $$('.profile-tab').forEach(item => item.classList.toggle('active', item.dataset.profileTab === 'overview'));
         $$('.profile-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== 'profile-panel-overview'));
 
@@ -3252,7 +3334,6 @@ async function openCreatorProfile(creatorId) {
             api(`/creators/${encodeURIComponent(creatorId)}/series?limit=50`).catch(() => ({}))
         ]);
 
-        // Fallback to cached feed/series creator metadata if single-creator endpoint returns nested or partial data
         const feedEpMatch = state.feedEpisodes.find(ep => String(ep.seriesId?.creatorId?._id) === String(creatorId));
         const fallbackCreator = feedEpMatch?.seriesId?.creatorId || {};
         const creator = creatorRes?.creator || creatorRes || fallbackCreator;
@@ -3289,7 +3370,6 @@ async function openCreatorProfile(creatorId) {
                 : '';
         }
 
-        // Follow button state
         const followActionBtn = $('[data-action="toggle-follow-creator"]');
         const isFollowing = Boolean(creator.isFollowing || feedEpMatch?.isFollowing);
         if (followActionBtn) {
@@ -3298,7 +3378,6 @@ async function openCreatorProfile(creatorId) {
             followActionBtn.textContent = isFollowing ? 'Following ✓' : 'Follow creator';
         }
 
-        // Reuse stats bar for creator metrics
         const statBoxes = $$('.profile-stats-bar .profile-stat-box');
         if (statBoxes[0]) {
             const label = statBoxes[0].querySelector('span');
@@ -3364,7 +3443,6 @@ window.addEventListener('afristory:open-creator-profile', (event) => {
 
 async function loadProfile(refresh = false) {
     try {
-        // Restore self stat labels
         const statBoxes = $$('.profile-stats-bar .profile-stat-box');
         const labels = ['Watched Episodes', 'Saved Series', 'Unlocked Library'];
         statBoxes.slice(0, labels.length).forEach((box, index) => {
@@ -4085,6 +4163,8 @@ document.addEventListener('click', async event => {
         if (event.target.closest('[data-action="logout"]')) {
             try {
                 localStorage.removeItem('token');
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('afristory_token');
                 await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
             } catch (err) {
                 console.warn('Logout request failed silently');
