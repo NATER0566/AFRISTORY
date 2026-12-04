@@ -34,9 +34,13 @@
             position: fixed; top: 0; left: 0; right: 0; z-index: 998;
             border-bottom: 1px solid var(--border);
         }
-        .mobile-header-brand { font-size: 18px; font-weight: 800; color: var(--text); letter-spacing: 1px; display: flex; gap: 8px; align-items: center; }
+        .mobile-header-brand {
+            font-size: 19px; font-weight: 900; color: var(--text);
+            letter-spacing: 1.5px; display: inline-flex; align-items: center;
+            gap: 0; white-space: nowrap; flex-shrink: 0;
+        }
         .mobile-header-brand span { color: var(--primary); }
-        .mobile-menu-btn { background: transparent; border: none; color: #fff; font-size: 26px; cursor: pointer; padding: 0; }
+        .mobile-menu-btn { background: transparent; border: none; color: #fff; font-size: 26px; cursor: pointer; padding: 0; flex-shrink: 0; }
 
         /* Sidebar Navigation */
         .sidebar { 
@@ -44,9 +48,13 @@
             display: flex; flex-direction: column; padding-top: 20px;
             transition: transform 0.3s ease-in-out;
             z-index: 1000; border-right: 1px solid var(--border);
-            overflow-y: auto;
+            overflow-y: auto; flex-shrink: 0;
         }
-        .sidebar-brand { font-size: 24px; font-weight: 900; text-align: center; color: var(--text); margin-bottom: 30px; letter-spacing: 1px; }
+        .sidebar-brand {
+            font-size: 24px; font-weight: 900; text-align: center;
+            color: var(--text); margin-bottom: 28px; letter-spacing: 1.5px;
+            white-space: nowrap; display: block;
+        }
         .sidebar-brand span { color: var(--primary); }
         
         .sidebar-category { font-size: 11px; text-transform: uppercase; color: #666; letter-spacing: 1.5px; padding: 10px 25px 5px; font-weight: 700; margin-top: 10px; }
@@ -56,7 +64,7 @@
         .sidebar-close-btn { display: none; position: absolute; top: 15px; right: 15px; background: transparent; border: none; color: #fff; font-size: 28px; cursor: pointer; }
         
         /* Main content */
-        .main-content { flex: 1; padding: 40px; overflow-y: auto; background: var(--bg); }
+        .main-content { flex: 1; padding: 40px; overflow-y: auto; background: var(--bg); min-width: 0; }
         .view-section { display: none; }
         .view-section.active { display: block; animation: fadeIn 0.3s ease-in-out; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
@@ -70,11 +78,51 @@
         .card h3 { margin: 0 0 10px 0; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; }
         .card p { margin: 0; font-size: 32px; font-weight: 800; color: var(--primary); }
         
-        /* Tables */
-        .table-container { background: var(--card-bg); border-radius: 12px; border: 1px solid var(--border); overflow-x: auto; margin-bottom: 30px; }
-        table { width: 100%; border-collapse: collapse; text-align: left; min-width: 600px; }
-        th, td { padding: 18px 20px; border-bottom: 1px solid var(--border); font-size: 14px; }
-        th { background: #151515; font-weight: 600; color: #888; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px; }
+        /* Tables — 1:1 Column Header & Cell Alignment */
+        .table-container {
+            background: var(--card-bg);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            margin-bottom: 30px;
+            width: 100%;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            min-width: 760px;
+            table-layout: auto;
+        }
+        th, td {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+            font-size: 13.5px;
+            vertical-align: middle;
+            line-height: 1.45;
+        }
+        th {
+            background: #151515;
+            font-weight: 700;
+            color: #9a9aa2;
+            text-transform: uppercase;
+            font-size: 11.5px;
+            letter-spacing: 0.6px;
+            white-space: nowrap;
+        }
+        th.num-col, td.num-col {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        th.center-col, td.center-col {
+            text-align: center;
+            white-space: nowrap;
+        }
+        th.nowrap-col, td.nowrap-col {
+            white-space: nowrap;
+        }
         tr:hover td { background: rgba(255,255,255,0.02); }
         tr:last-child td { border-bottom: none; }
         table input[type="number"] {
@@ -106,7 +154,7 @@
         .form-group input:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); }
         
         /* Buttons & Badges */
-        .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+        .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
         .btn:disabled { opacity: 0.55; cursor: not-allowed; }
         .btn-success { background: rgba(46, 204, 113, 0.15); color: var(--success); border: 1px solid var(--success); }
         .btn-success:hover:not(:disabled) { background: var(--success); color: #111; }
@@ -115,13 +163,13 @@
         .btn-primary { background: var(--primary); color: #111; border: 1px solid var(--primary); padding: 10px 20px; }
         .btn-primary:hover:not(:disabled) { background: #b8860b; border-color: #b8860b; }
         
-        .badge { padding: 5px 10px; border-radius: 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+        .badge { padding: 5px 10px; border-radius: 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; display: inline-block; white-space: nowrap; }
         .badge-pending { background: rgba(212, 160, 23, 0.15); color: var(--primary); border: 1px solid rgba(212, 160, 23, 0.5); }
         .badge-active { background: rgba(46, 204, 113, 0.15); color: var(--success); border: 1px solid rgba(46, 204, 113, 0.5); }
         .badge-suspended { background: rgba(231, 76, 60, 0.15); color: var(--danger); border: 1px solid rgba(231, 76, 60, 0.5); }
         
         .empty-state { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; border: 1px dashed #333; border-radius: 8px; }
-        .action-cell { display: flex; gap: 8px; }
+        .action-cell { display: flex; gap: 8px; align-items: center; }
         .health-summary, .muted-copy { color: var(--muted); margin: 12px 0 20px; }
         .preview-box { padding: 16px; margin: 12px 0 20px; background: #101014; border: 1px solid var(--border); border-radius: 8px; line-height: 1.6; }
         .table-controls { display: flex; gap: 12px; align-items: center; justify-content: flex-end; color: var(--muted); margin: -12px 0 28px; }
@@ -133,13 +181,12 @@
         /* Responsive */
         @media (max-width: 800px) {
             .mobile-header { display: flex; }
-            .main-content { padding-top: 80px; padding-left: 20px; padding-right: 20px; }
+            .main-content { padding-top: 80px; padding-left: 14px; padding-right: 14px; }
             .sidebar { position: fixed; top: 0; left: 0; height: 100%; width: 280px; transform: translateX(-100%); }
             .sidebar.open { transform: translateX(0); box-shadow: 5px 0 25px rgba(0,0,0,0.8); }
             .sidebar-close-btn { display: block; }
             .sidebar-brand { margin-top: 10px; }
             .card-grid, .form-grid-2 { grid-template-columns: 1fr; }
-            .main-content { padding-left: 14px; padding-right: 14px; }
             .card { padding: 18px; }
             .card p { font-size: 26px; }
             .action-cell { flex-wrap: wrap; }
@@ -214,7 +261,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Name / Handle</th><th>Email</th><th>Role</th><th>Purchased Coins</th><th>Promotional Coins</th><th>Creator Balance</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Name / Handle</th><th>Email</th><th>Role</th><th class="num-col">Purchased Coins</th><th class="num-col">Promotional Coins</th><th class="num-col">Creator Balance</th><th class="center-col">Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="users-tbody"></tbody>
                 </table>
@@ -243,9 +290,9 @@
                 </div>
             </form>
             <h3 class="section-subhead">Eligible Creator Breakdown</h3>
-            <div class="table-container"><table><thead><tr><th>Creator</th><th>Pending Earnings</th><th>Pending Amount (₦)</th><th>Eligible Direct Unlocks</th></tr></thead><tbody id="reconciliation-creators-tbody"></tbody></table></div>
+            <div class="table-container"><table><thead><tr><th>Creator</th><th class="num-col">Pending Earnings</th><th class="num-col">Pending Amount (₦)</th><th class="num-col">Eligible Direct Unlocks</th></tr></thead><tbody id="reconciliation-creators-tbody"></tbody></table></div>
             <h3 class="section-subhead">Reconciliation History</h3>
-            <div class="table-container"><table><thead><tr><th>Batch</th><th>Period</th><th>Ads</th><th>Net Revenue</th><th>Creator 40%</th><th>Platform 60%</th><th>Processed</th></tr></thead><tbody id="reconciliation-history-tbody"></tbody></table></div>
+            <div class="table-container"><table><thead><tr><th>Batch</th><th>Period</th><th class="num-col">Ads</th><th class="num-col">Net Revenue</th><th class="num-col">Creator 40%</th><th class="num-col">Platform 60%</th><th class="nowrap-col">Processed</th></tr></thead><tbody id="reconciliation-history-tbody"></tbody></table></div>
         </div>
 
         <!-- ================= CONTENT MODERATION TAB ================= -->
@@ -253,16 +300,16 @@
             <h2>Series &amp; Episodes</h2>
             <div class="form-group"><label for="content-search">Search content</label><input id="content-search" type="search" placeholder="Series or episode title"></div>
             <h3 class="section-subhead">Series</h3>
-            <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th>Views</th><th>Visibility</th><th>Featured</th><th>Actions</th></tr></thead><tbody id="series-tbody"></tbody></table></div>
+            <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th class="num-col">Views</th><th class="center-col">Visibility</th><th class="center-col">Featured</th><th>Actions</th></tr></thead><tbody id="series-tbody"></tbody></table></div>
             <h3 class="section-subhead">Episodes</h3>
-            <div class="table-container"><table><thead><tr><th>Episode</th><th>Series / Creator</th><th>Views</th><th>Unlocks</th><th>Coin Price</th><th>Visibility</th><th>Actions</th></tr></thead><tbody id="episodes-tbody"></tbody></table></div>
+            <div class="table-container"><table><thead><tr><th>Episode</th><th>Series / Creator</th><th class="num-col">Views</th><th class="num-col">Unlocks</th><th class="num-col">Coin Price</th><th class="center-col">Visibility</th><th>Actions</th></tr></thead><tbody id="episodes-tbody"></tbody></table></div>
         </div>
 
         <!-- ================= LIVE LEDGER TAB ================= -->
         <div id="ledger" class="view-section">
             <h2>Live Platform Ledger &amp; Health</h2>
             <p id="ledger-health" class="health-summary" aria-live="polite">Checking database connection...</p>
-            <div class="table-container"><table><thead><tr><th>Time</th><th>Type</th><th>Description</th><th>User</th><th>Amount</th><th>Status</th></tr></thead><tbody id="ledger-tbody"></tbody></table></div>
+            <div class="table-container"><table><thead><tr><th class="nowrap-col">Time</th><th class="nowrap-col">Type</th><th>Description</th><th>User</th><th class="num-col">Amount</th><th class="center-col">Status</th></tr></thead><tbody id="ledger-tbody"></tbody></table></div>
         </div>
 
         <!-- ================= CREATOR APPROVALS TAB ================= -->
@@ -276,7 +323,7 @@
                             <th>User Details</th>
                             <th>Brand / Pen Name</th>
                             <th>Bio</th>
-                            <th>Status</th>
+                            <th class="center-col">Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -322,7 +369,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Preview</th><th>Headline</th><th>Button</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Preview</th><th>Headline</th><th>Button</th><th class="center-col">Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="image-slides-tbody">
                         <tr><td colspan="5"><div class="empty-state">Loading image slides...</div></td></tr>
@@ -360,7 +407,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Video File</th><th>Badge</th><th>Title</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Video File</th><th>Badge</th><th>Title</th><th class="center-col">Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="video-slides-tbody">
                         <tr><td colspan="5"><div class="empty-state">Loading video announcements...</div></td></tr>
@@ -375,7 +422,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Reported By</th><th>Target Type</th><th>Reason</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Reported By</th><th>Target Type</th><th>Reason</th><th class="center-col">Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="reports-tbody"></tbody>
                 </table>
@@ -388,7 +435,7 @@
             <h3 class="section-subhead">Creator Bank Accounts</h3>
             <div class="table-container">
                 <table>
-                    <thead><tr><th>Creator</th><th>Email</th><th>Bank</th><th>Account Name</th><th>Account Number</th><th>Verification</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Creator</th><th>Email</th><th>Bank</th><th>Account Name</th><th class="nowrap-col">Account Number</th><th class="center-col">Verification</th><th>Actions</th></tr></thead>
                     <tbody id="payout-accounts-tbody"></tbody>
                 </table>
             </div>
@@ -396,7 +443,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Creator Email</th><th>Amount</th><th>Method/Bank</th><th>Status</th><th>Actions</th></tr>
+                        <tr><th>Creator Email</th><th class="num-col">Amount</th><th>Method/Bank</th><th class="center-col">Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody id="payouts-tbody"></tbody>
                 </table>
@@ -411,7 +458,7 @@
             <div class="table-container">
                 <h3 class="section-subhead">Purchased Coin Packages</h3>
                 <table>
-                    <thead><tr><th>Package</th><th>Coins</th><th>Price (₦)</th><th>Active</th></tr></thead>
+                    <thead><tr><th>Package</th><th class="num-col">Coins</th><th class="num-col">Price (₦)</th><th class="center-col">Active</th></tr></thead>
                     <tbody id="financial-coin-packages"></tbody>
                 </table>
             </div>
@@ -419,7 +466,7 @@
             <div class="table-container">
                 <h3 class="section-subhead">VIP Unlock Credit Packages</h3>
                 <table>
-                    <thead><tr><th>Package</th><th>Purchased Coin Price</th><th>VIP Credits</th><th>Active</th></tr></thead>
+                    <thead><tr><th>Package</th><th class="num-col">Purchased Coin Price</th><th class="num-col">VIP Credits</th><th class="center-col">Active</th></tr></thead>
                     <tbody id="financial-vip-packages"></tbody>
                 </table>
             </div>
