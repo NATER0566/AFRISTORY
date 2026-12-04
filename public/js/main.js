@@ -388,8 +388,17 @@ function options(values) { return values.map(value => `<option value="${esc(valu
 
 function ensureClassificationControls() {
     const filters = $('.discover-filters');
-    if (filters && !$('#cultural-filter')) {
-        filters.insertAdjacentHTML('beforeend', `<label>Cultural category<select id="cultural-filter"><option value="">All cultures</option>${options(culturalCategories)}</select></label><label>Language<select id="language-filter"><option value="">All languages</option>${options(episodeLanguages)}</select></label>`);
+    if (filters) {
+        const hasLanguageFilter = Boolean(filters.querySelector('#language-filter, select[name="language"]'))
+            || Array.from(filters.querySelectorAll('label')).some(label => /\blanguage\b/i.test(label.textContent || ''));
+        const controls = [];
+        if (!filters.querySelector('#cultural-filter')) {
+            controls.push(`<label>Cultural category<select id="cultural-filter"><option value="">All cultures</option>${options(culturalCategories)}</select></label>`);
+        }
+        if (!hasLanguageFilter) {
+            controls.push(`<label>Language<select id="language-filter"><option value="">All languages</option>${options(episodeLanguages)}</select></label>`);
+        }
+        if (controls.length) filters.insertAdjacentHTML('beforeend', controls.join(''));
     }
     const form = $('#upload-form');
     if (form && !$('#upload-genre')) {
@@ -593,6 +602,7 @@ async function loadDiscover() {
     try {
         discoverLoaded = true;
         state.viewingSeriesId = null;
+        document.body.classList.remove('series-detail-active');
         clearEpisodeCardPreviews();
         $('#discover-instruction')?.classList.remove('hidden');
         $('#featured-series')?.classList.add('hidden');
@@ -952,6 +962,7 @@ async function openSeries(id, options = {}) {
         if (!options.silent) {
             $$('.app-section').forEach(section => section.classList.toggle('hidden', section.id !== 'section-discover'));
             $$('.nav-item[data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === 'discover'));
+            document.body.classList.add('series-detail-active');
             $('#genre-filter')?.closest('.discover-filters')?.classList.remove('hidden');
             $('#save-current')?.classList.add('hidden');
             $('#discover-instruction')?.classList.add('hidden');

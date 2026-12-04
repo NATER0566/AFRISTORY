@@ -201,11 +201,11 @@
     }
 
     .discover-filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin: 0 0 22px;
-      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px 12px;
+      margin: 0 0 14px;
+      padding: 12px 14px;
       background: rgba(22, 22, 26, 0.78);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
@@ -215,15 +215,21 @@
       display: none !important;
     }
 
+    body.series-detail-active .discover-filters {
+      display: none !important;
+    }
+
     .discover-filters label {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      min-width: 150px;
+      gap: 4px;
+      min-width: 0 !important;
+      width: 100%;
+      margin: 0;
       color: var(--text-muted);
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
-      letter-spacing: 0.7px;
+      letter-spacing: 0.5px;
       text-transform: uppercase;
     }
 
@@ -234,8 +240,11 @@
       border-radius: 10px;
       color: var(--text-primary);
       font-family: inherit;
-      font-size: 13.5px;
-      padding: 9px 34px 9px 12px;
+      font-size: 12.5px !important;
+      width: 100%;
+      height: 36px !important;
+      min-height: 36px !important;
+      padding: 6px 28px 6px 10px !important;
       cursor: pointer;
     }
 
@@ -298,7 +307,7 @@
       gap: 14px;
     }
     #series-grid.content-grid {
-      gap: 0;
+      gap: 10px;
     }
 
     @media (max-width: 800px) {
@@ -308,8 +317,31 @@
       #search-results.content-grid,
       #my-series-grid.content-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
       }
-      #series-grid.content-grid { gap: 0; }
+      .discover-filters {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px 10px !important;
+        padding: 10px 12px !important;
+        margin: 0 0 14px !important;
+        width: 100% !important;
+      }
+      .discover-filters label {
+        min-width: 0 !important;
+        width: 100%;
+        gap: 4px;
+        font-size: 10px;
+        letter-spacing: 0.5px;
+        margin: 0;
+      }
+      .discover-filters select {
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 6px 28px 6px 10px !important;
+        font-size: 12.5px !important;
+        width: 100%;
+      }
     }
 
     .series-card,
@@ -331,21 +363,21 @@
       box-shadow: 0 12px 26px rgba(0, 0, 0, 0.46);
     }
 
-    /* Square full-bleed series cover */
-    .series-card .card-image {
+    /* Full-bleed vertical series cover */
+    .series-card:not(.episode-card) .card-image {
       position: relative;
-      aspect-ratio: 1 / 1;
+      aspect-ratio: 4 / 5;
       width: 100%;
       background: #0a0a0d center / cover;
       overflow: hidden;
       display: flex;
     }
 
-    .series-card .card-image img {
+    .series-card:not(.episode-card) .card-image img {
       width: 100%;
       height: 100%;
       object-fit: cover;
-      object-position: center;
+      object-position: center top;
       display: block;
     }
 
@@ -402,11 +434,15 @@
 
     .series-card .card-body,
     .episode-card .card-body {
-      padding: 10px 11px 11px;
+      padding: 10px 10px 11px;
       display: flex;
       flex-direction: column;
       gap: 4px;
       flex: 1;
+    }
+
+    .series-card:not(.episode-card) .card-title {
+      font-size: 14px;
     }
 
     .series-card .card-title,
@@ -434,6 +470,10 @@
       color: var(--text-muted);
       font-size: 11px;
       font-weight: 600;
+    }
+
+    .series-card:not(.episode-card) .card-meta {
+      font-size: 11.5px;
     }
 
     .editorial-showcase {
@@ -1608,7 +1648,7 @@
       }
 
       .main-content {
-        padding: 18px 16px 112px;
+        padding: 18px 12px 112px;
       }
 
       .bg-upload-pill {
@@ -1726,7 +1766,7 @@
     <!-- MAIN CONTENT -->
     <main class="main-content">
       <!-- DISCOVER FILTERS -->
-      <div class="discover-filters">
+      <div id="discover-filters" class="discover-filters">
         <label>Genre
           <select id="genre-filter">
             <option value="">All genres</option>

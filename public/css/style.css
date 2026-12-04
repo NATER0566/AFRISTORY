@@ -4,8 +4,11 @@
 .discover-instruction-banner{height:auto;min-height:0;padding:16px 20px;margin:0 0 12px;background:#1b1b1b;border:1px solid #343434;border-radius:10px}
 .discover-instruction-banner h2{font-size:20px}
 .discover-instruction-banner p{color:#b4b4be;font-size:13px;line-height:1.4;margin:5px 0 0}
-#series-grid .series-card:not(.episode-card) .card-image{aspect-ratio:1/1}
-@media(max-width:800px){#series-grid.content-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0;row-gap:0}}
+#series-grid .series-card:not(.episode-card) .card-image{aspect-ratio:4/5}
+#series-grid .series-card:not(.episode-card) .card-image img{object-position:center top}
+@media(max-width:800px){
+#series-grid.content-grid,#favorites-list.content-grid,#trending-list.content-grid,#search-results.content-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
 #continue-list .watch-progress-row,#history-list .watch-progress-row,#profile-history .watch-progress-row,#profile-recent .watch-progress-row{align-items:center;display:flex;flex-direction:row;gap:12px;min-width:0;width:100%;margin:0 0 10px;padding:10px 12px;text-align:left;color:var(--text-primary)}
 .watch-history-thumbnail{width:56px;height:56px;min-width:56px;border-radius:10px;object-fit:cover;flex-shrink:0;background:#333}
 .watch-progress-copy{display:block;flex:1;min-width:0}
