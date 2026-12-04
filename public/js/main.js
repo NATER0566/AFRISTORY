@@ -1762,6 +1762,73 @@ async function reconcilePendingPaystackPayment() {
     }
 }
 
+function renderCreatorUnlockBreakdown(creatorUnlocks = []) {
+    const walletSection = $('#section-wallet');
+    if (!walletSection) return;
+
+    let panel = $('#creator-unlocks-panel');
+    if (!Array.isArray(creatorUnlocks) || creatorUnlocks.length === 0) {
+        if (panel) panel.remove();
+        return;
+    }
+
+    if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'creator-unlocks-panel';
+        panel.style.cssText = 'margin: 0 0 22px; padding: 14px; background: rgba(20, 20, 20, 0.92); border: 1px solid #2b2b2b; border-radius: 12px;';
+        const summaryBox = $('#wallet-live-summary');
+        if (summaryBox && summaryBox.parentNode) {
+            summaryBox.insertAdjacentElement('afterend', panel);
+        } else {
+            walletSection.appendChild(panel);
+        }
+    }
+
+    panel.innerHTML = `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+            <strong style="font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: #ffd24c;">Creator Content Unlocks</strong>
+            <span style="font-size: 11.5px; color: #999;">Ad unlocks credit Naira only after ad revenue reconciliation</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto;">
+            ${creatorUnlocks.map(u => {
+                const method = String(u.method || 'PURCHASED').toUpperCase();
+                const isDirectAd = method === 'DIRECT_AD';
+                const badgeText = isDirectAd
+                    ? 'WATCH AD UNLOCK'
+                    : method === 'PROMOTIONAL'
+                        ? 'PROMO COIN UNLOCK'
+                        : method === 'VIP_CREDIT'
+                            ? 'VIP CREDIT UNLOCK'
+                            : 'COIN UNLOCK';
+                const badgeColor = isDirectAd ? '#ffd24c' : '#2ecc71';
+                const badgeBg = isDirectAd ? 'rgba(212, 160, 23, 0.16)' : 'rgba(46, 204, 113, 0.14)';
+                const creditedNaira = Number(u.creditedNaira || 0);
+                const payoutLine = creditedNaira > 0
+                    ? `+${formatNaira(creditedNaira)}`
+                    : `₦0.00 · ${esc(u.statusLabel || 'Pending Ad Settlement')}`;
+                const payoutColor = creditedNaira > 0 ? '#2ecc71' : '#aaa';
+                const epLabel = u.episodeNumber ? `Ep ${u.episodeNumber}: ${u.episodeTitle || 'Episode'}` : (u.episodeTitle || 'Episode');
+
+                return `
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid #252525; background: rgba(255,255,255,0.02);">
+                        <div style="min-width: 0; flex: 1;">
+                            <strong style="display: block; font-size: 13.5px; color: #f5f5f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(epLabel)}</strong>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                                <span style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: ${badgeBg}; color: ${badgeColor};">${badgeText}</span>
+                                ${u.seriesTitle ? `<span style="font-size: 11.5px; color: #999;">${esc(u.seriesTitle)}</span>` : ''}
+                                <span style="font-size: 11px; color: #777;">${esc(formatDateTime(u.createdAt))}</span>
+                            </div>
+                        </div>
+                        <div style="text-align: right; flex-shrink: 0;">
+                            <span style="display: block; font-size: 13px; font-weight: 700; color: ${payoutColor};">${payoutLine}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
 function ensureWalletSummaryBanner(walletInfo) {
     const walletSection = $('#section-wallet');
     if (!walletSection) return;
@@ -1782,6 +1849,9 @@ function ensureWalletSummaryBanner(walletInfo) {
     }
 
     if (!summaryBox) return;
+    const pendingBreakdown = walletInfo.pendingBreakdownText ||
+        `${Number(walletInfo.pendingPromotionalUnlockCoins || 0).toLocaleString()} promo coins & ${Number(walletInfo.pendingDirectAdUnlocks || 0).toLocaleString()} direct ad unlocks awaiting reconciliation`;
+
     summaryBox.innerHTML = `
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
             <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">Purchased Story Coins</span>
@@ -1801,7 +1871,7 @@ function ensureWalletSummaryBanner(walletInfo) {
         <div style="background: rgba(15, 15, 15, 0.85); border: 1px solid #2b2b2b; border-radius: 10px; padding: 12px 14px;">
             <span style="display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #999; margin-bottom: 4px;">Available Creator Earnings</span>
             <strong style="display: block; font-size: 20px; font-weight: 800; color: #2ecc71; line-height: 1.2;">${formatNaira(walletInfo.availableCreatorEarnings)}</strong>
-            <small style="display: block; margin-top: 4px; font-size: 12px; color: #aaa;">Pending: ${formatNaira(walletInfo.pendingCreatorEarnings)} • ${Number(walletInfo.pendingPromotionalUnlockCoins || 0).toLocaleString()} promo coins unlocked</small>
+            <small style="display: block; margin-top: 4px; font-size: 12px; color: #aaa;">Pending: ${formatNaira(walletInfo.pendingCreatorEarnings)} • ${esc(pendingBreakdown)}</small>
         </div>
     `;
 }
@@ -1927,11 +1997,12 @@ function renderWalletTransactionRow(item) {
 
 async function loadWallet() {
     try {
-        const [rawWallet = {}, rawTransactions = {}, rawPackages = null, rawProfile = null] = await Promise.all([
+        const [rawWallet = {}, rawTransactions = {}, rawPackages = null, rawProfile = null, rawCreatorUnlocks = null] = await Promise.all([
             api('/wallet/me/balance').catch(() => ({})),
             api('/wallet/me/transactions?limit=30').catch(() => ({})),
             api('/payment/packages').catch(() => null),
-            api('/users/me/profile').catch(() => null)
+            api('/users/me/profile').catch(() => null),
+            api('/wallet/me/creator-unlocks?limit=20').catch(() => null)
         ]);
 
         if (rawProfile) state.profile = rawProfile;
@@ -1959,10 +2030,23 @@ async function loadWallet() {
         const vipCredits = Number(walletObj.vipCredits || 0);
         const pendingCreatorEarnings = Number(walletObj.pendingCreatorEarnings || 0);
         const pendingPromotionalUnlockCoins = Number(walletObj.pendingPromotionalUnlockCoins || 0);
+        const pendingDirectAdUnlocks = Number(walletObj.pendingDirectAdUnlocks || 0);
+        const directAdUnlocksTotal = Number(walletObj.directAdUnlocksTotal || 0);
         const availableCreatorEarnings = Number(walletObj.availableCreatorEarnings || 0);
         const totalEarned = Number(walletObj.totalEarned ?? walletObj.earned ?? 0);
         const totalSpent = Number(walletObj.totalSpent ?? walletObj.spent ?? 0);
         const estimatedNaira = purchasedCoins * state.coinRateNaira;
+
+        const pendingParts = [];
+        if (pendingPromotionalUnlockCoins > 0) {
+            pendingParts.push(`${pendingPromotionalUnlockCoins.toLocaleString()} promo coins`);
+        }
+        if (pendingDirectAdUnlocks > 0) {
+            pendingParts.push(`${pendingDirectAdUnlocks.toLocaleString()} direct ad unlock${pendingDirectAdUnlocks === 1 ? '' : 's'}`);
+        }
+        const pendingBreakdownText = pendingParts.length > 0
+            ? `${pendingParts.join(' & ')} awaiting ad reconciliation`
+            : '0 promo coins & 0 direct ad unlocks awaiting reconciliation';
 
         const rawTxArray = Array.isArray(rawTransactions)
             ? rawTransactions
@@ -1986,7 +2070,7 @@ async function loadWallet() {
         const syntheticAdUnlocks = unlockedItems
             .filter(item => {
                 const method = String(item?.method || item?.unlockMethod || '').toUpperCase();
-                if (method !== 'AD' && method !== 'WATCH_AD') return false;
+                if (method !== 'AD' && method !== 'WATCH_AD' && method !== 'DIRECT_AD') return false;
                 const ep = item?.episodeId && typeof item.episodeId === 'object' ? item.episodeId : item;
                 const epId = String(ep?._id || item?.episodeId || '');
                 return epId && !existingAdUnlockEpisodeIds.has(epId);
@@ -2022,6 +2106,9 @@ async function loadWallet() {
             adUnlocksCount,
             pendingCreatorEarnings,
             pendingPromotionalUnlockCoins,
+            pendingDirectAdUnlocks,
+            directAdUnlocksTotal,
+            pendingBreakdownText,
             availableCreatorEarnings,
             totalEarned,
             totalSpent,
@@ -2041,7 +2128,7 @@ async function loadWallet() {
         const pendingEarnEl = $('#wallet-pending-earnings');
         if (pendingEarnEl) {
             pendingEarnEl.textContent =
-                `Pending: ${formatNaira(pendingCreatorEarnings)} · ${pendingPromotionalUnlockCoins.toLocaleString()} promotional unlock coins awaiting reconciliation`;
+                `Pending: ${formatNaira(pendingCreatorEarnings)} · ${pendingBreakdownText}`;
         }
 
         const rewardsBalEl = $('#rewards-balance');
@@ -2053,6 +2140,7 @@ async function loadWallet() {
         $$('[data-wallet-naira]').forEach(el => { el.textContent = formatNaira(estimatedNaira); });
 
         ensureWalletSummaryBanner(state.wallet);
+        renderCreatorUnlockBreakdown(rawCreatorUnlocks?.isCreator ? (rawCreatorUnlocks.unlocks || []) : []);
         syncPayoutStatusBadge(walletObj);
 
         const transList = $('#transactions-list');
@@ -3278,7 +3366,7 @@ function renderProfile(profile) {
             const epTitle = ep?.title || item?.title || 'Unlocked Episode';
             const seriesTitle = ep?.seriesId?.title || item?.seriesTitle || '';
             const method = String(item?.method || item?.unlockMethod || ep?.unlockMethod || '').toUpperCase();
-            const methodBadge = method === 'AD' || method === 'WATCH_AD'
+            const methodBadge = (method === 'AD' || method === 'WATCH_AD' || method === 'DIRECT_AD')
                 ? '<span style="color:#ffd24c; font-size:11.5px; font-weight:700; white-space:nowrap;">▶ Watch Ad Unlocked</span>'
                 : method === 'VIP_CREDIT' || method === 'VIP'
                     ? '<span style="color:#d4a017; font-size:11.5px; font-weight:700; white-space:nowrap;">👑 VIP Credit Unlock</span>'
