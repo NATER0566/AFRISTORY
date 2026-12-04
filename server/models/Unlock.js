@@ -27,6 +27,14 @@ const unlockSchema = new mongoose.Schema(
       enum: ['PURCHASED', 'PROMOTIONAL', 'VIP_CREDIT', 'DIRECT_AD', 'LEGACY_RESTRICTED'],
       default: null,
     },
+    promotionalCoinsUsed: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    purchasedCoinsUsed: {
+      type: mongoose.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
     creatorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Creator', default: null },
     lotRefs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CoinLot' }],
     sourceAdIds: [{ type: String, trim: true }],

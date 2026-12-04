@@ -8,18 +8,21 @@ import Wallet from '../models/Wallet.js';
 import { verifyAuth } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { formatDecimal, paginate } from '../utils/helpers.js';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { unlockEpisode as unlockEpisodeWithLedger } from '../services/ledgerService.js';
 import { verifyAndConsumeRobinAdsReward } from '../utils/robinAdsService.js';
 
-function formatWalletSnapshot(wallet) {
-  const purchasedCoins = formatDecimal(wallet?.purchasedCoins || 0);
-  const promotionalCoins = formatDecimal(wallet?.promotionalCoins || 0);
-  const legacyRestrictedCoins = formatDecimal(wallet?.legacyRestrictedCoins || 0);
+function formatWalletSnapshot(wallet, user = null) {
+  const coinBalances = getWalletCoinBalances(wallet, user);
+  const purchasedCoins = formatDecimal(coinBalances.purchasedCoins);
+  const promotionalCoins = formatDecimal(coinBalances.promotionalCoins);
+  const legacyRestrictedCoins = formatDecimal(coinBalances.legacyRestrictedCoins);
   const vipCredits = formatDecimal(wallet?.vipCredits || 0);
-  const spendablePromotionalCoins = formatDecimal(promotionalCoins + legacyRestrictedCoins);
+  const spendablePromotionalCoins = promotionalCoins;
 
   return {
-    storyCoins: formatDecimal(wallet?.storyCoins ?? purchasedCoins + spendablePromotionalCoins),
+    storyCoins: formatDecimal(coinBalances.totalCoins),
+    totalCoins: formatDecimal(coinBalances.totalCoins),
     purchasedCoins,
     promotionalCoins,
     legacyRestrictedCoins,
@@ -43,7 +46,7 @@ export default async function walletRoutes(fastify) {
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
       const wallet = await Wallet.findOne({ userId: request.user._id });
       if (!wallet) return sendError(reply, 'Wallet not found', 404);
-      return sendSuccess(reply, formatWalletSnapshot(wallet));
+      return sendSuccess(reply, formatWalletSnapshot(wallet, request.user));
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to fetch wallet', 500, error.message);
@@ -69,6 +72,8 @@ export default async function walletRoutes(fastify) {
         transactions: transactions.map((item) => ({
           ...item.toObject(),
           amount: formatDecimal(item.amount),
+          promotionalCoinsUsed: formatDecimal(item.promotionalCoinsUsed),
+          purchasedCoinsUsed: formatDecimal(item.purchasedCoinsUsed),
           grossNaira: formatDecimal(item.grossNaira),
           creatorShareNaira: formatDecimal(item.creatorShareNaira),
           platformShareNaira: formatDecimal(item.platformShareNaira),
@@ -125,7 +130,7 @@ export default async function walletRoutes(fastify) {
             unlocked: true,
             replay: true,
             method: existing.method,
-            balances: wallet ? formatWalletSnapshot(wallet) : null,
+            balances: wallet ? formatWalletSnapshot(wallet, request.user) : null,
           },
           'Episode already unlocked'
         );
@@ -144,7 +149,7 @@ export default async function walletRoutes(fastify) {
             unlocked: true,
             replay: true,
             method: 'LEGACY_SUBSCRIPTION',
-            balances: wallet ? formatWalletSnapshot(wallet) : null,
+            balances: wallet ? formatWalletSnapshot(wallet, user) : null,
           },
           'Access granted via existing active pass'
         );
@@ -190,7 +195,7 @@ export default async function walletRoutes(fastify) {
           {
             code: 'VIP_CREDITS_EXHAUSTED',
             requiredCredits: requiredCost,
-            balances: formatWalletSnapshot(walletBefore),
+            balances: formatWalletSnapshot(walletBefore, user),
           }
         );
       }
@@ -219,7 +224,10 @@ export default async function walletRoutes(fastify) {
         session,
       });
 
-      const updatedWallet = await Wallet.findOne({ userId: request.user._id }).session(session);
+      const [updatedWallet, updatedUser] = await Promise.all([
+        Wallet.findOne({ userId: request.user._id }).session(session),
+        User.findById(request.user._id).session(session),
+      ]);
       await session.commitTransaction();
 
       return sendSuccess(
@@ -229,7 +237,7 @@ export default async function walletRoutes(fastify) {
           replay: Boolean(result.replay),
           method: mappedMethod,
           rewardId: resolvedRewardId || null,
-          balances: updatedWallet ? formatWalletSnapshot(updatedWallet) : null,
+          balances: updatedWallet ? formatWalletSnapshot(updatedWallet, updatedUser) : null,
         },
         result.replay ? 'Episode already unlocked' : 'Episode unlocked successfully'
       );

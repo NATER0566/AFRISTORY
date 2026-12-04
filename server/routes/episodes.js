@@ -12,6 +12,7 @@ import EpisodeView from '../models/EpisodeView.js';
 import { verifyAuth, verifyCreator } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { formatDecimal } from '../utils/helpers.js';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { createNotification } from '../utils/notificationService.js';
 
 const deepSeriesPopulate = {
@@ -36,31 +37,30 @@ function extractHookStart(episode, explicitHookStart = undefined) {
   return match ? Math.floor(Number(match[1]) || 0) : 0;
 }
 
-function getViewerWalletBalances(wallet) {
-  const purchasedCoins = formatDecimal(wallet?.purchasedCoins || 0);
-  const promotionalCoins = formatDecimal(wallet?.promotionalCoins || 0);
-  const legacyRestrictedCoins = formatDecimal(wallet?.legacyRestrictedCoins || 0);
-  const spendablePromotionalCoins = formatDecimal(promotionalCoins + legacyRestrictedCoins);
+function getViewerWalletBalances(wallet, user = null) {
+  const coinBalances = getWalletCoinBalances(wallet, user);
+  const purchasedCoins = formatDecimal(coinBalances.purchasedCoins);
+  const promotionalCoins = formatDecimal(coinBalances.promotionalCoins);
+  const legacyRestrictedCoins = formatDecimal(coinBalances.legacyRestrictedCoins);
+  const spendablePromotionalCoins = promotionalCoins;
   const vipCredits = formatDecimal(wallet?.vipCredits || 0);
-  const storyCoins = formatDecimal(
-    wallet?.storyCoins ?? purchasedCoins + spendablePromotionalCoins
-  );
 
   return {
     purchasedCoins,
     promotionalCoins,
     legacyRestrictedCoins,
     spendablePromotionalCoins,
+    totalCoins: formatDecimal(coinBalances.totalCoins),
     vipCredits,
     hasVipCredits: vipCredits > 0,
-    storyCoins,
+    storyCoins: formatDecimal(coinBalances.totalCoins),
   };
 }
 
 function buildEpisodeUnlockState({ episode, isUnlocked, balances }) {
   const coinCost = Math.max(1, Number(episode?.coinCost || 10));
   const vipCredits = Number(balances?.vipCredits || 0);
-  const purchasedCoins = Number(balances?.purchasedCoins || 0);
+  const totalCoins = Number(balances?.totalCoins || 0);
   const spendablePromotionalCoins = Number(balances?.spendablePromotionalCoins || 0);
 
   return {
@@ -70,7 +70,8 @@ function buildEpisodeUnlockState({ episode, isUnlocked, balances }) {
     vipCredits,
     canUnlockWithVip: !isUnlocked && vipCredits >= coinCost,
     vipCreditsExhausted: !isUnlocked && vipCredits < coinCost,
-    canUnlockWithPurchased: !isUnlocked && purchasedCoins >= coinCost,
+    canUnlockWithCoins: !isUnlocked && totalCoins >= coinCost,
+    canUnlockWithPurchased: !isUnlocked && totalCoins >= coinCost,
     canUnlockWithPromotional: !isUnlocked && spendablePromotionalCoins >= coinCost,
     canUnlockWithAd: !isUnlocked && episode?.adUnlockable !== false,
   };
@@ -194,7 +195,7 @@ export default async function episodeRoutes(fastify) {
         wallet = userWallet;
       }
 
-      const balances = getViewerWalletBalances(wallet);
+      const balances = getViewerWalletBalances(wallet, request.user);
 
       const processedEpisodes = episodes.map((episode) => {
         let hasAccess = Boolean(episode.isFree);
@@ -301,7 +302,7 @@ export default async function episodeRoutes(fastify) {
           creator.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
       }
 
-      const balances = getViewerWalletBalances(wallet);
+      const balances = getViewerWalletBalances(wallet, request.user);
       const hookStart = extractHookStart(episode);
       let safeMediaUrl = String(episode.mediaUrl || '').split('#')[0];
       if (!hasAccess && safeMediaUrl) {

@@ -8,6 +8,7 @@ import UserFollow from '../models/UserFollow.js';
 import { verifyAuth } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { paginate, formatDecimal } from '../utils/helpers.js';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { createNotification } from '../utils/notificationService.js';
 
 export default async function userRoutes(fastify, opts) {
@@ -52,13 +53,15 @@ export default async function userRoutes(fastify, opts) {
         Creator.findOne({ userId: request.user._id }).select('-bankAccount'),
       ]);
 
+      const coinBalances = getWalletCoinBalances(wallet, user);
       sendSuccess(reply, {
         user: user.toJSON(),
         wallet: wallet
           ? {
-              storyCoins: formatDecimal(wallet.storyCoins),
-              purchasedCoins: formatDecimal(wallet.purchasedCoins),
-              promotionalCoins: formatDecimal(wallet.promotionalCoins),
+              storyCoins: formatDecimal(coinBalances.totalCoins),
+              totalCoins: formatDecimal(coinBalances.totalCoins),
+              purchasedCoins: formatDecimal(coinBalances.purchasedCoins),
+              promotionalCoins: formatDecimal(coinBalances.promotionalCoins),
               legacyRestrictedCoins: formatDecimal(wallet.legacyRestrictedCoins),
               vipCredits: formatDecimal(wallet.vipCredits),
               pendingCreatorEarnings: formatDecimal(wallet.pendingCreatorEarnings),

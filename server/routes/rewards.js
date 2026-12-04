@@ -10,6 +10,7 @@ import Favorite from '../models/Favorite.js';
 import { verifyAuth, verifyAdmin } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { generateReference, formatDecimal } from '../utils/helpers.js';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { createNotification } from '../utils/notificationService.js';
 import { verifyAndConsumeRobinAdsReward } from '../utils/robinAdsService.js';
 import { creditPromotionalCoins } from '../services/ledgerService.js';
@@ -59,15 +60,15 @@ function walletBalances(wallet) {
       legacyRestrictedCoins: 0,
       vipCredits: 0,
       totalStoryCoins: 0,
+      totalCoins: 0,
     };
   }
-  const promotionalCoins = formatDecimal(wallet.promotionalCoins || 0);
-  const purchasedCoins = formatDecimal(wallet.purchasedCoins || 0);
-  const legacyRestrictedCoins = formatDecimal(wallet.legacyRestrictedCoins || 0);
+  const coinBalances = getWalletCoinBalances(wallet);
+  const promotionalCoins = formatDecimal(coinBalances.promotionalCoins);
+  const purchasedCoins = formatDecimal(coinBalances.purchasedCoins);
+  const legacyRestrictedCoins = formatDecimal(coinBalances.legacyRestrictedCoins);
   const vipCredits = formatDecimal(wallet.vipCredits || 0);
-  const totalStoryCoins = formatDecimal(
-    wallet.storyCoins ?? purchasedCoins + promotionalCoins + legacyRestrictedCoins
-  );
+  const totalStoryCoins = formatDecimal(coinBalances.totalCoins);
   return {
     balance: promotionalCoins,
     promotionalCoins,
@@ -75,6 +76,7 @@ function walletBalances(wallet) {
     legacyRestrictedCoins,
     vipCredits,
     totalStoryCoins,
+    totalCoins: totalStoryCoins,
   };
 }
 

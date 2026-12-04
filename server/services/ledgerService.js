@@ -9,8 +9,10 @@ import FinancialConfig from '../models/FinancialConfig.js';
 import Series from '../models/Series.js';
 import Transaction from '../models/Transaction.js';
 import Unlock from '../models/Unlock.js';
+import User from '../models/User.js';
 import Wallet from '../models/Wallet.js';
 import { generateReference } from '../utils/helpers.js';
+import { allocateStoryCoinSpend, getWalletCoinBalances } from '../utils/walletBalance.js';
 
 const VIP_PROMO_REJECTION =
   'You cannot use promotional coins to purchase VIP access. Please use purchased Story Coins to continue.';
@@ -48,6 +50,45 @@ async function getWallet(userId, session) {
     { upsert: true, session }
   );
   return Wallet.findOne({ userId }).session(session);
+}
+
+async function normalizeLegacyCoinBalance(wallet, userId, session) {
+  const user = await User.findById(userId).session(session);
+  const balances = getWalletCoinBalances(wallet, user);
+  if (balances.legacyUnclassifiedCoins > 0) {
+    await CoinLot.create(
+      [
+        {
+          userId,
+          source: 'LEGACY_RESTRICTED',
+          initialCoins: balances.legacyUnclassifiedCoins,
+          remainingCoins: balances.legacyUnclassifiedCoins,
+          cashValueNaira: zero(),
+          providerFeeNaira: zero(),
+          rewardAdIds: [],
+          reference: generateReference('LEGACY'),
+          metadata: { basis: 'unclassified legacy wallet balance' },
+        },
+      ],
+      { session }
+    );
+    wallet.legacyRestrictedCoins = decimal(
+      numeric(wallet.legacyRestrictedCoins) + balances.legacyUnclassifiedCoins
+    );
+  }
+
+  const totalCoins =
+    numeric(wallet.purchasedCoins) +
+    numeric(wallet.promotionalCoins) +
+    numeric(wallet.legacyRestrictedCoins);
+  wallet.storyCoins = decimal(totalCoins);
+  wallet.coins = decimal(totalCoins);
+  if (user) {
+    user.storyCoins = totalCoins;
+    user.coins = totalCoins;
+    await user.save({ session });
+  }
+  return user;
 }
 
 function assertPositiveInteger(value, label) {
@@ -96,7 +137,9 @@ async function consumeLots({ userId, sources, amount, session }) {
     sourceAdIds.push(...lot.rewardAdIds);
   }
 
-  if (remaining > 0) throw ledgerError('Insufficient coins for this unlock.', 400);
+  if (remaining > 0) {
+    throw ledgerError('Coin lot ledger does not match the spendable wallet balance.', 409);
+  }
   return {
     lotRefs,
     sourceAdIds: [...new Set(sourceAdIds)],
@@ -234,6 +277,7 @@ export async function creditPurchasedCoins({
     }
 
     const wallet = await getWallet(userId, session);
+    await normalizeLegacyCoinBalance(wallet, userId, session);
     const lot = await CoinLot.create(
       [
         {
@@ -335,6 +379,7 @@ export async function creditPromotionalCoins({
     }
 
     const wallet = await getWallet(userId, session);
+    await normalizeLegacyCoinBalance(wallet, userId, session);
     const amount = 5;
     const lot = await CoinLot.create(
       [
@@ -398,6 +443,7 @@ export async function purchaseVipPackage({
     }
 
     const wallet = await getWallet(userId, session);
+    const user = await normalizeLegacyCoinBalance(wallet, userId, session);
     const price = assertPositiveInteger(plan.purchasedCoinPrice, 'VIP package price');
     if (numeric(wallet.purchasedCoins) < price) throw ledgerError(VIP_PROMO_REJECTION, 400);
     const allocation = await consumeLots({
@@ -415,6 +461,17 @@ export async function purchaseVipPackage({
     wallet.purchasedCoins = decimal(numeric(wallet.purchasedCoins) - price);
     wallet.vipCredits = decimal(numeric(wallet.vipCredits) + creditCount);
     wallet.vipCreditValueNaira = decimal(numeric(wallet.vipCreditValueNaira) + valueNaira);
+    const remainingCoins =
+      numeric(wallet.purchasedCoins) +
+      numeric(wallet.promotionalCoins) +
+      numeric(wallet.legacyRestrictedCoins);
+    wallet.storyCoins = decimal(remainingCoins);
+    wallet.coins = decimal(remainingCoins);
+    if (user) {
+      user.storyCoins = remainingCoins;
+      user.coins = remainingCoins;
+      await user.save({ session });
+    }
     wallet.totalSpent = decimal(numeric(wallet.totalSpent) + price);
     await wallet.save({ session });
 
@@ -467,6 +524,7 @@ export async function unlockEpisode({
     if (!series) throw ledgerError('Series not found.', 404);
     const { creator, creatorId } = await resolveCreator(episode, session);
     const wallet = await getWallet(userId, session);
+    const user = await normalizeLegacyCoinBalance(wallet, userId, session);
     const cost = assertPositiveInteger(episode.coinCost, 'Episode coin cost');
     const existingTransaction = await hasReference(reference, session);
     if (existingTransaction) throw ledgerError('Unlock reference has already been used.', 409);
@@ -474,6 +532,8 @@ export async function unlockEpisode({
     let lotRefs = [];
     let sourceAdIds = [];
     let grossNaira = 0;
+    let promotionalCoinsUsed = 0;
+    let purchasedCoinsUsed = 0;
     let source = sourceForMethod[normalizedMethod];
     let adSession = null;
 
@@ -510,28 +570,71 @@ export async function unlockEpisode({
       wallet.totalSpent = decimal(numeric(wallet.totalSpent) + cost);
       await wallet.save({ session });
     } else {
-      const eligibleSources =
-        normalizedMethod === 'PURCHASED'
-          ? ['PURCHASED']
-          : ['PROMOTIONAL', 'LEGACY_RESTRICTED'];
-      const available =
-        normalizedMethod === 'PURCHASED'
-          ? numeric(wallet.purchasedCoins)
-          : numeric(wallet.promotionalCoins) + numeric(wallet.legacyRestrictedCoins);
-      if (available < cost) throw ledgerError('Insufficient coins for this unlock.', 400);
-      const allocation = await consumeLots({ userId, sources: eligibleSources, amount: cost, session });
-      lotRefs = allocation.lotRefs;
-      sourceAdIds = allocation.sourceAdIds;
-      grossNaira = normalizedMethod === 'PURCHASED' ? allocation.cashValueNaira : 0;
-      if (normalizedMethod === 'PURCHASED') {
-        wallet.purchasedCoins = decimal(numeric(wallet.purchasedCoins) - cost);
-      } else {
-        wallet.promotionalCoins = decimal(
-          numeric(wallet.promotionalCoins) - (allocation.consumedBySource.get('PROMOTIONAL') || 0)
-        );
-        wallet.legacyRestrictedCoins = decimal(
-          numeric(wallet.legacyRestrictedCoins) - (allocation.consumedBySource.get('LEGACY_RESTRICTED') || 0)
-        );
+      const balances = getWalletCoinBalances(wallet, user);
+      const spend = allocateStoryCoinSpend({
+        purchasedCoins: balances.purchasedCoins,
+        promotionalCoins: balances.promotionalCoins,
+        cost,
+      });
+      if (!spend.hasEnough) throw ledgerError('Insufficient coins for this unlock.', 400);
+
+      const storedPromoUsed = Math.min(
+        numeric(wallet.promotionalCoins),
+        spend.promotionalCoinsUsed
+      );
+      const legacyUsed = spend.promotionalCoinsUsed - storedPromoUsed;
+      const allocations = [];
+      if (storedPromoUsed > 0) {
+        allocations.push(await consumeLots({
+          userId,
+          sources: ['PROMOTIONAL'],
+          amount: storedPromoUsed,
+          session,
+        }));
+      }
+      if (legacyUsed > 0) {
+        allocations.push(await consumeLots({
+          userId,
+          sources: ['LEGACY_RESTRICTED'],
+          amount: legacyUsed,
+          session,
+        }));
+      }
+      if (spend.purchasedCoinsUsed > 0) {
+        allocations.push(await consumeLots({
+          userId,
+          sources: ['PURCHASED'],
+          amount: spend.purchasedCoinsUsed,
+          session,
+        }));
+      }
+
+      lotRefs = allocations.flatMap((allocation) => allocation.lotRefs);
+      sourceAdIds = [...new Set(allocations.flatMap((allocation) => allocation.sourceAdIds))];
+      const purchasedAllocation = allocations.find((allocation) =>
+        allocation.consumedBySource.has('PURCHASED')
+      );
+      grossNaira = purchasedAllocation?.cashValueNaira || 0;
+      promotionalCoinsUsed = spend.promotionalCoinsUsed;
+      purchasedCoinsUsed = spend.purchasedCoinsUsed;
+      source = purchasedCoinsUsed > 0 ? 'PURCHASED' : 'PROMOTIONAL';
+      wallet.promotionalCoins = decimal(numeric(wallet.promotionalCoins) - storedPromoUsed);
+      wallet.legacyRestrictedCoins = decimal(
+        numeric(wallet.legacyRestrictedCoins) - legacyUsed
+      );
+      wallet.purchasedCoins = decimal(
+        numeric(wallet.purchasedCoins) - purchasedCoinsUsed
+      );
+      const remainingCoins =
+        numeric(wallet.purchasedCoins) +
+        numeric(wallet.promotionalCoins) +
+        numeric(wallet.legacyRestrictedCoins);
+      wallet.storyCoins = decimal(remainingCoins);
+      wallet.coins = decimal(remainingCoins);
+      if (user) {
+        user.storyCoins = remainingCoins;
+        user.coins = remainingCoins;
+        await user.save({ session });
       }
       wallet.totalSpent = decimal(numeric(wallet.totalSpent) + cost);
       await wallet.save({ session });
@@ -551,6 +654,8 @@ export async function unlockEpisode({
           transactionId: rewardId,
           lotRefs,
           sourceAdIds,
+          promotionalCoinsUsed: decimal(promotionalCoinsUsed),
+          purchasedCoinsUsed: decimal(purchasedCoinsUsed),
         },
       ],
       { session }
@@ -581,10 +686,17 @@ export async function unlockEpisode({
           creatorId,
           lotRefs,
           sourceAdIds,
+          promotionalCoinsUsed: decimal(promotionalCoinsUsed),
+          purchasedCoinsUsed: decimal(purchasedCoinsUsed),
           grossNaira: decimal(grossNaira),
           creatorShareNaira: decimal(grossNaira * 0.4),
           platformShareNaira: decimal(grossNaira - grossNaira * 0.4),
-          metadata: { unlockId: unlock._id, method: normalizedMethod },
+          metadata: {
+            unlockId: unlock._id,
+            method: normalizedMethod,
+            promotionalCoinsUsed,
+            purchasedCoinsUsed,
+          },
         },
       ],
       { session }
@@ -597,17 +709,17 @@ export async function unlockEpisode({
         }).session(session)
       : [];
     const allAdsReconciled = sourceAdIds.length > 0 && reconciledAds.length === sourceAdIds.length;
-    if (normalizedMethod === 'PURCHASED' || normalizedMethod === 'VIP_CREDIT') {
+    if (normalizedMethod === 'VIP_CREDIT' || purchasedCoinsUsed > 0) {
       await createCreatorEarning({
         creator,
         creatorId,
         episode,
         unlock,
-        source: earningSource,
+        source: normalizedMethod === 'VIP_CREDIT' ? earningSource.VIP_CREDIT : 'PURCHASED_COIN',
         grossNaira,
         session,
       });
-    } else {
+    } else if (normalizedMethod === 'DIRECT_AD') {
       const actualAdGross = allAdsReconciled
         ? money(reconciledAds.reduce((sum, item) => sum + numeric(item.reconciledRevenueNaira), 0))
         : 0;

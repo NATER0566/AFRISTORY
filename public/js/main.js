@@ -1419,12 +1419,23 @@ async function unlockEpisode() {
             return;
         }
 
+        if (!state.wallet) await loadWallet();
+        const coinCost = Number(state.currentEpisode.coinCost || 10);
+        const totalCoins = Number(
+            state.wallet?.totalCoins ??
+            (Number(state.wallet?.purchasedCoins || 0) + Number(state.wallet?.promotionalCoins || 0))
+        );
+        if (state.wallet && totalCoins < coinCost) {
+            toast(`You need ${coinCost} Story Coins, but have ${totalCoins}.`, 'error');
+            return;
+        }
+
         if (window.Swal) {
             const result = await Swal.fire({
                 title: '🎬 Premium Story',
-                html: `<p style="font-size:15px; margin-top:15px;">Use <strong style="color:#d4a017;">${state.currentEpisode.coinCost || 10} coins</strong> to unlock permanently.</p>`,
+                html: `<p style="font-size:15px; margin-top:15px;">Use <strong style="color:#d4a017;">${coinCost} coins</strong> to unlock permanently.</p>`,
                 showCancelButton: true,
-                confirmButtonText: `💰 Unlock (${state.currentEpisode.coinCost || 10} Coins)`,
+                confirmButtonText: `💰 Unlock (${coinCost} Coins)`,
                 cancelButtonText: 'Cancel',
                 confirmButtonColor: '#d4a017',
                 background: '#1b1b1b',
@@ -1445,9 +1456,8 @@ async function unlockEpisode() {
         if (!unlockRes) return toast('Failed to unlock (not enough coins)', 'error');
 
         unlockFeedEpisodeInDOM(state.currentEpisode._id);
+        await Promise.allSettled([loadWallet(), loadRewards(), refreshNotificationBadge()]);
         toast('✨ Episode unlocked! Enjoy the story!', 'success');
-
-        Promise.all([loadWallet(), loadRewards(), refreshNotificationBadge()]).catch(() => {});
     } catch (error) {
         toast(error.message, 'error');
     }
@@ -1882,9 +1892,17 @@ async function loadWallet() {
         }
 
         const walletObj = rawWallet?.wallet || rawWallet || {};
-        const storyCoins = Number(walletObj.storyCoins ?? walletObj.balance ?? walletObj.coins ?? 0);
         const purchasedCoins = Number(walletObj.purchasedCoins || 0);
-        const promotionalCoins = Number(walletObj.promotionalCoins || 0);
+        const reportedPromotionalCoins = Number(walletObj.promotionalCoins || 0);
+        const totalCoins = Number(
+            walletObj.totalCoins ??
+            Math.max(
+                purchasedCoins + reportedPromotionalCoins,
+                Number(walletObj.storyCoins ?? walletObj.balance ?? walletObj.coins ?? 0)
+            )
+        );
+        const promotionalCoins = Math.max(reportedPromotionalCoins, totalCoins - purchasedCoins);
+        const storyCoins = totalCoins;
         const legacyRestrictedCoins = Number(walletObj.legacyRestrictedCoins || 0);
         const vipCredits = Number(walletObj.vipCredits || 0);
         const pendingCreatorEarnings = Number(walletObj.pendingCreatorEarnings || 0);
@@ -1895,6 +1913,7 @@ async function loadWallet() {
 
         state.wallet = {
             storyCoins,
+            totalCoins,
             purchasedCoins,
             promotionalCoins,
             legacyRestrictedCoins,
@@ -1907,7 +1926,12 @@ async function loadWallet() {
         };
 
         const balEl = $('#wallet-balance');
-        if (balEl) balEl.textContent = storyCoins.toLocaleString();
+        if (balEl) balEl.textContent = totalCoins.toLocaleString();
+        const breakdownEl = $('#wallet-coin-breakdown');
+        if (breakdownEl) {
+            breakdownEl.textContent =
+                `Purchased: ${purchasedCoins.toLocaleString()} • Promotional: ${promotionalCoins.toLocaleString()}`;
+        }
 
         const earnEl = $('#wallet-earned');
         if (earnEl) earnEl.textContent = availableCreatorEarnings.toFixed(2);
@@ -1915,7 +1939,7 @@ async function loadWallet() {
         const rewardsBalEl = $('#rewards-balance');
         if (rewardsBalEl) rewardsBalEl.textContent = promotionalCoins.toLocaleString();
 
-        $$('[data-wallet-balance]').forEach(el => { el.textContent = storyCoins.toLocaleString(); });
+        $$('[data-wallet-balance]').forEach(el => { el.textContent = totalCoins.toLocaleString(); });
         $$('[data-wallet-earned]').forEach(el => { el.textContent = totalEarned.toFixed(2); });
         $$('[data-wallet-spent]').forEach(el => { el.textContent = totalSpent.toLocaleString(); });
         $$('[data-wallet-naira]').forEach(el => { el.textContent = formatNaira(estimatedNaira); });

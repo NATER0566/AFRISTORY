@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 
 const walletSchema = new mongoose.Schema(
   {
@@ -12,6 +13,11 @@ const walletSchema = new mongoose.Schema(
       type: mongoose.Decimal128,
       default: 0.0,
       // Deprecated compatibility mirror of purchased, promotional and restricted coins.
+    },
+    coins: {
+      type: mongoose.Decimal128,
+      default: undefined,
+      // Deprecated compatibility mirror for legacy wallet records.
     },
     purchasedCoins: {
       type: mongoose.Decimal128,
@@ -77,18 +83,14 @@ const walletSchema = new mongoose.Schema(
   }
 );
 
-const decimalValue = (value) => Number(value?.toString?.() ?? value ?? 0);
-
 walletSchema.virtual('totalStoryCoins').get(function () {
-  return (
-    decimalValue(this.purchasedCoins) +
-    decimalValue(this.promotionalCoins) +
-    decimalValue(this.legacyRestrictedCoins)
-  );
+  return getWalletCoinBalances(this).totalCoins;
 });
 
 walletSchema.pre('save', function () {
-  this.storyCoins = mongoose.Types.Decimal128.fromString(this.totalStoryCoins.toFixed(2));
+  const total = mongoose.Types.Decimal128.fromString(this.totalStoryCoins.toFixed(2));
+  this.storyCoins = total;
+  this.coins = total;
 });
 
 export default mongoose.model('Wallet', walletSchema);

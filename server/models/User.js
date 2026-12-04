@@ -59,6 +59,18 @@ const userSchema = new mongoose.Schema(
       enum: ['USER', 'ADMIN', 'CREATOR'],
       default: 'USER',
     },
+    coins: {
+      type: Number,
+      min: 0,
+      default: undefined,
+      // Deprecated compatibility mirror; Wallet is the authoritative balance.
+    },
+    storyCoins: {
+      type: Number,
+      min: 0,
+      default: undefined,
+      // Deprecated compatibility mirror; Wallet is the authoritative balance.
+    },
     profileImage: {
       type: String,
       default: null,

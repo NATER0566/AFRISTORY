@@ -3,7 +3,10 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 import CoinLot from '../models/CoinLot.js';
 import FinancialConfig from '../models/FinancialConfig.js';
+import User from '../models/User.js';
+import Wallet from '../models/Wallet.js';
 import { planWalletLedgerMigration } from '../scripts/migrateWalletLedger.js';
+import { allocateStoryCoinSpend, getWalletCoinBalances } from '../utils/walletBalance.js';
 
 const decimal = (value) => mongoose.Types.Decimal128.fromString(String(value));
 
@@ -21,6 +24,46 @@ test('migration classifies only provable purchased coins and preserves the total
     promotionalCoins: 0,
   });
   assert.equal(result.purchasedCoins + result.legacyRestrictedCoins, 60);
+});
+
+test('wallet balances include an unclassified legacy mirror without double counting', () => {
+  const user = new User({
+    username: 'legacy-viewer',
+    email: 'legacy@example.test',
+    storyCoins: 35,
+  });
+  const balances = getWalletCoinBalances({
+    purchasedCoins: decimal(20),
+    promotionalCoins: decimal(5),
+    legacyRestrictedCoins: decimal(3),
+    storyCoins: decimal(28),
+  }, user);
+
+  assert.equal(balances.purchasedCoins, 20);
+  assert.equal(balances.promotionalCoins, 15);
+  assert.equal(balances.totalCoins, 35);
+  assert.equal(balances.totalSpendableCoins, 35);
+  assert.equal(balances.legacyUnclassifiedCoins, 7);
+
+  const wallet = new Wallet({
+    userId: new mongoose.Types.ObjectId(),
+    purchasedCoins: decimal(20),
+    promotionalCoins: decimal(5),
+    legacyRestrictedCoins: decimal(3),
+    storyCoins: decimal(35),
+  });
+  assert.equal(wallet.totalStoryCoins, 35);
+});
+
+test('coin spend allocation uses promotional coins first and validates total funds', () => {
+  assert.deepEqual(
+    allocateStoryCoinSpend({ purchasedCoins: 20, promotionalCoins: 5, cost: 12 }),
+    { promotionalCoinsUsed: 5, purchasedCoinsUsed: 7, hasEnough: true }
+  );
+  assert.deepEqual(
+    allocateStoryCoinSpend({ purchasedCoins: 4, promotionalCoins: 5, cost: 12 }),
+    { promotionalCoinsUsed: 5, purchasedCoinsUsed: 7, hasEnough: false }
+  );
 });
 
 test('coin lots reject cash value for promotional coins', async () => {

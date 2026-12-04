@@ -7,6 +7,7 @@ import { sendSuccess, sendError } from '../utils/response.js';
 import { formatDecimal } from '../utils/helpers.js';
 import { createNotification } from '../utils/notificationService.js';
 import { purchaseVipPackage } from '../services/ledgerService.js';
+import { getWalletCoinBalances } from '../utils/walletBalance.js';
 
 const PROMO_VIP_REJECTION_MESSAGE =
   'You cannot use promotional coins to purchase VIP access. Please use purchased Story Coins to continue.';
@@ -35,15 +36,14 @@ async function loadFinancialConfig() {
   );
 }
 
-function buildWalletSummary(wallet) {
-  const purchasedCoins = formatDecimal(wallet?.purchasedCoins || 0);
-  const promotionalCoins = formatDecimal(wallet?.promotionalCoins || 0);
-  const legacyRestrictedCoins = formatDecimal(wallet?.legacyRestrictedCoins || 0);
+function buildWalletSummary(wallet, user = null) {
+  const coinBalances = getWalletCoinBalances(wallet, user);
+  const purchasedCoins = formatDecimal(coinBalances.purchasedCoins);
+  const promotionalCoins = formatDecimal(coinBalances.promotionalCoins);
+  const legacyRestrictedCoins = formatDecimal(coinBalances.legacyRestrictedCoins);
   const vipCredits = formatDecimal(wallet?.vipCredits || 0);
   const totalSpent = formatDecimal(wallet?.totalSpent || 0);
-  const storyCoins = formatDecimal(
-    wallet?.storyCoins ?? purchasedCoins + promotionalCoins + legacyRestrictedCoins
-  );
+  const storyCoins = formatDecimal(coinBalances.totalCoins);
 
   return {
     vipCredits,
@@ -52,6 +52,7 @@ function buildWalletSummary(wallet) {
     promotionalCoins,
     legacyRestrictedCoins,
     storyCoins,
+    totalCoins: storyCoins,
     totalSpent,
   };
 }
@@ -77,7 +78,7 @@ export default async function vipRoutes(fastify) {
         Wallet.findOne({ userId: request.user._id }),
       ]);
 
-      const balances = buildWalletSummary(wallet);
+      const balances = buildWalletSummary(wallet, request.user);
       const hasLegacySubscription = Boolean(subscription);
 
       return sendSuccess(reply, {
@@ -88,6 +89,7 @@ export default async function vipRoutes(fastify) {
         promotionalCoins: balances.promotionalCoins,
         legacyRestrictedCoins: balances.legacyRestrictedCoins,
         storyCoins: balances.storyCoins,
+        totalCoins: balances.totalCoins,
         totalSpent: balances.totalSpent,
         isSubscribed: hasLegacySubscription,
         subscription: subscription
@@ -160,7 +162,7 @@ export default async function vipRoutes(fastify) {
       }).catch((error) => fastify.log.error('VIP notification error:', error));
 
       const wallet = await Wallet.findOne({ userId: request.user._id });
-      const balances = buildWalletSummary(wallet);
+      const balances = buildWalletSummary(wallet, request.user);
 
       return sendSuccess(
         reply,
