@@ -21,8 +21,8 @@ let usersPage = 1;
 let usersTotalPages = 1;
 let contentSearchTimer = null;
 
-function getAuthHeaders() {
-    const headers = { 'Content-Type': 'application/json' };
+function getAuthHeaders(includeJson = true) {
+    const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
     const token =
         localStorage.getItem('token') ||
         localStorage.getItem('authToken') ||
@@ -33,6 +33,26 @@ function getAuthHeaders() {
     return headers;
 }
 
+function formatLedgerAmountCell(entry) {
+    const raw = Number(entry?.amount || 0);
+    const absVal = Math.abs(raw);
+    const unit = String(entry?.unit || 'coins');
+    const direction = String(entry?.direction || (raw < 0 ? 'DEBIT' : 'CREDIT')).toUpperCase();
+
+    if (unit === 'ad_unlock' || direction === 'NEUTRAL') {
+        return `<td class="num-col" style="color:#d4a017;font-weight:700;">0 Coins · Ad Verified</td>`;
+    }
+
+    const isDebit = direction === 'DEBIT' || raw < 0;
+    const sign = isDebit ? '-' : '+';
+    const color = isDebit ? '#e74c3c' : '#2ecc71';
+    const formatted = unit === 'NGN'
+        ? `${sign}${formatNaira(absVal)}`
+        : `${sign}${numberValue(absVal)} Coins`;
+
+    return `<td class="num-col" style="color:${color};font-weight:700;">${escapeHtml(formatted)}</td>`;
+}
+
 // ============================================================================
 // CORE API WRAPPER
 // ============================================================================
@@ -40,7 +60,7 @@ async function adminApi(endpoint, method = 'GET', body = null) {
     const options = {
         method,
         credentials: 'include',
-        headers: getAuthHeaders()
+        headers: getAuthHeaders(true)
     };
 
     if (body) {
@@ -85,7 +105,10 @@ async function adminApi(endpoint, method = 'GET', body = null) {
 // DIRECT CLOUDINARY UPLOAD
 // ============================================================================
 async function uploadToCloudinary(file, type) {
-    const signRes = await fetch(`/api/upload/sign?type=${type}`, { credentials: 'include' }).then(r => r.json());
+    const signRes = await fetch(`/api/upload/sign?type=${type}`, {
+        credentials: 'include',
+        headers: getAuthHeaders(false)
+    }).then(r => r.json());
     if (!signRes || !signRes.data || !signRes.data.signature) {
         throw new Error('Failed to secure upload connection');
     }
@@ -148,16 +171,19 @@ window.loadDashboardStats = async function() {
             ['Reconciled Promo Ad Gross', formatNaira(r.promoAdReconciledGrossNaira)],
             ['Promo Creator Share · 40%', formatNaira(r.promoAdCreatorShareNaira)],
             ['Promo Platform Share · 60%', formatNaira(r.promoAdPlatformShareNaira)],
+            ['Reconciled Direct Ad Gross', formatNaira(r.directAdReconciledGrossNaira)],
             ['Banner Ad Revenue', r.bannerAdsTracked ? formatNaira(r.bannerAdRevenueNaira) : 'Not tracked'],
             ['Total Platform Revenue', formatNaira(r.totalPlatformRevenueNaira)]
         ].map(([label, value]) => `<div class="card"><h3>${label}</h3><p>${escapeHtml(value)}</p></div>`).join('');
     }
     if (pipelineGrid) {
+        const directUnlocksTotal = Number(p.directAdUnlocksTotal ?? g.directWatchAdUnlocks ?? 0);
+        const unreconciledDirect = Number(p.unreconciledDirectAdUnlocks || 0);
         pipelineGrid.innerHTML = [
             ['Verified Reward Ads', numberValue(p.verifiedRewardAdsCount)],
             ['Ad-Backed Coins · Issued / Spent', `${numberValue(p.adBackedPromoCoinsIssued)} / ${numberValue(p.adBackedPromoCoinsSpent)}`],
             ['Unreconciled Promo Unlock Coins', numberValue(p.unreconciledPromoUnlockCoins)],
-            ['Unreconciled Direct Ad Unlocks', numberValue(p.unreconciledDirectAdUnlocks)],
+            ['Direct Ad Unlocks · Pending / Total', `${numberValue(unreconciledDirect)} / ${numberValue(directUnlocksTotal)}`],
             ['Pending Ad Creator Earnings', formatNaira(p.unreconciledAdCreatorEarningsNaira)],
             ['Unbacked Promo Coins · Issued / Spent', `${numberValue(p.unbackedPromoCoinsIssued)} / ${numberValue(p.unbackedPromoCoinsSpent)}`],
             ['Unbacked Promo Payout Weight', formatNaira(p.unbackedPromoPayoutWeightNaira)],
@@ -182,9 +208,9 @@ window.loadFinancialConfig = async function() {
         return `
             <tr data-coin-package="${key}">
                 <td><strong>${key}</strong></td>
-                <td><input type="number" min="1" step="1" data-field="coins" value="${coins}"></td>
-                <td><input type="number" min="2" step="2" data-field="naira" value="${naira}"></td>
-                <td><input type="checkbox" data-field="active" ${plan.active ? 'checked' : ''}></td>
+                <td class="num-col"><input type="number" min="1" step="1" data-field="coins" value="${coins}"></td>
+                <td class="num-col"><input type="number" min="2" step="2" data-field="naira" value="${naira}"></td>
+                <td class="center-col"><input type="checkbox" data-field="active" ${plan.active ? 'checked' : ''}></td>
             </tr>
         `;
     }).join('');
@@ -192,18 +218,17 @@ window.loadFinancialConfig = async function() {
     vipBody.innerHTML = Object.entries(data.vipPackages || {}).map(([key, plan]) => `
         <tr data-vip-package="${key}">
             <td><strong>${key}</strong></td>
-            <td><input type="number" min="0" step="1" data-field="purchasedCoinPrice" value="${Number(plan.purchasedCoinPrice) || 0}"></td>
-            <td><input type="number" min="0" step="1" data-field="vipCreditsGranted" value="${Number(plan.vipCreditsGranted) || 0}"></td>
-            <td><input type="checkbox" data-field="active" ${plan.active ? 'checked' : ''}></td>
+            <td class="num-col"><input type="number" min="0" step="1" data-field="purchasedCoinPrice" value="${Number(plan.purchasedCoinPrice) || 0}"></td>
+            <td class="num-col"><input type="number" min="0" step="1" data-field="vipCreditsGranted" value="${Number(plan.vipCreditsGranted) || 0}"></td>
+            <td class="center-col"><input type="checkbox" data-field="active" ${plan.active ? 'checked' : ''}></td>
         </tr>
     `).join('');
 
-    // Keep ₦2 per purchased coin synchronized when coins input changes
     coinBody.querySelectorAll('tr[data-coin-package]').forEach(row => {
         const coinsInput = row.querySelector('[data-field="coins"]');
         const nairaInput = row.querySelector('[data-field="naira"]');
         if (!coinsInput || !nairaInput) return;
-        coinsInput?.addEventListener('input', () => {
+        coinsInput.addEventListener('input', () => {
             const c = Math.max(1, Math.floor(Number(coinsInput.value) || 0));
             nairaInput.value = String(c * 2);
         });
@@ -371,8 +396,12 @@ async function loadReconciliationPreview() {
     if (creatorsBody) {
         creatorsBody.innerHTML = data.eligibleCreatorBreakdown?.length
             ? data.eligibleCreatorBreakdown.map(creator => `
-                <tr><td>${escapeHtml(creator.creatorName)}</td><td>${numberValue(creator.pendingEarningsCount)}</td>
-                <td>${formatNaira(creator.pendingCreatorNaira)}</td><td>${numberValue(creator.eligibleDirectUnlocks)}</td></tr>
+                <tr>
+                    <td>${escapeHtml(creator.creatorName)}</td>
+                    <td class="num-col">${numberValue(creator.pendingEarningsCount)}</td>
+                    <td class="num-col">${formatNaira(creator.pendingCreatorNaira)}</td>
+                    <td class="num-col">${numberValue(creator.eligibleDirectUnlocks)}</td>
+                </tr>
             `).join('')
             : '<tr><td colspan="4" class="empty-state">No creator earnings are currently pending reconciliation.</td></tr>';
     }
@@ -387,13 +416,15 @@ async function loadReconciliationHistory() {
         return;
     }
     tbody.innerHTML = data.batches.map(batch => `
-        <tr><td>${escapeHtml(batch.periodLabel || batch.reference)}</td>
-        <td>${new Date(batch.periodStart).toLocaleDateString()} – ${new Date(batch.periodEnd).toLocaleDateString()}</td>
-        <td>${numberValue(batch.eligibleCompletionCount)}</td>
-        <td>${formatNaira(batch.providerNetRevenueNaira)}</td>
-        <td>${formatNaira(batch.creatorShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.4)}</td>
-        <td>${formatNaira(batch.platformShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.6)}</td>
-        <td>${new Date(batch.createdAt).toLocaleString()}</td></tr>
+        <tr>
+            <td>${escapeHtml(batch.periodLabel || batch.reference)}</td>
+            <td>${new Date(batch.periodStart).toLocaleDateString()} – ${new Date(batch.periodEnd).toLocaleDateString()}</td>
+            <td class="num-col">${numberValue(batch.eligibleCompletionCount)}</td>
+            <td class="num-col">${formatNaira(batch.providerNetRevenueNaira)}</td>
+            <td class="num-col">${formatNaira(batch.creatorShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.4)}</td>
+            <td class="num-col">${formatNaira(batch.platformShareNaira ?? Number(batch.providerNetRevenueNaira || 0) * 0.6)}</td>
+            <td class="nowrap-col">${new Date(batch.createdAt).toLocaleString()}</td>
+        </tr>
     `).join('');
 }
 
@@ -438,12 +469,12 @@ window.loadUsers = async function() {
                     <option value="CREATOR" ${String(user.role).toUpperCase() === 'CREATOR' ? 'selected' : ''}>Creator</option>
                     <option value="ADMIN" ${String(user.role).toUpperCase() === 'ADMIN' ? 'selected' : ''}>Admin</option>
                 </select>
-                ${String(user.role).toUpperCase() === 'CREATOR' ? `<button class="btn" data-action="verify-user-creator" data-id="${escapeHtml(user._id)}" data-verified="true">Verify badge</button>` : ''}
+                ${String(user.role).toUpperCase() === 'CREATOR' ? `<button class="btn" style="margin-top:6px;" data-action="verify-user-creator" data-id="${escapeHtml(user._id)}" data-verified="true">Verify badge</button>` : ''}
             </td>
-            <td>${numberValue(user.wallet?.purchasedCoins)}</td>
-            <td>${numberValue(user.wallet?.promotionalCoins)}</td>
-            <td>${formatNaira(user.wallet?.creatorAvailableNaira)}</td>
-            <td><span class="badge badge-${user.isActive ? 'active' : 'suspended'}">${user.isActive ? 'Active' : 'Suspended'}</span></td>
+            <td class="num-col">${numberValue(user.wallet?.purchasedCoins)}</td>
+            <td class="num-col">${numberValue(user.wallet?.promotionalCoins)}</td>
+            <td class="num-col">${formatNaira(user.wallet?.creatorAvailableNaira)}</td>
+            <td class="center-col"><span class="badge badge-${user.isActive ? 'active' : 'suspended'}">${user.isActive ? 'Active' : 'Suspended'}</span></td>
             <td class="action-cell">
                 ${user.isActive
                     ? `<button class="btn btn-danger" data-action="toggle-user" data-id="${user._id}" data-type="suspend">Suspend</button>`
@@ -467,10 +498,10 @@ window.loadCreators = async function() {
 
     tbody.innerHTML = data.creators.map(c => `
         <tr>
-            <td>${c.userId?.username || 'N/A'}<br><small style="color:#aaa;">${c.userId?.email || ''}</small></td>
-            <td><strong>${c.brandName || c.penName || 'N/A'}</strong></td>
-            <td style="max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color:#aaa;">${c.bio || 'No bio provided'}</td>
-            <td><span class="badge badge-pending">Pending Review</span></td>
+            <td>${escapeHtml(c.userId?.username || 'N/A')}<br><small style="color:#aaa;">${escapeHtml(c.userId?.email || '')}</small></td>
+            <td><strong>${escapeHtml(c.brandName || c.penName || 'N/A')}</strong></td>
+            <td style="max-width: 240px; color:#aaa;">${escapeHtml(c.bio || 'No bio provided')}</td>
+            <td class="center-col"><span class="badge badge-pending">Pending Review</span></td>
             <td class="action-cell">
                 <button class="btn btn-success" data-action="approve-creator" data-id="${c._id}">Approve</button>
                 <button class="btn btn-danger" data-action="reject-creator" data-id="${c._id}">Reject</button>
@@ -492,9 +523,9 @@ window.loadSlides = async function() {
     tbody.innerHTML = data.map(slide => `
         <tr>
             <td><img src="${slide.mediaUrl}" style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444;"></td>
-            <td><strong style="color:#fff;">${slide.title}</strong><br><small style="color:#aaa;">${slide.description || ''}</small></td>
-            <td><a href="${slide.targetUrl || '#'}" target="_blank" style="color:#d4a017; text-decoration:none;">${slide.buttonText || 'Link'}</a></td>
-            <td><span class="badge badge-active">Live</span></td>
+            <td><strong style="color:#fff;">${escapeHtml(slide.title)}</strong><br><small style="color:#aaa;">${escapeHtml(slide.description || '')}</small></td>
+            <td><a href="${slide.targetUrl || '#'}" target="_blank" style="color:#d4a017; text-decoration:none;">${escapeHtml(slide.buttonText || 'Link')}</a></td>
+            <td class="center-col"><span class="badge badge-active">Live</span></td>
             <td><button class="btn btn-danger" data-action="delete-banner" data-id="${slide._id}" data-type="image">Delete</button></td>
         </tr>
     `).join('');
@@ -513,9 +544,9 @@ window.loadVideoAnnouncements = async function() {
     tbody.innerHTML = data.map(slide => `
         <tr>
             <td><video src="${slide.mediaUrl}" style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444;" muted></video></td>
-            <td><span class="badge badge-pending">${slide.badgeText || 'UPDATE'}</span></td>
-            <td><strong style="color:#fff;">${slide.title}</strong><br><small style="color:#aaa;">${slide.description || ''}</small></td>
-            <td><span class="badge badge-active">Live</span></td>
+            <td><span class="badge badge-pending">${escapeHtml(slide.badgeText || 'UPDATE')}</span></td>
+            <td><strong style="color:#fff;">${escapeHtml(slide.title)}</strong><br><small style="color:#aaa;">${escapeHtml(slide.description || '')}</small></td>
+            <td class="center-col"><span class="badge badge-active">Live</span></td>
             <td><button class="btn btn-danger" data-action="delete-banner" data-id="${slide._id}" data-type="video">Delete</button></td>
         </tr>
     `).join('');
@@ -533,10 +564,10 @@ window.loadReports = async function() {
     }
     tbody.innerHTML = data.reports.map(r => `
         <tr>
-            <td>${r.reportedBy?.username || 'Unknown'}</td>
-            <td><strong style="color:#fff;">${r.targetType}</strong><br><small style="color:#aaa;">ID: ${r.targetId}</small></td>
-            <td>${r.reason}<br><small style="color:#aaa;">${r.description || ''}</small></td>
-            <td><span class="badge badge-pending">Action Required</span></td>
+            <td>${escapeHtml(r.reportedBy?.username || 'Unknown')}</td>
+            <td><strong style="color:#fff;">${escapeHtml(r.targetType)}</strong><br><small style="color:#aaa;">ID: ${escapeHtml(r.targetId)}</small></td>
+            <td>${escapeHtml(r.reason)}<br><small style="color:#aaa;">${escapeHtml(r.description || '')}</small></td>
+            <td class="center-col"><span class="badge badge-pending">Action Required</span></td>
             <td class="action-cell">
                 <button class="btn btn-danger" data-action="resolve-report" data-id="${r._id}" data-resolve="remove_content">Takedown</button>
                 <button class="btn btn-primary" data-action="resolve-report" data-id="${r._id}" data-resolve="dismiss">Dismiss</button>
@@ -558,13 +589,13 @@ window.loadPayouts = async function() {
     tbody.innerHTML = data.payouts.map(tx => `
         <tr>
             <td>${escapeHtml(tx.userId?.email || 'N/A')}</td>
-            <td><strong style="color:#2ecc71;">${formatNaira(tx.amount)}</strong></td>
+            <td class="num-col"><strong style="color:#2ecc71;">${formatNaira(tx.amount)}</strong></td>
             <td>
                 ${escapeHtml(tx.metadata?.bankName || 'Wallet')}
                 ${tx.metadata?.accountName ? `<br><small style="color:#ddd;">${escapeHtml(tx.metadata.accountName)}</small>` : ''}
                 <br><small style="color:#aaa;">${escapeHtml(tx.metadata?.accountNumber || '')}</small>
             </td>
-            <td><span class="badge badge-pending">Pending Transfer</span></td>
+            <td class="center-col"><span class="badge badge-pending">Pending Transfer</span></td>
             <td class="action-cell">
                 <button class="btn btn-success" data-action="process-payout" data-id="${escapeHtml(tx._id)}" data-process="approve">Approve &amp; Mark Paid</button>
                 <button class="btn btn-danger" data-action="process-payout" data-id="${escapeHtml(tx._id)}" data-process="reject">Reject</button>
@@ -589,8 +620,8 @@ window.loadPayoutAccounts = async function() {
             <td>${escapeHtml(item.user?.email || 'N/A')}</td>
             <td>${escapeHtml(account.bankName || 'Not provided')}</td>
             <td>${escapeHtml(account.accountName || 'Not provided')}</td>
-            <td>${escapeHtml(account.accountNumber || 'Not provided')}</td>
-            <td><span class="badge badge-${status === 'VERIFIED' ? 'active' : status === 'REJECTED' ? 'suspended' : 'pending'}">${escapeHtml(status)}</span></td>
+            <td class="nowrap-col">${escapeHtml(account.accountNumber || 'Not provided')}</td>
+            <td class="center-col"><span class="badge badge-${status === 'VERIFIED' ? 'active' : status === 'REJECTED' ? 'suspended' : 'pending'}">${escapeHtml(status)}</span></td>
             <td class="action-cell">
                 <button class="btn btn-success" data-action="payout-account" data-id="${escapeHtml(item.creatorId)}" data-status="VERIFIED">Verify</button>
                 <button class="btn btn-danger" data-action="payout-account" data-id="${escapeHtml(item.creatorId)}" data-status="REJECTED">Reject</button>
@@ -608,20 +639,30 @@ window.loadContent = async function() {
     const data = await adminApi(`/content?${params}`);
     if (!data) return;
     seriesBody.innerHTML = data.series?.length ? data.series.map(series => `
-        <tr><td>${escapeHtml(series.title)}</td><td>${escapeHtml(series.creatorId?.brandName || series.creatorId?.penName || 'Unknown')}</td>
-        <td>${numberValue(series.totalViews)}</td><td>${series.isPublished ? 'Published' : 'Unpublished'}</td>
-        <td>${series.isFeatured ? 'Yes' : 'No'}</td><td class="action-cell">
-            <button class="btn" data-action="toggle-series-publish" data-id="${escapeHtml(series._id)}" data-published="${!series.isPublished}">${series.isPublished ? 'Unpublish' : 'Publish'}</button>
-            <button class="btn" data-action="toggle-series-featured" data-id="${escapeHtml(series._id)}" data-featured="${!series.isFeatured}">${series.isFeatured ? 'Unfeature' : 'Feature'}</button>
-        </td></tr>`).join('') : '<tr><td colspan="6" class="empty-state">No series found.</td></tr>';
+        <tr>
+            <td>${escapeHtml(series.title)}</td>
+            <td>${escapeHtml(series.creatorId?.brandName || series.creatorId?.penName || 'Unknown')}</td>
+            <td class="num-col">${numberValue(series.totalViews)}</td>
+            <td class="center-col">${series.isPublished ? 'Published' : 'Unpublished'}</td>
+            <td class="center-col">${series.isFeatured ? 'Yes' : 'No'}</td>
+            <td class="action-cell">
+                <button class="btn" data-action="toggle-series-publish" data-id="${escapeHtml(series._id)}" data-published="${!series.isPublished}">${series.isPublished ? 'Unpublish' : 'Publish'}</button>
+                <button class="btn" data-action="toggle-series-featured" data-id="${escapeHtml(series._id)}" data-featured="${!series.isFeatured}">${series.isFeatured ? 'Unfeature' : 'Feature'}</button>
+            </td>
+        </tr>`).join('') : '<tr><td colspan="6" class="empty-state">No series found.</td></tr>';
     episodesBody.innerHTML = data.episodes?.length ? data.episodes.map(episode => `
-        <tr><td>${escapeHtml(episode.title)}</td><td>${escapeHtml(episode.seriesId?.title || 'Unknown')}<br><small>${escapeHtml(episode.seriesId?.creatorId?.brandName || episode.seriesId?.creatorId?.penName || '')}</small></td>
-        <td>${numberValue(episode.totalViews)}</td><td>${numberValue(episode.totalUnlocks)}</td>
-        <td>${numberValue(episode.coinCost)}</td><td>${episode.isPublished ? 'Published' : 'Unpublished'}</td>
-        <td class="action-cell">
-            <button class="btn" data-action="toggle-episode-publish" data-id="${escapeHtml(episode._id)}" data-published="${!episode.isPublished}">${episode.isPublished ? 'Unpublish' : 'Publish'}</button>
-            <button class="btn btn-danger" data-action="delete-episode" data-id="${escapeHtml(episode._id)}">Delete</button>
-        </td></tr>`).join('') : '<tr><td colspan="7" class="empty-state">No episodes found.</td></tr>';
+        <tr>
+            <td>${escapeHtml(episode.title)}</td>
+            <td>${escapeHtml(episode.seriesId?.title || 'Unknown')}<br><small>${escapeHtml(episode.seriesId?.creatorId?.brandName || episode.seriesId?.creatorId?.penName || '')}</small></td>
+            <td class="num-col">${numberValue(episode.totalViews)}</td>
+            <td class="num-col">${numberValue(episode.totalUnlocks)}</td>
+            <td class="num-col">${numberValue(episode.coinCost)}</td>
+            <td class="center-col">${episode.isPublished ? 'Published' : 'Unpublished'}</td>
+            <td class="action-cell">
+                <button class="btn" data-action="toggle-episode-publish" data-id="${escapeHtml(episode._id)}" data-published="${!episode.isPublished}">${episode.isPublished ? 'Unpublish' : 'Publish'}</button>
+                <button class="btn btn-danger" data-action="delete-episode" data-id="${escapeHtml(episode._id)}">Delete</button>
+            </td>
+        </tr>`).join('') : '<tr><td colspan="7" class="empty-state">No episodes found.</td></tr>';
 };
 
 window.loadLedger = async function() {
@@ -632,12 +673,23 @@ window.loadLedger = async function() {
         tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No ledger transactions found.</td></tr>';
         return;
     }
-    tbody.innerHTML = entries.map(entry => `
-        <tr><td>${entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '—'}</td>
-        <td>${escapeHtml(entry.type || '')}<br><small>${escapeHtml(entry.source || '')}</small></td>
-        <td>${escapeHtml(entry.description || '')}</td><td>${escapeHtml(entry.user?.username || entry.user?.email || 'Platform')}</td>
-        <td style="color:${Number(entry.amount) < 0 ? '#e74c3c' : '#2ecc71'}">${Number(entry.amount) < 0 ? '−' : '+'}${formatNaira(entry.unit === 'NGN' ? Math.abs(Number(entry.amount)) : null)}${entry.unit === 'coins' ? ` ${numberValue(Math.abs(Number(entry.amount)))} coins` : ''}</td>
-        <td>${escapeHtml(entry.status || '')}</td></tr>`).join('');
+    tbody.innerHTML = entries.map(entry => {
+        const statusUpper = String(entry.status || '').toUpperCase();
+        const badgeClass = statusUpper === 'SUCCESS' || statusUpper === 'RECONCILED' || statusUpper === 'AVAILABLE'
+            ? 'badge-active'
+            : statusUpper === 'REJECTED' || statusUpper === 'FAILED'
+                ? 'badge-suspended'
+                : 'badge-pending';
+        return `
+        <tr>
+            <td class="nowrap-col">${entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '—'}</td>
+            <td class="nowrap-col"><strong>${escapeHtml(entry.type || '')}</strong><br><small style="color:#999;">${escapeHtml(entry.source || '')}</small></td>
+            <td>${escapeHtml(entry.description || '')}</td>
+            <td>${escapeHtml(entry.user?.username || entry.user?.email || 'Platform')}</td>
+            ${formatLedgerAmountCell(entry)}
+            <td class="center-col"><span class="badge ${badgeClass}">${escapeHtml(entry.status || '')}</span></td>
+        </tr>`;
+    }).join('');
 };
 
 window.loadHealth = async function() {
@@ -783,7 +835,6 @@ document.addEventListener('click', async event => {
                 ...swalConfig
             });
             if (!result.isConfirmed || !result.value) return;
-            const payload = isApprove ? { payoutReference: result.value } : { reason: result.value };
             const res = await adminApi(`/payouts/${id}`, 'PATCH', {
                 action: isApprove ? 'APPROVE' : 'REJECT',
                 ...(isApprove ? { payoutReference: result.value } : { reason: result.value })
@@ -955,7 +1006,10 @@ document.addEventListener('submit', async event => {
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
     try {
-        const response = await fetch('/api/auth/me', { credentials: 'include' });
+        const response = await fetch('/api/auth/me', {
+            credentials: 'include',
+            headers: getAuthHeaders(false)
+        });
         if (!response.ok) throw new Error('Not logged in');
         const data = await response.json();
         const user = data.data || data.user || data;
