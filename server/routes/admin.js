@@ -34,6 +34,17 @@ const DEFAULT_VIP_PACKAGES = {
   VIP_PREMIUM: { purchasedCoinPrice: 500, vipCreditsGranted: 700, active: true },
 };
 
+const DEBIT_TRANSACTION_TYPES = new Set([
+  'EPISODE_UNLOCK',
+  'UNLOCK',
+  'COIN_SPEND',
+  'SPEND',
+  'PAYOUT',
+  'WITHDRAWAL',
+  'DEBIT',
+  'VIP_PURCHASE',
+]);
+
 const safeDouble = (fieldPath) => ({
   $convert: {
     input: fieldPath,
@@ -287,7 +298,20 @@ async function getAdminLiveOverview() {
     (days) => new Date(now.getTime() - days * day)
   );
   const creatorUserIds = await Creator.distinct('userId');
-  const creatorIdsFilter = creatorUserIds.length ? creatorUserIds : [new mongoose.Types.ObjectId()];
+  const seriesCreatorIds = await Series.distinct('creatorId');
+  const seriesOwnerUserIds = seriesCreatorIds.length
+    ? await Creator.distinct('userId', { _id: { $in: seriesCreatorIds } })
+    : [];
+  const allCreatorUserObjectIds = [
+    ...new Set([
+      ...creatorUserIds.filter(Boolean).map((id) => String(id)),
+      ...seriesOwnerUserIds.filter(Boolean).map((id) => String(id)),
+    ]),
+  ].map((id) => new mongoose.Types.ObjectId(id));
+  const creatorIdsFilter = allCreatorUserObjectIds.length
+    ? allCreatorUserObjectIds
+    : [new mongoose.Types.ObjectId()];
+
   const [
     totalUsers,
     newUsers24h,
@@ -302,11 +326,7 @@ async function getAdminLiveOverview() {
     freeEpisodes,
     coinLockedEpisodes,
     totalViews,
-    totalUnlocks,
-    purchasedUnlocks,
-    promoUnlocks,
-    directAdUnlocks,
-    vipUnlocks,
+    unlockBreakdownAgg,
     totalFollows,
     activeSubscriptions,
     activeNotifications,
@@ -317,6 +337,8 @@ async function getAdminLiveOverview() {
     purchasedCreatorLiability,
     adRevenueByPurpose,
     promoLots,
+    unbackedTxCreditsAgg,
+    walletCoinTotalsAgg,
     promoUnlockTotals,
     pendingPromoUnlockCoins,
     pendingAdCreatorEarnings,
@@ -327,7 +349,13 @@ async function getAdminLiveOverview() {
     User.countDocuments({ createdAt: { $gte: last24Hours } }),
     User.countDocuments({ createdAt: { $gte: last7Days } }),
     User.countDocuments({ createdAt: { $gte: last30Days } }),
-    User.countDocuments({ role: { $in: ['CREATOR', 'creator'] }, isActive: true }),
+    User.countDocuments({
+      isActive: { $ne: false },
+      $or: [
+        { role: { $in: ['CREATOR', 'creator'] } },
+        ...(allCreatorUserObjectIds.length ? [{ _id: { $in: allCreatorUserObjectIds } }] : []),
+      ],
+    }),
     Creator.countDocuments({ isVerified: true }),
     User.countDocuments({ $or: [{ role: { $in: ['ADMIN', 'admin'] } }, { isAdmin: true }] }),
     User.countDocuments({ isActive: false }),
@@ -338,17 +366,70 @@ async function getAdminLiveOverview() {
     Episode.aggregate([
       { $group: { _id: null, total: { $sum: safeDouble('$totalViews') } } },
     ]),
-    Unlock.countDocuments({ isActive: true }),
-    Unlock.countDocuments({
-      isActive: true,
-      $or: [{ method: 'PURCHASED' }, { method: 'COIN', source: 'PURCHASED' }],
-    }),
-    Unlock.countDocuments({
-      isActive: true,
-      $or: [{ method: 'PROMOTIONAL' }, { method: 'COIN', source: 'PROMOTIONAL' }],
-    }),
-    Unlock.countDocuments({ isActive: true, method: { $in: ['AD', 'DIRECT_AD'] } }),
-    Unlock.countDocuments({ isActive: true, method: { $in: ['VIP', 'VIP_CREDIT'] } }),
+    Unlock.aggregate([
+      { $match: { isActive: true } },
+      {
+        $project: {
+          methodUpper: { $toUpper: { $ifNull: ['$method', ''] } },
+          sourceUpper: { $toUpper: { $ifNull: ['$source', ''] } },
+          purchasedUsed: safeDouble('$purchasedCoinsUsed'),
+          promoUsed: safeDouble('$promotionalCoinsUsed'),
+          coinsUsed: safeDouble('$coinsUsed'),
+        },
+      },
+      {
+        $project: {
+          bucket: {
+            $switch: {
+              branches: [
+                {
+                  case: { $in: ['$methodUpper', ['AD', 'DIRECT_AD']] },
+                  then: 'AD',
+                },
+                {
+                  case: { $in: ['$methodUpper', ['VIP', 'VIP_CREDIT']] },
+                  then: 'VIP',
+                },
+                {
+                  case: {
+                    $or: [
+                      { $gt: ['$promoUsed', 0] },
+                      { $eq: ['$methodUpper', 'PROMOTIONAL'] },
+                      { $eq: ['$sourceUpper', 'PROMOTIONAL'] },
+                    ],
+                  },
+                  then: 'PROMO',
+                },
+                {
+                  case: {
+                    $or: [
+                      { $gt: ['$purchasedUsed', 0] },
+                      { $eq: ['$methodUpper', 'PURCHASED'] },
+                      { $eq: ['$sourceUpper', 'PURCHASED'] },
+                    ],
+                  },
+                  then: 'PURCHASED',
+                },
+              ],
+              default: 'PROMO',
+            },
+          },
+          coinsUsed: 1,
+          promoUsed: 1,
+        },
+      },
+      {
+        $group: {
+          _id: '$bucket',
+          count: { $sum: 1 },
+          totalCoins: {
+            $sum: {
+              $cond: [{ $gt: ['$promoUsed', 0] }, '$promoUsed', '$coinsUsed'],
+            },
+          },
+        },
+      },
+    ]),
     Follow.countDocuments(),
     Subscription.countDocuments({ status: 'ACTIVE', expiresAt: { $gt: now } }),
     Notification.countDocuments({ read: false }),
@@ -422,18 +503,44 @@ async function getAdminLiveOverview() {
       },
     ]),
     CoinLot.aggregate([
-      { $match: { source: 'PROMOTIONAL' } },
+      { $match: { source: { $in: ['PROMOTIONAL', 'LEGACY'] } } },
       {
         $group: {
           _id: {
             $cond: [
-              { $gt: [{ $size: { $ifNull: ['$rewardAdIds', []] } }, 0] },
+              {
+                $and: [
+                  { $eq: ['$source', 'PROMOTIONAL'] },
+                  { $gt: [{ $size: { $ifNull: ['$rewardAdIds', []] } }, 0] },
+                ],
+              },
               'AD_BACKED',
               'UNBACKED',
             ],
           },
-          issued: { $sum: '$initialCoins' },
+          issued: { $sum: safeDouble('$initialCoins') },
+          remaining: { $sum: safeDouble('$remainingCoins') },
           payoutWeightNaira: { $sum: safeDouble('$cashValueNaira') },
+        },
+      },
+    ]),
+    Transaction.aggregate([
+      {
+        $match: {
+          status: 'SUCCESS',
+          direction: { $ne: 'DEBIT' },
+          type: { $in: ['DAILY_CHECKIN', 'SIGNUP_BONUS', 'BONUS', 'PROMO_REWARD'] },
+          $or: [{ rewardId: { $exists: false } }, { rewardId: null }, { rewardId: '' }],
+        },
+      },
+      { $group: { _id: null, issued: { $sum: safeDouble('$amount') } } },
+    ]),
+    Wallet.aggregate([
+      {
+        $group: {
+          _id: null,
+          promoRemaining: { $sum: safeDouble('$promotionalCoins') },
+          legacyRemaining: { $sum: safeDouble('$legacyRestrictedCoins') },
         },
       },
     ]),
@@ -441,7 +548,24 @@ async function getAdminLiveOverview() {
       { $match: { isActive: true } },
       {
         $project: {
-          promoSpent: safeDouble('$promotionalCoinsUsed'),
+          promoSpent: {
+            $cond: [
+              { $gt: [safeDouble('$promotionalCoinsUsed'), 0] },
+              safeDouble('$promotionalCoinsUsed'),
+              {
+                $cond: [
+                  {
+                    $and: [
+                      { $not: [{ $in: [{ $toUpper: { $ifNull: ['$method', ''] } }, ['AD', 'DIRECT_AD', 'VIP', 'VIP_CREDIT']] }] },
+                      { $lte: [safeDouble('$purchasedCoinsUsed'), 0] },
+                    ],
+                  },
+                  safeDouble('$coinsUsed'),
+                  0,
+                ],
+              },
+            ],
+          },
           adBackedSpent: {
             $sum: {
               $map: {
@@ -511,6 +635,15 @@ async function getAdminLiveOverview() {
     }),
   ]);
 
+  const unlockByBucket = Object.fromEntries(
+    unlockBreakdownAgg.map((row) => [row._id, { count: toNum(row.count), coins: toNum(row.totalCoins) }])
+  );
+  const purchasedUnlocks = unlockByBucket.PURCHASED?.count || 0;
+  const promoUnlocks = unlockByBucket.PROMO?.count || 0;
+  const directAdUnlocks = unlockByBucket.AD?.count || 0;
+  const vipUnlocks = unlockByBucket.VIP?.count || 0;
+  const totalUnlocks = purchasedUnlocks + promoUnlocks + directAdUnlocks + vipUnlocks;
+
   const adRevenue = Object.fromEntries(
     adRevenueByPurpose.map((row) => [row._id, { gross: toNum(row.gross), count: row.count }])
   );
@@ -532,10 +665,30 @@ async function getAdminLiveOverview() {
   const promoLotsBySource = Object.fromEntries(
     promoLots.map((row) => [
       row._id,
-      { issued: toNum(row.issued), payoutWeightNaira: toNum(row.payoutWeightNaira) },
+      {
+        issued: toNum(row.issued),
+        remaining: toNum(row.remaining),
+        payoutWeightNaira: toNum(row.payoutWeightNaira),
+      },
     ])
   );
   const promoSpent = promoUnlockTotals[0] || {};
+  const walletCoins = walletCoinTotalsAgg[0] || {};
+  const adBackedIssued = promoLotsBySource.AD_BACKED?.issued || 0;
+  const adBackedSpent = toNum(promoSpent.adBackedSpent);
+  const unbackedSpent = Math.max(0, toNum(promoSpent.promoSpent) - adBackedSpent);
+  const unbackedLotIssued = promoLotsBySource.UNBACKED?.issued || 0;
+  const unbackedTxIssued = toNum(unbackedTxCreditsAgg[0]?.issued);
+  const totalWalletPromoRemaining =
+    toNum(walletCoins.promoRemaining) + toNum(walletCoins.legacyRemaining);
+  const impliedTotalPromoIssued =
+    toNum(promoSpent.promoSpent) + totalWalletPromoRemaining;
+  const unbackedIssued = Math.max(
+    unbackedLotIssued,
+    unbackedTxIssued,
+    unbackedSpent,
+    Math.max(0, impliedTotalPromoIssued - adBackedIssued)
+  );
   const wallet = creatorWalletTotals[0] || {};
   const money = (value) => Number((Number(value) || 0).toFixed(2));
 
@@ -584,16 +737,16 @@ async function getAdminLiveOverview() {
     },
     promotionalPipeline: {
       verifiedRewardAdsCount,
-      adBackedPromoCoinsIssued: money(promoLotsBySource.AD_BACKED?.issued || 0),
-      adBackedPromoCoinsSpent: money(toNum(promoSpent.adBackedSpent)),
+      adBackedPromoCoinsIssued: money(adBackedIssued),
+      adBackedPromoCoinsSpent: money(adBackedSpent),
       unreconciledPromoUnlockCoins: money(toNum(pendingPromoUnlockCoins[0]?.coins)),
+      directAdUnlocksTotal: directAdUnlocks,
       unreconciledDirectAdUnlocks,
+      nonPayableDirectAdUnlocks: Math.max(0, directAdUnlocks - unreconciledDirectAdUnlocks),
       unreconciledAdCreatorEarningsNaira: money(toNum(pendingAdCreatorEarnings[0]?.total)),
-      unbackedPromoCoinsIssued: money(promoLotsBySource.UNBACKED?.issued || 0),
+      unbackedPromoCoinsIssued: money(unbackedIssued),
       unbackedPromoPayoutWeightNaira: money(promoLotsBySource.UNBACKED?.payoutWeightNaira || 0),
-      unbackedPromoCoinsSpent: money(
-        Math.max(0, toNum(promoSpent.promoSpent) - toNum(promoSpent.adBackedSpent))
-      ),
+      unbackedPromoCoinsSpent: money(unbackedSpent),
     },
   };
 }
@@ -915,18 +1068,31 @@ export default async function adminRoutes(fastify) {
       ]);
       const entries = [
         ...transactions.map((item) => {
+          const typeUpper = String(item.type || '').toUpperCase();
+          const sourceUpper = String(item.source || '').toUpperCase();
           const amountNaira = toNum(item.grossNaira);
-          const amount = amountNaira > 0 ? amountNaira : toNum(item.amount);
-          const unit = amountNaira > 0 || ['PAYOUT', 'WITHDRAWAL'].includes(item.type) ? 'NGN' : 'coins';
-          const isDebit = item.direction === 'DEBIT';
+          const rawAmount = amountNaira > 0 ? amountNaira : toNum(item.amount);
+          const isDirectAdUnlock =
+            rawAmount === 0 && (sourceUpper === 'DIRECT_AD' || sourceUpper === 'AD');
+          const unit = isDirectAdUnlock
+            ? 'ad_unlock'
+            : amountNaira > 0 || ['PAYOUT', 'WITHDRAWAL'].includes(typeUpper)
+              ? 'NGN'
+              : 'coins';
+          const isDebit =
+            !isDirectAdUnlock &&
+            (item.direction === 'DEBIT' ||
+              (item.direction !== 'CREDIT' && DEBIT_TRANSACTION_TYPES.has(typeUpper)));
+          const absAmount = Math.abs(rawAmount);
           return {
             id: String(item._id),
             type: item.type,
             source: item.source,
             status: item.status,
+            direction: isDirectAdUnlock ? 'NEUTRAL' : isDebit ? 'DEBIT' : 'CREDIT',
             description: item.description,
             user: item.userId,
-            amount: isDebit ? -amount : amount,
+            amount: isDirectAdUnlock ? 0 : isDebit ? -absAmount : absAmount,
             unit,
             createdAt: item.createdAt,
           };
@@ -936,9 +1102,10 @@ export default async function adminRoutes(fastify) {
           type: 'CREATOR_EARNING',
           source: item.source,
           status: item.status,
+          direction: 'CREDIT',
           description: `Creator earnings for ${item.source}`,
           user: item.userId,
-          amount: toNum(item.creatorAmountNaira),
+          amount: Math.abs(toNum(item.creatorAmountNaira)),
           unit: 'NGN',
           createdAt: item.createdAt,
         })),
@@ -947,11 +1114,13 @@ export default async function adminRoutes(fastify) {
           type: 'AD_RECONCILIATION',
           source: 'ROBINADS',
           status: item.status,
+          direction: 'CREDIT',
           description: `${item.periodLabel || item.reference} · gross ${formatDecimal(item.providerNetRevenueNaira)} · creator ${formatDecimal(item.creatorShareNaira || 0)}`,
           user: null,
-          amount:
+          amount: Math.abs(
             toNum(item.platformShareNaira) ||
-            Math.round(toNum(item.providerNetRevenueNaira) * 0.6 * 100) / 100,
+              Math.round(toNum(item.providerNetRevenueNaira) * 0.6 * 100) / 100
+          ),
           unit: 'NGN',
           createdAt: item.createdAt,
         })),
