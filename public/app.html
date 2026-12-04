@@ -297,12 +297,8 @@
       grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
       gap: 14px;
     }
-
-    /* Vertical 9:16 Video Episode Grid */
-    #episodes-grid.episodes-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
-      gap: 14px;
+    #series-grid.content-grid {
+      gap: 0;
     }
 
     @media (max-width: 800px) {
@@ -310,11 +306,10 @@
       #favorites-list.content-grid,
       #trending-list.content-grid,
       #search-results.content-grid,
-      #my-series-grid.content-grid,
-      #episodes-grid.episodes-grid {
+      #my-series-grid.content-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
       }
+      #series-grid.content-grid { gap: 0; }
     }
 
     .series-card,
@@ -359,12 +354,11 @@
       position: relative;
       aspect-ratio: 9 / 15;
       width: 100%;
-      background: #070709;
+      background: #121216;
       overflow: hidden;
     }
 
-    .episode-card .card-image video.card-preview-video,
-    .episode-card .card-image img {
+    .episode-card .card-image video.episode-real-video {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -1764,81 +1758,12 @@
            1. DISCOVER SECTION (SERIES + REAL VIDEO EPISODES + CREATORS)
       ============================================================ -->
       <section id="section-discover" class="app-section">
-        <div class="discover-hero-banner">
-          <div class="section-heading hero-heading" style="margin-bottom:0;">
-            <div>
-              <p class="eyebrow">THE HOME OF AFRICAN STORIES</p>
-              <h1>Find your next<br><em>favorite world.</em></h1>
-              <p class="discover-hero-sub">Stream original vertical drama series, Nollywood cliffhangers, indigenous folklore, and independent short films crafted by storytellers across Africa.</p>
-            </div>
-            <form id="search-form" class="search-box">
-              <span>⌕</span>
-              <input id="search-input" type="search" placeholder="Search series, episodes, creators..." aria-label="Search">
-              <button type="submit">Search</button>
-            </form>
-          </div>
+        <div id="discover-instruction" class="discover-instruction-banner">
+          <h2>Choose a Series</h2>
+          <p>Tap any series below to view all its episodes and start watching.</p>
         </div>
-
-        <div class="quick-pill-bar" aria-label="Quick genre filters">
-          <button type="button" class="quick-pill active" data-quick-genre="">All Worlds</button>
-          <button type="button" class="quick-pill" data-quick-genre="Urban Drama">Urban Drama</button>
-          <button type="button" class="quick-pill" data-quick-genre="Drama">Drama</button>
-          <button type="button" class="quick-pill" data-quick-genre="Romance">Romance</button>
-          <button type="button" class="quick-pill" data-quick-genre="Thriller">Thriller</button>
-          <button type="button" class="quick-pill" data-quick-genre="Folklore">Folklore</button>
-          <button type="button" class="quick-pill" data-quick-genre="Afro-Futurism">Afro-Futurism</button>
-          <button type="button" class="quick-pill" data-quick-genre="Comedy">Comedy</button>
-        </div>
-
-        <div id="featured-series" class="featured-strip"></div>
-
-        <!-- Compact Series Showcase Grid (Full Uncropped Cover Photo) -->
-        <div class="section-heading">
-          <div><p class="eyebrow">ORIGINAL SERIES</p><h2>Featured series</h2></div>
-          <button class="text-button" data-action="refresh-discover" type="button">Refresh ↻</button>
-        </div>
+        <div id="featured-series" class="featured-series-detail hidden"></div>
         <div id="series-grid" class="content-grid"></div>
-
-        <!-- Real Video Episodes Showcase Grid (DramaBox / ReelShort Style) -->
-        <div class="section-heading" style="margin-top:34px;">
-          <div><p class="eyebrow">FRESH CLIPS &amp; CHAPTERS</p><h2>Trending episodes</h2></div>
-          <button class="text-button" data-section="watch" type="button">Open Watch feed →</button>
-        </div>
-        <div id="episodes-grid" class="episodes-grid"></div>
-
-        <!-- Top Creators Grid -->
-        <div class="section-heading compact-heading" style="margin-top:34px;">
-          <div><p class="eyebrow">VOICES TO KNOW</p><h2>Top creators</h2></div>
-        </div>
-        <div id="creator-grid" class="creator-grid"></div>
-
-        <!-- Editorial Collections -->
-        <article class="editorial-showcase" aria-label="Curated Story Collections">
-          <div class="editorial-showcase-header">
-            <div>
-              <p class="eyebrow">EDITORIAL SPOTLIGHT</p>
-              <h3>Curated Story Worlds on AfriStory</h3>
-            </div>
-            <p class="editorial-lead">Designed for mobile viewing with low-bandwidth adaptive streaming so stories play fast while conserving mobile data.</p>
-          </div>
-          <div class="editorial-grid-3">
-            <div class="editorial-card">
-              <span class="editorial-card-badge">Boardroom &amp; Family</span>
-              <h4>High-Stakes Urban &amp; Dynasty Dramas</h4>
-              <p>Follow hidden identities, corporate power struggles, and family secrets in sharp vertical chapters.</p>
-            </div>
-            <div class="editorial-card">
-              <span class="editorial-card-badge">Heritage &amp; Roots</span>
-              <h4>Indigenous Folklore &amp; Oral Legends</h4>
-              <p>Experience timeless myths and community stories in English, Nigerian Pidgin, Tiv, Yoruba, Igbo, Hausa, and Swahili.</p>
-            </div>
-            <div class="editorial-card">
-              <span class="editorial-card-badge">Data-Smart Streaming</span>
-              <h4>Low-Data Playback &amp; Story Coins</h4>
-              <p>Off-screen videos stay paused without preloading wasted megabytes, while active streams adapt smoothly to your connection.</p>
-            </div>
-          </div>
-        </article>
       </section>
 
       <!-- ============================================================
@@ -2440,7 +2365,6 @@
       const watchSection = document.getElementById('section-watch');
       const discoverSection = document.getElementById('section-discover');
       const tiktokFeed = document.getElementById('tiktok-feed');
-      const episodesGrid = document.getElementById('episodes-grid');
 
       function syncSectionFlags() {
         const isWatch = Boolean(watchSection && !watchSection.classList.contains('hidden'));
@@ -2507,176 +2431,12 @@
         openCreatorProfileById(creatorId);
       }, true);
 
-      // 2. Upgrade #episodes-grid cards to show real video previews (DramaBox / ReelShort style) instead of series cover photo
-      let episodeVideoCache = null;
-
-      async function getEpisodeVideoMap() {
-        if (episodeVideoCache) return episodeVideoCache;
-        episodeVideoCache = new Map();
-        try {
-          const token =
-            localStorage.getItem('token') ||
-            localStorage.getItem('authToken') ||
-            localStorage.getItem('afristory_token');
-          const headers = token ? { Authorization: `Bearer ${token}` } : {};
-          const res = await fetch('/api/episodes?limit=40', { credentials: 'include', headers });
-          if (!res.ok) return episodeVideoCache;
-          const json = await res.json();
-          const list = Array.isArray(json)
-            ? json
-            : json?.episodes || json?.data?.episodes || json?.data || [];
-          list.forEach((ep) => {
-            const id = String(ep._id || ep.id || '');
-            const src = ep.videoUrl || ep.hlsUrl || ep.streamUrl || ep.mediaUrl || '';
-            if (id && src) episodeVideoCache.set(id, src);
-          });
-        } catch (_) {}
-        return episodeVideoCache;
-      }
-
-      const observedVideos = new Map();
-      let activePreviewVideo = null;
-
-      function stopEpisodePreview(video) {
-        if (!video) return;
-        video.pause();
-        video.style.opacity = '0';
-        if (video._afriHls) {
-          video._afriHls.destroy();
-          video._afriHls = null;
-          video.removeAttribute('src');
-          video.load();
-        }
-      }
-
-      function startEpisodePreview(video) {
-        const source = video.dataset.previewSrc;
-        if (!source) return;
-        video.style.opacity = '1';
-
-        if (!video.src) {
-          if (/\.m3u8(?:[?#]|$)/i.test(source) && window.Hls && window.Hls.isSupported()) {
-            const hls = new window.Hls({ capLevelToPlayerSize: true, maxBufferLength: 6 });
-            video._afriHls = hls;
-            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-              if (activePreviewVideo === video) video.play().catch(() => {});
-            });
-            hls.loadSource(source);
-            hls.attachMedia(video);
-          } else {
-            video.src = /\.m3u8(?:[?#]|$)/i.test(source) || source.includes('#')
-              ? source
-              : `${source}#t=0.5`;
-          }
-        }
-        video.play().catch(() => {});
-      }
-
-      function updateCenteredEpisodePreview() {
-        observedVideos.forEach((_, video) => {
-          if (!video.isConnected) observedVideos.delete(video);
-        });
-        const discoverVisible = !discoverSection?.classList.contains('hidden');
-        const candidates = [...observedVideos.entries()]
-          .filter(([video, ratio]) => discoverVisible && video.isConnected && ratio >= 0.6)
-          .sort((a, b) => {
-            const aRect = a[0].getBoundingClientRect();
-            const bRect = b[0].getBoundingClientRect();
-            const aDistance = Math.abs((aRect.top + aRect.bottom) / 2 - window.innerHeight / 2);
-            const bDistance = Math.abs((bRect.top + bRect.bottom) / 2 - window.innerHeight / 2);
-            return b[1] - a[1] || aDistance - bDistance;
-          });
-        const nextVideo = candidates[0]?.[0] || null;
-
-        if (activePreviewVideo && activePreviewVideo !== nextVideo) {
-          stopEpisodePreview(activePreviewVideo);
-        }
-        activePreviewVideo = nextVideo;
-        if (activePreviewVideo) startEpisodePreview(activePreviewVideo);
-      }
-
-      const cardVideoObserver = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          observedVideos.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
-        });
-        updateCenteredEpisodePreview();
-      }, { threshold: [0, 0.6, 0.8] });
-
-      async function upgradeEpisodeCardsToVideo() {
-        if (!episodesGrid) return;
-        const cards = Array.from(episodesGrid.querySelectorAll('.episode-card'));
-        if (!cards.length) return;
-
-        const cardsNeedingLookup = cards.filter((card) =>
-          !card.dataset.videoUrl && !card.dataset.hlsUrl && !card.getAttribute('data-video-url')
-        );
-        const videoMap = cardsNeedingLookup.length ? await getEpisodeVideoMap() : new Map();
-
-        cards.forEach((card) => {
-          const mediaBox = card.querySelector('.card-image');
-          if (!mediaBox || mediaBox.dataset.videoUpgraded === 'true') return;
-
-          const epId = String(
-            card.dataset.episodeId ||
-            card.dataset.id ||
-            card.getAttribute('data-episode-id') ||
-            card.getAttribute('data-id') ||
-            ''
-          );
-
-          const rawSrc =
-            card.dataset.videoUrl ||
-            card.dataset.hlsUrl ||
-            card.getAttribute('data-video-url') ||
-            videoMap.get(epId) ||
-            '';
-
-          if (!rawSrc) return;
-          mediaBox.dataset.videoUpgraded = 'true';
-
-          const posterImg = mediaBox.querySelector('img');
-          const posterUrl = posterImg ? posterImg.getAttribute('src') || '' : '';
-
-          const video = mediaBox.querySelector('video.card-preview-video') || document.createElement('video');
-          video.className = 'card-preview-video';
-          video.muted = true;
-          video.defaultMuted = true;
-          video.loop = true;
-          video.playsInline = true;
-          video.setAttribute('muted', '');
-          video.setAttribute('playsinline', '');
-          video.preload = 'metadata';
-          if (posterUrl) video.poster = posterUrl;
-          video.dataset.previewSrc = rawSrc.split('#')[0];
-          if (posterImg) posterImg.remove();
-          if (!video.parentElement) mediaBox.prepend(video);
-
-          if (!mediaBox.querySelector('.episode-play-pill')) {
-            const playBadge = document.createElement('span');
-            playBadge.className = 'episode-play-pill';
-            playBadge.textContent = '▶';
-            mediaBox.appendChild(playBadge);
-          }
-
-          cardVideoObserver.observe(video);
-        });
-      }
-
       if (tiktokFeed) {
         new MutationObserver(cleanFeedCreatorControls).observe(tiktokFeed, {
           childList: true,
           subtree: true
         });
       }
-
-      if (episodesGrid) {
-        new MutationObserver(() => {
-          upgradeEpisodeCardsToVideo();
-        }).observe(episodesGrid, { childList: true, subtree: true });
-      }
-
-      window.addEventListener('scroll', updateCenteredEpisodePreview, { passive: true });
-      window.addEventListener('resize', updateCenteredEpisodePreview);
 
       // Quick genre & search pills
       const genreFilter = document.getElementById('genre-filter');

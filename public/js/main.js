@@ -461,19 +461,13 @@ function episodeCard(episode, tagOverride = null) {
     const creator = (series.creatorId && typeof series.creatorId === 'object') ? series.creatorId : {};
     const previewVideoUrl = getEpisodeCardVideoUrl(episode);
     const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
-    const coverSrc = image(episode.thumbnailUrl || series.coverImage);
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
-
-    // The preview source is attached by the grid observer only while its card is centered.
-    const previewVideoHtml = previewVideoUrl
-        ? `<video class="card-preview-video" data-preview-src="${esc(previewVideoUrl)}" muted loop playsinline preload="metadata" style="position:absolute; inset:0; opacity:0; transition:opacity 0.22s ease;"></video>`
-        : '';
 
     return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}" data-video-url="${esc(previewVideoUrl)}">
         <div class="card-image">
-            <img src="${coverSrc}" alt="${esc(episode.title)}" loading="lazy" decoding="async">
-            ${previewVideoHtml}
+            <video class="episode-real-video" data-media-url="${esc(previewVideoUrl)}" aria-label="${esc(episode.title)} preview" muted playsinline loop preload="auto"></video>
             <span class="card-tag">${tagLabel}</span>
+            <span class="episode-play-pill" aria-hidden="true">▶</span>
         </div>
         <div class="card-body">
             <h3 class="card-title">${esc(episode.title)}</h3>
@@ -486,15 +480,122 @@ function episodeCard(episode, tagOverride = null) {
     </article>`;
 }
 
+const episodeCardPreviewRatios = new Map();
+let activeEpisodeCardPreview = null;
+let episodeCardPreviewObserver = null;
+
+function syncEpisodeCardPreviews() {
+    const candidates = [...episodeCardPreviewRatios.entries()]
+        .filter(([video, ratio]) => {
+            const section = video.closest('.app-section');
+            return video.isConnected && (!section || !section.classList.contains('hidden')) && ratio >= 0.5;
+        })
+        .sort((a, b) => b[1] - a[1]);
+    const nextVideo = candidates[0]?.[0] || null;
+
+    episodeCardPreviewRatios.forEach((_, video) => {
+        if (video !== nextVideo) {
+            video.pause();
+            if (video._episodeHls) video._episodeHls.stopLoad();
+        }
+    });
+
+    activeEpisodeCardPreview = nextVideo;
+    if (!nextVideo) return;
+
+    const hls = nextVideo._episodeHls;
+    if (hls && !nextVideo.dataset.hlsStarted) {
+        hls.startLoad(0.5);
+        nextVideo.dataset.hlsStarted = 'true';
+    }
+    nextVideo.play().catch(() => {});
+}
+
+function clearEpisodeCardPreviews() {
+    if (episodeCardPreviewObserver) {
+        episodeCardPreviewRatios.forEach((_, video) => episodeCardPreviewObserver.unobserve(video));
+    }
+    episodeCardPreviewRatios.forEach((_, video) => {
+        video.pause();
+        if (video._episodeHls) {
+            video._episodeHls.destroy();
+            video._episodeHls = null;
+        }
+    });
+    episodeCardPreviewRatios.clear();
+    activeEpisodeCardPreview = null;
+}
+
+function observeEpisodeCardPreviews(grid, clearExisting = true) {
+    if (clearExisting) clearEpisodeCardPreviews();
+    if (!grid) return;
+
+    if (!episodeCardPreviewObserver && 'IntersectionObserver' in window) {
+        episodeCardPreviewObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                episodeCardPreviewRatios.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
+            });
+            syncEpisodeCardPreviews();
+        }, { threshold: [0, 0.5, 0.75] });
+    }
+
+    grid.querySelectorAll('.episode-real-video').forEach((video) => {
+        if (episodeCardPreviewRatios.has(video)) return;
+        const source = video.dataset.mediaUrl;
+        if (!source) return;
+
+        video.muted = true;
+        video.defaultMuted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.addEventListener('loadeddata', () => {
+            video.style.opacity = '1';
+        }, { once: true });
+
+        if (/\.m3u8(?:[?#]|$)/i.test(source) && window.Hls && window.Hls.isSupported()) {
+            const hls = new window.Hls({
+                startPosition: 0.5,
+                autoStartLoad: false,
+                capLevelToPlayerSize: true,
+                maxBufferLength: 6
+            });
+            video._episodeHls = hls;
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                if (video.currentTime === 0) {
+                    try { video.currentTime = 0.5; } catch (_) {}
+                }
+                video.style.opacity = '1';
+                if (activeEpisodeCardPreview === video) {
+                    hls.startLoad(0.5);
+                    video.dataset.hlsStarted = 'true';
+                    video.play().catch(() => {});
+                }
+            });
+            hls.attachMedia(video);
+            hls.loadSource(source);
+        } else if (/\.m3u8(?:[?#]|$)/i.test(source)) {
+            video.src = source;
+        } else {
+            video.src = `${source}#t=0.5`;
+            video.addEventListener('loadedmetadata', () => {
+                if (video.currentTime === 0) {
+                    try { video.currentTime = 0.5; } catch (_) {}
+                }
+            }, { once: true });
+        }
+
+        episodeCardPreviewRatios.set(video, 0);
+        if (episodeCardPreviewObserver) episodeCardPreviewObserver.observe(video);
+    });
+}
+
 async function loadDiscover() {
     try {
         discoverLoaded = true;
         state.viewingSeriesId = null;
-        $$('#section-discover .section-heading').forEach(el => el.classList.remove('hidden'));
-        const creatorGrid = $('#creator-grid');
-        if (creatorGrid) creatorGrid.classList.remove('hidden');
-        const episodesGrid = $('#episodes-grid');
-        if (episodesGrid) episodesGrid.classList.remove('hidden');
+        clearEpisodeCardPreviews();
+        $('#discover-instruction')?.classList.remove('hidden');
+        $('#featured-series')?.classList.add('hidden');
 
         const genre = $('#genre-filter')?.value || '';
         const culturalCategory = $('#cultural-filter')?.value || '';
@@ -506,53 +607,13 @@ async function loadDiscover() {
         if (culturalCategory) params.set('culturalCategory', culturalCategory);
         if (language) params.set('language', language);
 
-        const epParams = new URLSearchParams({ sort, limit: 10 });
-        if (genre) epParams.set('genre', genre);
-        if (language) epParams.set('language', language);
-
-        const [result = {}, epResult = {}] = await Promise.all([
-            api(`/series/discover/all?${params.toString()}`).catch(() => ({})),
-            api(`/episodes/feed?${epParams.toString()}`).catch(() => ({}))
-        ]);
+        const result = await api(`/series/discover/all?${params.toString()}`).catch(() => ({}));
 
         state.series = result.series || [];
-        state.discoverEpisodes = epResult.episodes || [];
-
-        const featured = $('#featured-series');
-        if (featured) {
-            featured.innerHTML = `<div class="featured-strip-card"><h2>Choose a Series</h2><p>Select any series below to watch all its episodes in order, or jump straight into a trending chapter.</p></div>`;
-        }
 
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
             seriesGrid.innerHTML = state.series.map(s => card(s)).join('') || '<div class="empty-state" style="grid-column:1/-1;">No series match this filter yet.</div>';
-        }
-
-        if (episodesGrid) {
-            episodesGrid.innerHTML = state.discoverEpisodes.map(ep => episodeCard(ep)).join('') || '<div class="empty-state" style="grid-column:1/-1;">No episodes available right now.</div>';
-        }
-
-        let creatorsList = [];
-        try {
-            const cRes = await api('/creators/top/creators?limit=6').catch(() => null) || await api('/creators?limit=6').catch(() => null);
-            creatorsList = cRes?.creators || cRes?.data || cRes || [];
-            if (!Array.isArray(creatorsList)) creatorsList = [];
-        } catch (e) {}
-
-        if (creatorGrid) {
-            creatorGrid.innerHTML = creatorsList.length > 0
-                ? creatorsList.map(creator => `
-                    <button type="button" class="creator-pill" data-open-creator-profile="${esc(creator._id)}" style="text-align:left; cursor:pointer; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:14px; padding:12px 14px; display:flex; align-items:center; gap:12px; color:var(--text-primary);">
-                        <span class="creator-avatar" style="width:42px; height:42px; border-radius:50%; background:var(--gold-primary); color:#111; font-weight:800; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
-                            ${creator.userId?.profileImage || creator.profileImage ? `<img src="${image(creator.userId?.profileImage || creator.profileImage)}" alt="${esc(creator.brandName)}" style="width:100%; height:100%; object-fit:cover;">` : esc((creator.brandName || 'C')[0].toUpperCase())}
-                        </span>
-                        <span style="min-width:0; flex:1;">
-                            <strong style="display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(creator.brandName)}</strong>
-                            <small style="color:var(--text-muted); font-size:12px;">${Number(creator.totalViews || 0).toLocaleString()} views · View profile →</small>
-                        </span>
-                    </button>
-                `).join('')
-                : '<p class="muted">No creators found yet.</p>';
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -882,7 +943,7 @@ async function openSeries(id, options = {}) {
         const episodes = sortSeriesEpisodes(episodesData.episodes || []).map(ep => ({
             ...ep,
             seriesId: (ep.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId : seriesInfo
-        }));
+        })).filter(ep => getEpisodeCardVideoUrl(ep));
 
         state.currentSeries = seriesInfo;
         state.viewingSeriesId = String(seriesInfo._id);
@@ -893,18 +954,15 @@ async function openSeries(id, options = {}) {
             $$('.nav-item[data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === 'discover'));
             $('#genre-filter')?.closest('.discover-filters')?.classList.remove('hidden');
             $('#save-current')?.classList.add('hidden');
+            $('#discover-instruction')?.classList.add('hidden');
+            $('#featured-series')?.classList.remove('hidden');
+            clearEpisodeCardPreviews();
             if ((location.hash.slice(1).split('?')[0]) !== 'discover') {
                 suppressHashSync = true;
                 location.hash = 'discover';
                 setTimeout(() => { suppressHashSync = false; }, 0);
             }
         }
-
-        $$('#section-discover .section-heading').forEach(el => el.classList.add('hidden'));
-        const creatorGrid = $('#creator-grid');
-        if (creatorGrid) creatorGrid.classList.add('hidden');
-        const episodesGrid = $('#episodes-grid');
-        if (episodesGrid) episodesGrid.classList.add('hidden');
 
         const completed = isSeriesCompleted(seriesInfo);
         const ownerUserId = seriesInfo.creatorId?.userId?._id || seriesInfo.creatorId?.userId || seriesInfo.userId;
@@ -914,6 +972,7 @@ async function openSeries(id, options = {}) {
 
         const featured = $('#featured-series');
         if (featured) {
+            featured.classList.remove('hidden');
             featured.innerHTML = `
                 <article class="featured-card" style="background-image: linear-gradient(to top, rgba(17,17,17,1) 0%, rgba(17,17,17,0.45) 100%), url('${image(seriesInfo.coverImage)}')">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; position:relative; z-index:10;">
@@ -932,6 +991,7 @@ async function openSeries(id, options = {}) {
                 </article>
             `;
         }
+        $('#discover-instruction')?.classList.add('hidden');
 
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
@@ -940,6 +1000,7 @@ async function openSeries(id, options = {}) {
             } else {
                 seriesGrid.innerHTML = '<p style="grid-column: 1/-1;">This story has no episodes yet.</p>';
             }
+            observeEpisodeCardPreviews(seriesGrid);
         }
 
         if (!options.silent) {
@@ -1244,12 +1305,32 @@ function watchProgressRing(item) {
     const progress = watchProgressForItem(item);
     const circumference = 119.38;
     const offset = circumference * (1 - progress.percent / 100);
-    const label = progress.completed ? '✓' : `${Math.round(progress.percent)}%`;
-    return `<svg class="watch-progress-ring${progress.completed ? ' is-complete' : ''}" viewBox="0 0 44 44" role="img" aria-label="${progress.completed ? 'Completed' : `${Math.round(progress.percent)} percent watched`}">
-        <circle class="watch-progress-track" cx="22" cy="22" r="19"></circle>
-        <circle class="watch-progress-arc" cx="22" cy="22" r="19" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"></circle>
-        <text x="22" y="22">${label}</text>
-    </svg>`;
+    const completed = progress.completed || progress.percent >= 100;
+    const label = completed ? '100%' : `${Math.round(progress.percent)}%`;
+    return `<span class="progress-ring-meter">
+        <svg class="progress-ring-svg${completed ? ' is-complete' : ''}" viewBox="0 0 44 44" role="img" aria-label="${completed ? 'Completed' : `${Math.round(progress.percent)} percent watched`}">
+            <circle class="progress-ring-track" cx="22" cy="22" r="19"></circle>
+            <circle class="progress-ring-fill" cx="22" cy="22" r="19" stroke-dasharray="${circumference}" stroke-dashoffset="${completed ? 0 : offset}"></circle>
+            <text class="progress-ring-label" x="22" y="22" text-anchor="middle" dominant-baseline="central">${label}</text>
+        </svg>
+    </span>`;
+}
+
+function watchProgressRow(item, extraClass = '') {
+    const episodeId = item.episodeId?._id || item.episodeId;
+    const seriesId = item.seriesId?._id || item.seriesId;
+    const seriesTitle = item.seriesId?.title || 'Series';
+    const episodeTitle = item.episodeId?.title || 'Episode';
+    const thumbnail = image(item.seriesId?.coverImage);
+
+    return `<button type="button" class="profile-list-row watch-progress-row ${extraClass}" data-history-episode="${esc(episodeId)}" data-history-series="${esc(seriesId)}">
+        <img class="watch-history-thumbnail" src="${esc(thumbnail)}" alt="" loading="lazy" decoding="async">
+        <span class="watch-progress-copy">
+            <strong>${esc(seriesTitle)}</strong>
+            <span>${esc(episodeTitle)}</span>
+        </span>
+        ${watchProgressRing(item)}
+    </button>`;
 }
 
 async function saveProgressFeed(episode, video, completed = false, immediate = false) {
@@ -2895,16 +2976,7 @@ async function loadHistory() {
 
         const listEl = $('#history-list');
         if (listEl) {
-            listEl.innerHTML = list.filter(item => item.episodeId).map(item => `
-                <button class="profile-list-row history-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width: 100%; cursor: pointer; text-align: left; margin-bottom: 10px; border-radius: 8px;">
-                    <div style="width: 90px; height: 60px; border-radius: 6px; background-color: #333; background-image: url('${image(item.seriesId?.coverImage)}'); background-size: cover; background-position: center; flex-shrink: 0;"></div>
-                    <div style="flex: 1; min-width: 0;">
-                        <strong style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${esc(item.seriesId?.title || 'Series')}</strong>
-                        <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(item.episodeId.title || 'Episode')}</p>
-                    </div>
-                    ${watchProgressRing(item)}
-                </button>
-            `).join('') || '<p>Your watched episodes will appear here.</p>';
+            listEl.innerHTML = list.filter(item => item.episodeId).map(item => watchProgressRow(item, 'history-row')).join('') || '<p>Your watched episodes will appear here.</p>';
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -2918,16 +2990,7 @@ async function loadContinue() {
 
         const listEl = $('#continue-list');
         if (listEl) {
-            listEl.innerHTML = list.filter(item => item.episodeId && !watchProgressForItem(item).completed).map(item => `
-                <button class="profile-list-row history-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width: 100%; cursor: pointer; text-align: left; margin-bottom: 10px; border-radius: 8px;">
-                    <div style="width: 90px; height: 60px; border-radius: 6px; background-color: #333; background-image: url('${image(item.seriesId?.coverImage)}'); background-size: cover; background-position: center; flex-shrink: 0;"></div>
-                    <div style="flex: 1; min-width: 0;">
-                        <strong style="color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${esc(item.seriesId?.title || 'Series')}</strong>
-                        <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(item.episodeId.title || 'Episode')}</p>
-                    </div>
-                    ${watchProgressRing(item)}
-                </button>
-            `).join('') || '<p>Nothing to continue yet.</p>';
+            listEl.innerHTML = list.filter(item => item.episodeId && !watchProgressForItem(item).completed).map(item => watchProgressRow(item, 'history-row')).join('') || '<p>Nothing to continue yet.</p>';
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -3015,12 +3078,7 @@ function renderProfile(profile) {
 
     const recentEl = $('#profile-recent');
     if (recentEl) {
-        recentEl.innerHTML = historyItems.slice(0, 4).filter(i => i.episodeId).map(item => `
-            <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
-                <strong style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(item.episodeId.title || 'Episode')}</strong>
-                ${watchProgressRing(item)}
-            </button>
-        `).join('') || '<p class="muted">No recently watched episodes yet.</p>';
+        recentEl.innerHTML = historyItems.slice(0, 4).filter(i => i.episodeId).map(item => watchProgressRow(item)).join('') || '<p class="muted">No recently watched episodes yet.</p>';
     }
 
     const savedEl = $('#profile-saved');
@@ -3035,12 +3093,7 @@ function renderProfile(profile) {
 
     const historyEl = $('#profile-history');
     if (historyEl) {
-        historyEl.innerHTML = historyItems.filter(i => i.episodeId).map(item => `
-            <button type="button" class="profile-list-row" data-history-episode="${esc(item.episodeId._id)}" data-history-series="${esc(item.seriesId?._id)}" style="width:100%; text-align:left; cursor:pointer; color:var(--text-primary);">
-                <span style="flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><strong>${esc(item.seriesId?.title || 'Series')}</strong> · ${esc(item.episodeId.title || 'Episode')}</span>
-                ${watchProgressRing(item)}
-            </button>
-        `).join('') || '<p class="muted">Your watch history will appear here.</p>';
+        historyEl.innerHTML = historyItems.filter(i => i.episodeId).map(item => watchProgressRow(item)).join('') || '<p class="muted">Your watch history will appear here.</p>';
     }
 
     const libraryEl = $('#profile-library');
@@ -3475,8 +3528,12 @@ async function searchLibrary(event) {
         if (resEl) resEl.innerHTML = '<p>Searching...</p>';
         const result = await api(`/search/global?q=${encodeURIComponent(query)}&limit=50`) || {};
         const seriesHtml = (result.series?.data || []).map(s => card(s)).join('');
-        const episodesHtml = (result.episodes?.data || []).map(ep => episodeCard(ep)).join('');
-        if (resEl) resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
+        const episodesHtml = (result.episodes?.data || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('');
+        if (resEl) {
+            clearEpisodeCardPreviews();
+            resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
+            observeEpisodeCardPreviews(resEl, false);
+        }
     } catch (error) {
         toast(error.message, 'error');
     }
@@ -3486,7 +3543,11 @@ async function loadTrending() {
     try {
         const result = await api('/search/trending') || {};
         const listEl = $('#trending-list');
-        if (listEl) listEl.innerHTML = (result.trending || []).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
+        if (listEl) {
+            clearEpisodeCardPreviews();
+            listEl.innerHTML = (result.trending || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
+            observeEpisodeCardPreviews(listEl, false);
+        }
     } catch (error) {
         toast(error.message, 'error');
     }
