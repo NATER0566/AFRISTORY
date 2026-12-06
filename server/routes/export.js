@@ -1,34 +1,20 @@
-'use strict';
-
-const mongoose = require('mongoose');
-const { Readable } = require('stream');
-const path = require('path');
-const fs = require('fs');
-
-let ExportLog;
-try {
-  ExportLog = require('../models/ExportLog');
-} catch (_) {
-  ExportLog = mongoose.models.ExportLog;
-}
-
-let jwtLib = null;
-try {
-  jwtLib = require('jsonwebtoken');
-} catch (_) {
-  jwtLib = null;
-}
+import mongoose from 'mongoose';
+import { Readable } from 'stream';
+import path from 'path';
+import fs from 'fs';
+import jwt from 'jsonwebtoken';
+import ExportLog from '../models/ExportLog.js';
 
 const ACTIVE_EXPORT_TTL_MS = 10 * 60 * 1000; // 10 minutes auto-expiry for interrupted browser sessions
 
-function getModel(name, fallbackPath) {
+async function getModel(name, relativePath) {
   if (mongoose.models[name]) return mongoose.models[name];
-  if (fallbackPath) {
-    try {
-      return require(fallbackPath);
-    } catch (_) {}
+  try {
+    const mod = await import(relativePath);
+    return mod.default || mongoose.models[name] || null;
+  } catch (_) {
+    return mongoose.models[name] || null;
   }
-  return null;
 }
 
 function extractId(val) {
@@ -112,12 +98,10 @@ function resolveCreatorId(episode, series) {
 async function authenticateExporter(request, reply) {
   let tokenPayload = null;
 
-  // 1. Reuse existing Fastify user decorator if already attached by global hook
   if (request.user && (request.user._id || request.user.id || request.user.userId)) {
     tokenPayload = request.user;
   }
 
-  // 2. Try @fastify/jwt request.jwtVerify()
   if (!tokenPayload && typeof request.jwtVerify === 'function') {
     try {
       tokenPayload = await request.jwtVerify();
@@ -126,8 +110,7 @@ async function authenticateExporter(request, reply) {
     }
   }
 
-  // 3. Fallback to Bearer header or auth cookie verification
-  if (!tokenPayload && jwtLib && process.env.JWT_SECRET) {
+  if (!tokenPayload && process.env.JWT_SECRET) {
     let rawToken = null;
     const authHeader = request.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -144,7 +127,7 @@ async function authenticateExporter(request, reply) {
 
     if (rawToken) {
       try {
-        tokenPayload = jwtLib.verify(rawToken, process.env.JWT_SECRET);
+        tokenPayload = jwt.verify(rawToken, process.env.JWT_SECRET);
       } catch (_) {
         tokenPayload = null;
       }
@@ -159,17 +142,17 @@ async function authenticateExporter(request, reply) {
     reply.code(401).send({
       success: false,
       code: 'UNAUTHORIZED',
-      message: 'Authentication required to access AFRISTORY Creator Export Studio.'
+      message: 'Authentication required to access AFRISTORY Creator Export Studio.',
     });
     return null;
   }
 
-  const User = getModel('User', '../models/User');
+  const User = await getModel('User', '../models/User.js');
   if (!User) {
     reply.code(500).send({
       success: false,
       code: 'MODEL_UNAVAILABLE',
-      message: 'User model is unavailable.'
+      message: 'User model is unavailable.',
     });
     return null;
   }
@@ -179,7 +162,7 @@ async function authenticateExporter(request, reply) {
     reply.code(401).send({
       success: false,
       code: 'UNAUTHORIZED',
-      message: 'Account is unauthorized or inactive.'
+      message: 'Account is unauthorized or inactive.',
     });
     return null;
   }
@@ -191,7 +174,7 @@ async function authenticateExporter(request, reply) {
     reply.code(403).send({
       success: false,
       code: 'FORBIDDEN_ROLE',
-      message: 'Only authorized creators and administrators can access episode exporting.'
+      message: 'Only authorized creators and administrators can access episode exporting.',
     });
     return null;
   }
@@ -202,7 +185,7 @@ async function authenticateExporter(request, reply) {
     userName: user.name || user.fullName || user.username || user.email || 'Authorized User',
     role: admin ? 'admin' : 'creator',
     isAdmin: admin,
-    isCreator: creator
+    isCreator: creator,
   };
 
   return request.exportAuth;
@@ -213,20 +196,20 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     reply.code(400).send({
       success: false,
       code: 'INVALID_EPISODE_ID',
-      message: 'Invalid episode ID supplied.'
+      message: 'Invalid episode ID supplied.',
     });
     return null;
   }
 
-  const Episode = getModel('Episode', '../models/Episode');
-  const Series = getModel('Series', '../models/Series');
-  const User = getModel('User', '../models/User');
+  const Episode = await getModel('Episode', '../models/Episode.js');
+  const Series = await getModel('Series', '../models/Series.js');
+  const User = await getModel('User', '../models/User.js');
 
   if (!Episode) {
     reply.code(500).send({
       success: false,
       code: 'MODEL_UNAVAILABLE',
-      message: 'Episode model is unavailable.'
+      message: 'Episode model is unavailable.',
     });
     return null;
   }
@@ -236,7 +219,7 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     reply.code(404).send({
       success: false,
       code: 'EPISODE_NOT_FOUND',
-      message: 'Episode not found or has been deleted.'
+      message: 'Episode not found or has been deleted.',
     });
     return null;
   }
@@ -245,7 +228,7 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     reply.code(403).send({
       success: false,
       code: 'EPISODE_UNPUBLISHED',
-      message: 'Only published episodes are eligible for export.'
+      message: 'Only published episodes are eligible for export.',
     });
     return null;
   }
@@ -258,7 +241,7 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
       reply.code(404).send({
         success: false,
         code: 'SERIES_DELETED',
-        message: 'The parent series for this episode has been removed.'
+        message: 'The parent series for this episode has been removed.',
       });
       return null;
     }
@@ -266,7 +249,7 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
       reply.code(403).send({
         success: false,
         code: 'SERIES_UNPUBLISHED',
-        message: 'Episodes belonging to an unpublished series cannot be exported.'
+        message: 'Episodes belonging to an unpublished series cannot be exported.',
       });
       return null;
     }
@@ -274,13 +257,12 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
 
   const ownerCreatorId = resolveCreatorId(episode, series);
 
-  // Strict backend ownership verification for non-admin creators
   if (!auth.isAdmin) {
     if (!ownerCreatorId || String(ownerCreatorId) !== String(auth.userId)) {
       reply.code(403).send({
         success: false,
         code: 'OWNERSHIP_MISMATCH',
-        message: 'Access denied. You can only export published episodes belonging to your creator account.'
+        message: 'Access denied. You can only export published episodes belonging to your creator account.',
       });
       return null;
     }
@@ -291,7 +273,7 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     reply.code(422).send({
       success: false,
       code: 'SOURCE_VIDEO_MISSING',
-      message: 'Source video file is unavailable for this episode.'
+      message: 'Source video file is unavailable for this episode.',
     });
     return null;
   }
@@ -317,16 +299,15 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     creatorId: ownerCreatorId,
     creatorName,
     videoUrl,
-    thumbnailUrl: resolveEpisodeThumbnail(episode, series)
+    thumbnailUrl: resolveEpisodeThumbnail(episode, series),
   };
 }
 
-module.exports = async function exportRoutes(fastify) {
+export default async function exportRoutes(fastify) {
   /**
    * GET /api/export/episode/:episodeId
-   * Fetch verified episode metadata & preview authorization for Export Studio
    */
-  fastify.get('/api/export/episode/:episodeId', async (request, reply) => {
+  fastify.get('/episode/:episodeId', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
@@ -339,7 +320,7 @@ module.exports = async function exportRoutes(fastify) {
       success: true,
       permissions: {
         role: auth.role,
-        canToggleIntro: auth.isAdmin
+        canToggleIntro: auth.isAdmin,
       },
       episode: {
         id: String(record.episode._id),
@@ -350,21 +331,20 @@ module.exports = async function exportRoutes(fastify) {
         previewUrl: safeStreamUrl,
         series: {
           id: record.seriesId,
-          title: record.seriesTitle
+          title: record.seriesTitle,
         },
         creator: {
           id: record.creatorId,
-          name: record.creatorName
-        }
-      }
+          name: record.creatorName,
+        },
+      },
     });
   });
 
   /**
    * POST /api/export/authorize
-   * Enforce RBAC, ownership, and 1-active-export concurrency limit before processing
    */
-  fastify.post('/api/export/authorize', async (request, reply) => {
+  fastify.post('/authorize', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
@@ -373,69 +353,60 @@ module.exports = async function exportRoutes(fastify) {
     if (!record) return;
 
     const resolution = body.resolution === '1080p' ? '1080p' : '720p';
-    // Only administrators can enable the branded opening intro
     const includeIntro = Boolean(auth.isAdmin && body.includeIntro === true);
 
-    if (ExportLog) {
-      const cutoff = new Date(Date.now() - ACTIVE_EXPORT_TTL_MS);
-      const activeSession = await ExportLog.findOne({
-        userId: auth.userId,
-        status: 'started',
-        createdAt: { $gte: cutoff }
-      }).lean();
+    const cutoff = new Date(Date.now() - ACTIVE_EXPORT_TTL_MS);
+    const activeSession = await ExportLog.findOne({
+      userId: auth.userId,
+      status: 'started',
+      createdAt: { $gte: cutoff },
+    }).lean();
 
-      if (activeSession) {
-        return reply.code(429).send({
-          success: false,
-          code: 'EXPORT_IN_PROGRESS',
-          message: 'You already have an active export in progress. Please wait for it to finish before starting another.'
-        });
-      }
-    }
-
-    let exportSessionId = null;
-    if (ExportLog) {
-      const logDoc = await ExportLog.create({
-        userId: auth.userId,
-        userName: auth.userName,
-        userRole: auth.role,
-        episodeId: record.episode._id,
-        episodeTitle: record.episode.title || `Episode ${record.episodeNumber}`,
-        episodeNumber: record.episodeNumber,
-        seriesId: record.seriesId && mongoose.Types.ObjectId.isValid(record.seriesId) ? record.seriesId : null,
-        seriesTitle: record.seriesTitle,
-        status: 'started',
-        resolution,
-        includeIntro
+    if (activeSession) {
+      return reply.code(429).send({
+        success: false,
+        code: 'EXPORT_IN_PROGRESS',
+        message: 'You already have an active export in progress. Please wait for it to finish before starting another.',
       });
-      exportSessionId = String(logDoc._id);
     }
+
+    const logDoc = await ExportLog.create({
+      userId: auth.userId,
+      userName: auth.userName,
+      userRole: auth.role,
+      episodeId: record.episode._id,
+      episodeTitle: record.episode.title || `Episode ${record.episodeNumber}`,
+      episodeNumber: record.episodeNumber,
+      seriesId: record.seriesId && mongoose.Types.ObjectId.isValid(record.seriesId) ? record.seriesId : null,
+      seriesTitle: record.seriesTitle,
+      status: 'started',
+      resolution,
+      includeIntro,
+    });
 
     const proxyStreamUrl = `/api/export/stream/${encodeURIComponent(String(record.episode._id))}`;
     const isDirectHttp = /^https?:\/\//i.test(record.videoUrl);
 
     return reply.send({
       success: true,
-      exportSessionId,
+      exportSessionId: String(logDoc._id),
       config: {
         resolution,
         includeIntro,
         mandatoryBranding: true,
-        domain: 'afristory.live'
+        domain: 'afristory.live',
       },
       streamAccess: {
-        // Attempt direct CORS storage fetch first; automatically fall back to authenticated proxy stream
         sourceUrl: isDirectHttp ? record.videoUrl : proxyStreamUrl,
-        fallbackStreamUrl: proxyStreamUrl
-      }
+        fallbackStreamUrl: proxyStreamUrl,
+      },
     });
   });
 
   /**
    * GET /api/export/stream/:episodeId
-   * Authenticated source stream relay for Export Studio (preserves storage security & CORS)
    */
-  fastify.get('/api/export/stream/:episodeId', async (request, reply) => {
+  fastify.get('/stream/:episodeId', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
@@ -444,12 +415,11 @@ module.exports = async function exportRoutes(fastify) {
 
     const rawUrl = record.videoUrl;
 
-    // Handle local filesystem storage paths if used
     if (!/^https?:\/\//i.test(rawUrl)) {
       const cleanRel = rawUrl.replace(/^\/+/, '');
       const candidatePaths = [
         path.resolve(process.cwd(), cleanRel),
-        path.resolve(process.cwd(), 'public', cleanRel)
+        path.resolve(process.cwd(), 'public', cleanRel),
       ];
       const existingFile = candidatePaths.find((p) => {
         try {
@@ -463,7 +433,7 @@ module.exports = async function exportRoutes(fastify) {
         return reply.code(404).send({
           success: false,
           code: 'SOURCE_FILE_NOT_FOUND',
-          message: 'Source video file could not be located on server storage.'
+          message: 'Source video file could not be located on server storage.',
         });
       }
 
@@ -487,7 +457,6 @@ module.exports = async function exportRoutes(fastify) {
       return reply.send(fs.createReadStream(existingFile));
     }
 
-    // Stream remote cloud video securely without exposing private storage credentials
     try {
       const upstreamHeaders = {};
       if (request.headers.range) {
@@ -496,14 +465,14 @@ module.exports = async function exportRoutes(fastify) {
 
       const upstream = await fetch(rawUrl, {
         headers: upstreamHeaders,
-        redirect: 'follow'
+        redirect: 'follow',
       });
 
       if (!upstream.ok && upstream.status !== 206) {
         return reply.code(502).send({
           success: false,
           code: 'UPSTREAM_VIDEO_ERROR',
-          message: 'Unable to retrieve source video from storage provider.'
+          message: 'Unable to retrieve source video from storage provider.',
         });
       }
 
@@ -522,16 +491,15 @@ module.exports = async function exportRoutes(fastify) {
       return reply.code(502).send({
         success: false,
         code: 'STREAM_RELAY_FAILED',
-        message: 'Network interruption while retrieving source video.'
+        message: 'Network interruption while retrieving source video.',
       });
     }
   });
 
   /**
    * POST /api/export/complete
-   * Record export completion, failure, or cancellation in audit log
    */
-  fastify.post('/api/export/complete', async (request, reply) => {
+  fastify.post('/complete', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
@@ -542,31 +510,29 @@ module.exports = async function exportRoutes(fastify) {
       ? ''
       : String(body.failureReason || '').slice(0, 500);
 
-    if (ExportLog) {
-      if (body.exportSessionId && mongoose.Types.ObjectId.isValid(body.exportSessionId)) {
-        const query = { _id: body.exportSessionId };
-        if (!auth.isAdmin) query.userId = auth.userId;
+    if (body.exportSessionId && mongoose.Types.ObjectId.isValid(body.exportSessionId)) {
+      const query = { _id: body.exportSessionId };
+      if (!auth.isAdmin) query.userId = auth.userId;
 
-        await ExportLog.findOneAndUpdate(query, {
-          $set: {
-            status,
-            failureReason,
-            durationMs: typeof body.durationMs === 'number' ? Math.max(0, body.durationMs) : null
-          }
-        });
-      } else if (body.episodeId && mongoose.Types.ObjectId.isValid(body.episodeId)) {
-        await ExportLog.create({
-          userId: auth.userId,
-          userName: auth.userName,
-          userRole: auth.role,
-          episodeId: body.episodeId,
-          seriesId: body.seriesId && mongoose.Types.ObjectId.isValid(body.seriesId) ? body.seriesId : null,
+      await ExportLog.findOneAndUpdate(query, {
+        $set: {
           status,
-          resolution: body.resolution === '1080p' ? '1080p' : '720p',
           failureReason,
-          durationMs: typeof body.durationMs === 'number' ? Math.max(0, body.durationMs) : null
-        });
-      }
+          durationMs: typeof body.durationMs === 'number' ? Math.max(0, body.durationMs) : null,
+        },
+      });
+    } else if (body.episodeId && mongoose.Types.ObjectId.isValid(body.episodeId)) {
+      await ExportLog.create({
+        userId: auth.userId,
+        userName: auth.userName,
+        userRole: auth.role,
+        episodeId: body.episodeId,
+        seriesId: body.seriesId && mongoose.Types.ObjectId.isValid(body.seriesId) ? body.seriesId : null,
+        status,
+        resolution: body.resolution === '1080p' ? '1080p' : '720p',
+        failureReason,
+        durationMs: typeof body.durationMs === 'number' ? Math.max(0, body.durationMs) : null,
+      });
     }
 
     return reply.send({ success: true, status });
@@ -574,15 +540,10 @@ module.exports = async function exportRoutes(fastify) {
 
   /**
    * GET /api/export/history
-   * Audit log view (Admins see all exports; Creators see their own exports)
    */
-  fastify.get('/api/export/history', async (request, reply) => {
+  fastify.get('/history', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
-
-    if (!ExportLog) {
-      return reply.send({ success: true, logs: [] });
-    }
 
     const filter = auth.isAdmin ? {} : { userId: auth.userId };
     const logs = await ExportLog.find(filter)
@@ -603,16 +564,15 @@ module.exports = async function exportRoutes(fastify) {
         status: log.status,
         resolution: log.resolution,
         failureReason: log.failureReason,
-        createdAt: log.createdAt
-      }))
+        createdAt: log.createdAt,
+      })),
     });
   });
 
   /**
    * GET /api/export/admin/catalog
-   * Admin-only published series + episodes selector for Admin Export Studio
    */
-  fastify.get('/api/export/admin/catalog', async (request, reply) => {
+  fastify.get('/admin/catalog', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
@@ -620,12 +580,12 @@ module.exports = async function exportRoutes(fastify) {
       return reply.code(403).send({
         success: false,
         code: 'ADMIN_ONLY',
-        message: 'Administrator access required.'
+        message: 'Administrator access required.',
       });
     }
 
-    const Series = getModel('Series', '../models/Series');
-    const Episode = getModel('Episode', '../models/Episode');
+    const Series = await getModel('Series', '../models/Series.js');
+    const Episode = await getModel('Episode', '../models/Episode.js');
 
     if (!Series || !Episode) {
       return reply.send({ success: true, series: [] });
@@ -638,8 +598,8 @@ module.exports = async function exportRoutes(fastify) {
     const allEpisodes = await Episode.find({
       $or: [
         { seriesId: { $in: seriesIds } },
-        { series: { $in: seriesIds } }
-      ]
+        { series: { $in: seriesIds } },
+      ],
     })
       .sort({ episodeNumber: 1, number: 1, createdAt: 1 })
       .lean();
@@ -653,7 +613,7 @@ module.exports = async function exportRoutes(fastify) {
       episodesBySeries.get(sId).push({
         id: String(ep._id),
         title: ep.title || `Episode ${ep.episodeNumber || ep.number || 1}`,
-        episodeNumber: Number(ep.episodeNumber || ep.number || 1)
+        episodeNumber: Number(ep.episodeNumber || ep.number || 1),
       });
     }
 
@@ -661,10 +621,10 @@ module.exports = async function exportRoutes(fastify) {
       .map((s) => ({
         id: String(s._id),
         title: s.title || 'Untitled Series',
-        episodes: episodesBySeries.get(String(s._id)) || []
+        episodes: episodesBySeries.get(String(s._id)) || [],
       }))
       .filter((s) => s.episodes.length > 0);
 
     return reply.send({ success: true, series: catalog });
   });
-};
+}
