@@ -6,6 +6,7 @@
     <title>AfriStory | Admin Portal</title>
     <!-- SweetAlert2 for popups -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="/css/export-studio.css">
     <style>
         /* AFRISTORY DARK THEME */
         :root { 
@@ -175,6 +176,50 @@
         .table-controls { display: flex; gap: 12px; align-items: center; justify-content: flex-end; color: var(--muted); margin: -12px 0 28px; }
         .btn:not(.btn-primary):not(.btn-success):not(.btn-danger) { color: var(--text); background: #28282d; border: 1px solid #444; }
 
+        /* Admin Export Studio Card */
+        .admin-export-card {
+            background: linear-gradient(145deg, #1b1a16 0%, #16161b 100%);
+            border: 1px solid rgba(212, 160, 23, 0.42);
+            border-radius: 12px;
+            padding: 22px 24px;
+            margin-bottom: 28px;
+        }
+        .admin-export-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .admin-export-header h3 {
+            margin: 0;
+            font-size: 18px;
+            color: var(--primary-bright);
+        }
+        .admin-export-badge {
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            background: rgba(212, 160, 23, 0.16);
+            color: var(--primary-bright);
+            border: 1px solid rgba(212, 160, 23, 0.45);
+        }
+        .admin-export-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 14px;
+            align-items: end;
+        }
+        @media (max-width: 800px) {
+            .admin-export-controls {
+                grid-template-columns: 1fr;
+            }
+        }
+
         /* Initial Loader */
         #page-loader { position: fixed; inset: 0; background: var(--bg); z-index: 9999; display: flex; align-items: center; justify-content: center; flex-direction: column; font-weight: bold; color: var(--primary); font-size: 18px; letter-spacing: 1px; }
 
@@ -217,7 +262,7 @@
         <div class="sidebar-category">Community &amp; Creators</div>
         <button class="nav-item" onclick="switchTab('users', this); loadUsers();">Users &amp; Creators</button>
         <button class="nav-item" onclick="switchTab('creators', this); loadCreators();">Creator Approvals</button>
-        <button class="nav-item" onclick="switchTab('content', this); loadContent();">Series &amp; Episodes</button>
+        <button class="nav-item" onclick="switchTab('content', this); loadContent(); loadAdminExportStudio();">Series &amp; Episodes</button>
         
         <div class="sidebar-category">Homepage Content</div>
         <button class="nav-item" onclick="switchTab('image-slides', this); loadSlides();">Promo Image Slides</button>
@@ -295,14 +340,56 @@
             <div class="table-container"><table><thead><tr><th>Batch</th><th>Period</th><th class="num-col">Ads</th><th class="num-col">Net Revenue</th><th class="num-col">Creator 40%</th><th class="num-col">Platform 60%</th><th class="nowrap-col">Processed</th></tr></thead><tbody id="reconciliation-history-tbody"></tbody></table></div>
         </div>
 
-        <!-- ================= CONTENT MODERATION TAB ================= -->
+        <!-- ================= CONTENT MODERATION & EXPORT STUDIO TAB ================= -->
         <div id="content" class="view-section">
             <h2>Series &amp; Episodes</h2>
+
+            <!-- AFRISTORY ADMIN EXPORT STUDIO PANEL -->
+            <div id="admin-export-studio-panel" class="admin-export-card">
+                <div class="admin-export-header">
+                    <div>
+                        <h3>AFRISTORY Export Studio</h3>
+                        <p style="margin:4px 0 0; color:var(--muted); font-size:13px;">Export any published episode as a branded MP4 with the <strong>afristory.live</strong> watermark, end-card, and optional Admin branded opening intro.</p>
+                    </div>
+                    <span class="admin-export-badge">Admin Studio • Intro Unlocked</span>
+                </div>
+                <div class="admin-export-controls">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="admin-export-series-select">1. Select Published Series</label>
+                        <select id="admin-export-series-select">
+                            <option value="">Loading published series...</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="admin-export-episode-select">2. Select Published Episode</label>
+                        <select id="admin-export-episode-select" disabled>
+                            <option value="">Select a series first</option>
+                        </select>
+                    </div>
+                    <div class="action-cell">
+                        <button id="admin-launch-export-btn" class="btn btn-primary" type="button" disabled>Open Export Studio</button>
+                        <button id="admin-refresh-export-btn" class="btn" type="button" title="Refresh catalog and export logs">Refresh</button>
+                    </div>
+                </div>
+            </div>
+
             <div class="form-group"><label for="content-search">Search content</label><input id="content-search" type="search" placeholder="Series or episode title"></div>
             <h3 class="section-subhead">Series</h3>
             <div class="table-container"><table><thead><tr><th>Title</th><th>Creator</th><th class="num-col">Views</th><th class="center-col">Visibility</th><th class="center-col">Featured</th><th>Actions</th></tr></thead><tbody id="series-tbody"></tbody></table></div>
             <h3 class="section-subhead">Episodes</h3>
             <div class="table-container"><table><thead><tr><th>Episode</th><th>Series / Creator</th><th class="num-col">Views</th><th class="num-col">Unlocks</th><th class="num-col">Coin Price</th><th class="center-col">Visibility</th><th>Actions</th></tr></thead><tbody id="episodes-tbody"></tbody></table></div>
+
+            <h3 class="section-subhead">Recent Export Audit Log</h3>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr><th>Episode</th><th>Series</th><th>Exported By</th><th>Role</th><th class="center-col">Resolution</th><th class="center-col">Status</th><th class="nowrap-col">Date</th></tr>
+                    </thead>
+                    <tbody id="admin-export-history-tbody">
+                        <tr><td colspan="7"><div class="empty-state">Select "Series &amp; Episodes" to load export audit history.</div></td></tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <!-- ================= LIVE LEDGER TAB ================= -->
@@ -502,7 +589,7 @@
 
     </div>
 
-    <!-- UI Toggle Script -->
+    <!-- UI Toggle & Admin Export Studio Script -->
     <script>
         function toggleSidebar() {
             const sidebar = document.getElementById('admin-sidebar');
@@ -520,9 +607,171 @@
                 document.getElementById('admin-sidebar').classList.remove('open');
             }
         }
+
+        (function () {
+            let adminCatalogCache = [];
+
+            function escapeHtml(str) {
+                return String(str == null ? '' : str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function getAuthHeaders() {
+                const token =
+                    localStorage.getItem('token') ||
+                    localStorage.getItem('authToken') ||
+                    localStorage.getItem('afristory_token') ||
+                    localStorage.getItem('adminToken') ||
+                    '';
+                return token ? { Authorization: 'Bearer ' + token } : {};
+            }
+
+            async function loadAdminExportCatalog() {
+                const seriesSelect = document.getElementById('admin-export-series-select');
+                const episodeSelect = document.getElementById('admin-export-episode-select');
+                const launchBtn = document.getElementById('admin-launch-export-btn');
+                if (!seriesSelect || !episodeSelect || !launchBtn) return;
+
+                seriesSelect.innerHTML = '<option value="">Loading published series...</option>';
+                episodeSelect.innerHTML = '<option value="">Select a series first</option>';
+                episodeSelect.disabled = true;
+                launchBtn.disabled = true;
+
+                try {
+                    const res = await fetch('/api/export/admin/catalog', {
+                        credentials: 'include',
+                        headers: getAuthHeaders()
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        seriesSelect.innerHTML = '<option value="">Unable to load catalog</option>';
+                        return;
+                    }
+
+                    adminCatalogCache = Array.isArray(data.series) ? data.series : [];
+                    if (!adminCatalogCache.length) {
+                        seriesSelect.innerHTML = '<option value="">No published series with episodes</option>';
+                        return;
+                    }
+
+                    seriesSelect.innerHTML =
+                        '<option value="">-- Choose Published Series --</option>' +
+                        adminCatalogCache.map(s =>
+                            `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${s.episodes.length} eps)</option>`
+                        ).join('');
+                } catch (_) {
+                    seriesSelect.innerHTML = '<option value="">Network error loading series</option>';
+                }
+            }
+
+            async function loadAdminExportHistory() {
+                const tbody = document.getElementById('admin-export-history-tbody');
+                if (!tbody) return;
+
+                try {
+                    const res = await fetch('/api/export/history', {
+                        credentials: 'include',
+                        headers: getAuthHeaders()
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Unable to load export audit history.</div></td></tr>';
+                        return;
+                    }
+
+                    const logs = Array.isArray(data.logs) ? data.logs : [];
+                    if (!logs.length) {
+                        tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">No episode exports recorded yet.</div></td></tr>';
+                        return;
+                    }
+
+                    tbody.innerHTML = logs.map(log => {
+                        const badgeClass =
+                            log.status === 'completed' ? 'badge-active' :
+                            log.status === 'started' ? 'badge-pending' : 'badge-suspended';
+                        const dateStr = log.createdAt ? new Date(log.createdAt).toLocaleString() : '—';
+                        return `
+                            <tr>
+                                <td>Ep ${escapeHtml(log.episodeNumber || 1)}: ${escapeHtml(log.episodeTitle || 'Untitled')}</td>
+                                <td>${escapeHtml(log.seriesTitle || '—')}</td>
+                                <td>${escapeHtml(log.userName || '—')}</td>
+                                <td>${escapeHtml((log.userRole || '').toUpperCase())}</td>
+                                <td class="center-col">${escapeHtml(log.resolution || '720p')}</td>
+                                <td class="center-col"><span class="badge ${badgeClass}">${escapeHtml(log.status)}</span></td>
+                                <td class="nowrap-col">${escapeHtml(dateStr)}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                } catch (_) {
+                    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Error loading export logs.</div></td></tr>';
+                }
+            }
+
+            window.loadAdminExportStudio = function () {
+                loadAdminExportCatalog();
+                loadAdminExportHistory();
+            };
+
+            document.addEventListener('DOMContentLoaded', () => {
+                const seriesSelect = document.getElementById('admin-export-series-select');
+                const episodeSelect = document.getElementById('admin-export-episode-select');
+                const launchBtn = document.getElementById('admin-launch-export-btn');
+                const refreshBtn = document.getElementById('admin-refresh-export-btn');
+
+                seriesSelect?.addEventListener('change', () => {
+                    const selectedId = seriesSelect.value;
+                    const seriesObj = adminCatalogCache.find(s => String(s.id) === String(selectedId));
+                    if (!seriesObj || !seriesObj.episodes.length) {
+                        episodeSelect.innerHTML = '<option value="">Select a series first</option>';
+                        episodeSelect.disabled = true;
+                        launchBtn.disabled = true;
+                        return;
+                    }
+
+                    episodeSelect.disabled = false;
+                    episodeSelect.innerHTML =
+                        '<option value="">-- Choose Published Episode --</option>' +
+                        seriesObj.episodes.map(ep =>
+                            `<option value="${escapeHtml(ep.id)}">Episode ${escapeHtml(ep.episodeNumber)}: ${escapeHtml(ep.title)}</option>`
+                        ).join('');
+                    launchBtn.disabled = true;
+                });
+
+                episodeSelect?.addEventListener('change', () => {
+                    launchBtn.disabled = !episodeSelect.value;
+                });
+
+                launchBtn?.addEventListener('click', () => {
+                    const epId = episodeSelect?.value;
+                    if (epId && window.AfristoryExportStudio) {
+                        window.AfristoryExportStudio.open(epId);
+                    }
+                });
+
+                refreshBtn?.addEventListener('click', () => {
+                    window.loadAdminExportStudio();
+                });
+
+                // Support per-episode Export buttons inside #episodes-tbody
+                document.addEventListener('click', (event) => {
+                    const exportBtn = event.target.closest('[data-action="export-episode"]');
+                    if (!exportBtn) return;
+                    event.preventDefault();
+                    const epId = exportBtn.getAttribute('data-episode-id') || exportBtn.dataset.episodeId;
+                    if (epId && window.AfristoryExportStudio) {
+                        window.AfristoryExportStudio.open(epId);
+                    }
+                });
+            });
+        })();
     </script>
 
-    <!-- External Admin JS File -->
+    <!-- Export Studio & External Admin JS File -->
+    <script defer src="/js/export-studio.js"></script>
     <script src="/js/admin.js"></script>
 </body>
 </html>
