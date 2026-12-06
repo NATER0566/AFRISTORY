@@ -1,0 +1,681 @@
+/* ==========================================================================
+   AFRISTORY CREATOR EXPORT STUDIO — STYLESHEET
+   Brand Palette: Deep Navy (#060a12 / #0d1424), Obsidian (#03050a), Gold (#d4af37)
+   ========================================================================== */
+
+:root {
+  --af-exp-bg-dark: #060a12;
+  --af-exp-bg-card: #0c1322;
+  --af-exp-bg-elevated: #121c33;
+  --af-exp-bg-input: #080e1a;
+  --af-exp-gold: #d4af37;
+  --af-exp-gold-light: #f3d066;
+  --af-exp-gold-dim: rgba(212, 175, 55, 0.16);
+  --af-exp-border: rgba(212, 175, 55, 0.24);
+  --af-exp-border-subtle: rgba(255, 255, 255, 0.08);
+  --af-exp-text: #f8fafc;
+  --af-exp-text-muted: #94a3b8;
+  --af-exp-success: #10b981;
+  --af-exp-success-bg: rgba(16, 185, 129, 0.14);
+  --af-exp-error: #ef4444;
+  --af-exp-error-bg: rgba(239, 68, 68, 0.14);
+  --af-exp-warning: #f59e0b;
+  --af-exp-radius: 14px;
+  --af-exp-radius-sm: 9px;
+  --af-exp-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+}
+
+/* Modal Backdrop & Shell */
+.af-export-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(3, 5, 10, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.af-export-modal-overlay.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.af-export-studio-shell {
+  width: 100%;
+  max-width: 1140px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: linear-gradient(165deg, var(--af-exp-bg-card) 0%, var(--af-exp-bg-dark) 100%);
+  border: 1px solid var(--af-exp-border);
+  border-radius: var(--af-exp-radius);
+  box-shadow: var(--af-exp-shadow);
+  color: var(--af-exp-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+.af-export-studio-inline {
+  width: 100%;
+  background: linear-gradient(165deg, var(--af-exp-bg-card) 0%, var(--af-exp-bg-dark) 100%);
+  border: 1px solid var(--af-exp-border);
+  border-radius: var(--af-exp-radius);
+  color: var(--af-exp-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow: hidden;
+}
+
+/* Header */
+.af-export-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  background: rgba(3, 5, 10, 0.65);
+  border-bottom: 1px solid var(--af-exp-border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.af-export-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.af-export-badge-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--af-exp-gold), #9c7a1c);
+  color: #05070d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+}
+
+.af-export-title-wrap h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--af-exp-text);
+}
+
+.af-export-title-wrap p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--af-exp-gold);
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.af-export-close-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--af-exp-border-subtle);
+  color: var(--af-exp-text);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.af-export-close-btn:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+/* Admin Series Selector Bar */
+.af-export-admin-selector {
+  padding: 18px 24px;
+  background: rgba(18, 28, 51, 0.55);
+  border-bottom: 1px solid var(--af-exp-border-subtle);
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 14px;
+}
+
+.af-export-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.af-export-field label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--af-exp-text-muted);
+}
+
+.af-export-input,
+.af-export-select {
+  width: 100%;
+  background: var(--af-exp-bg-input);
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: var(--af-exp-radius-sm);
+  color: var(--af-exp-text);
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.af-export-input:focus,
+.af-export-select:focus {
+  border-color: var(--af-exp-gold);
+}
+
+/* Main Workspace Grid */
+.af-export-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 22px;
+  padding: 24px;
+}
+
+.af-export-panel {
+  background: rgba(8, 14, 26, 0.72);
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: var(--af-exp-radius);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.af-export-section-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: var(--af-exp-gold);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Preview Stage */
+.af-export-preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.af-export-tab-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--af-exp-border-subtle);
+  color: var(--af-exp-text-muted);
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.af-export-tab-btn.is-active {
+  background: var(--af-exp-gold-dim);
+  border-color: var(--af-exp-gold);
+  color: var(--af-exp-gold-light);
+}
+
+.af-export-stage {
+  position: relative;
+  width: 100%;
+  min-height: 280px;
+  max-height: 440px;
+  background: #020408;
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: var(--af-exp-radius-sm);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.af-export-stage video,
+.af-export-stage canvas {
+  max-width: 100%;
+  max-height: 430px;
+  width: auto;
+  height: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.af-export-preview-caption {
+  font-size: 0.78rem;
+  color: var(--af-exp-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Episode Info Card */
+.af-export-ep-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: var(--af-exp-radius-sm);
+  padding: 12px;
+}
+
+.af-export-ep-thumb {
+  width: 86px;
+  height: 58px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: #03050a;
+  border: 1px solid var(--af-exp-border);
+  flex-shrink: 0;
+}
+
+.af-export-ep-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.af-export-ep-series {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--af-exp-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-export-ep-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--af-exp-text);
+  margin: 2px 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.af-export-ep-sub {
+  font-size: 0.78rem;
+  color: var(--af-exp-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Config Grid */
+.af-export-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.af-export-spec-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: 8px;
+  padding: 9px 11px;
+}
+
+.af-export-spec-label {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--af-exp-text-muted);
+}
+
+.af-export-spec-val {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--af-exp-text);
+  margin-top: 2px;
+}
+
+.af-export-spec-val.is-gold {
+  color: var(--af-exp-gold-light);
+}
+
+/* Toggle Switch (Admin Intro Option) */
+.af-export-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(212, 175, 55, 0.06);
+  border: 1px solid var(--af-exp-border);
+  border-radius: var(--af-exp-radius-sm);
+}
+
+.af-export-toggle-info strong {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--af-exp-text);
+}
+
+.af-export-toggle-info span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--af-exp-text-muted);
+}
+
+/* Primary Export CTA */
+.af-export-primary-btn {
+  width: 100%;
+  padding: 14px 20px;
+  border: none;
+  border-radius: var(--af-exp-radius-sm);
+  background: linear-gradient(135deg, var(--af-exp-gold) 0%, #b58e22 100%);
+  color: #05070d;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 8px 24px rgba(212, 175, 55, 0.28);
+}
+
+.af-export-primary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(212, 175, 55, 0.4);
+}
+
+.af-export-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Progress Tracker */
+.af-export-progress-box {
+  background: rgba(3, 5, 10, 0.75);
+  border: 1px solid var(--af-exp-border);
+  border-radius: var(--af-exp-radius-sm);
+  padding: 14px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.af-export-progress-box.is-visible {
+  display: flex;
+}
+
+.af-export-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--af-exp-gold-light);
+}
+
+.af-export-bar-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.af-export-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--af-exp-gold), var(--af-exp-gold-light));
+  border-radius: 99px;
+  transition: width 0.2s ease;
+}
+
+.af-export-bar-fill.is-indeterminate {
+  width: 40%;
+  animation: afExportPulseSlide 1.3s infinite ease-in-out;
+}
+
+@keyframes afExportPulseSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+.af-export-steps-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--af-exp-text-muted);
+}
+
+.af-export-step-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.af-export-step-item.is-active {
+  color: var(--af-exp-gold-light);
+  font-weight: 600;
+}
+
+.af-export-step-item.is-done {
+  color: var(--af-exp-success);
+}
+
+/* Alerts & Error Box */
+.af-export-alert {
+  padding: 12px 14px;
+  border-radius: var(--af-exp-radius-sm);
+  font-size: 0.83rem;
+  line-height: 1.45;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.af-export-alert.is-visible {
+  display: flex;
+}
+
+.af-export-alert.is-error {
+  background: var(--af-exp-error-bg);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.af-export-alert.is-success {
+  background: var(--af-exp-success-bg);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #a7f3d0;
+}
+
+.af-export-retry-btn {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Completed Delivery Actions (Option A & Option B) */
+.af-export-delivery-box {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: var(--af-exp-radius-sm);
+}
+
+.af-export-delivery-box.is-visible {
+  display: flex;
+}
+
+.af-export-delivery-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.af-export-action-btn {
+  padding: 11px 14px;
+  border-radius: 8px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--af-exp-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.2s ease;
+}
+
+.af-export-action-btn.is-save {
+  background: var(--af-exp-gold);
+  color: #05070d;
+}
+
+.af-export-action-btn.is-share {
+  background: rgba(212, 175, 55, 0.14);
+  color: var(--af-exp-gold-light);
+}
+
+.af-export-share-note {
+  font-size: 0.76rem;
+  color: var(--af-exp-text-muted);
+  margin: 0;
+}
+
+/* Export Activity History Table */
+.af-export-history-wrap {
+  padding: 0 24px 24px;
+}
+
+.af-export-history-card {
+  background: rgba(8, 14, 26, 0.72);
+  border: 1px solid var(--af-exp-border-subtle);
+  border-radius: var(--af-exp-radius);
+  padding: 16px 18px;
+  overflow-x: auto;
+}
+
+.af-export-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-top: 12px;
+}
+
+.af-export-table th {
+  text-align: left;
+  padding: 9px 10px;
+  color: var(--af-exp-text-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-bottom: 1px solid var(--af-exp-border-subtle);
+}
+
+.af-export-table td {
+  padding: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--af-exp-text);
+}
+
+.af-export-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.af-export-pill.is-completed {
+  background: var(--af-exp-success-bg);
+  color: var(--af-exp-success);
+}
+
+.af-export-pill.is-failed {
+  background: var(--af-exp-error-bg);
+  color: var(--af-exp-error);
+}
+
+.af-export-pill.is-started {
+  background: var(--af-exp-gold-dim);
+  color: var(--af-exp-gold-light);
+}
+
+/* Responsive Breakpoints (Desktop & Android Mobile) */
+@media (max-width: 920px) {
+  .af-export-grid {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .af-export-admin-selector {
+    grid-template-columns: 1fr;
+    padding: 14px 16px;
+  }
+
+  .af-export-history-wrap {
+    padding: 0 16px 16px;
+  }
+}
+
+@media (max-width: 540px) {
+  .af-export-modal-overlay {
+    padding: 8px;
+  }
+
+  .af-export-header {
+    padding: 14px 16px;
+  }
+
+  .af-export-specs-grid,
+  .af-export-delivery-actions,
+  .af-export-steps-list {
+    grid-template-columns: 1fr;
+  }
+
+  .af-export-stage {
+    min-height: 220px;
+  }
+}
