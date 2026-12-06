@@ -31,20 +31,531 @@
     outputUrl: null,
     outputFilename: '',
     activeSessionId: null,
+    studioMode: 'creator', // 'creator' | 'admin'
+    creatorProfile: null,
+    creatorSeriesList: [],
     adminSeriesList: [],
-    adminContainer: null
+    mountContainer: null
   };
+
+  /* ------------------------------------------------------------------------
+     0. SELF-CONTAINED STUDIO STYLES (SAFE IF EXTERNAL CSS IS NOT LINKED)
+     ------------------------------------------------------------------------ */
+  function ensureStudioStyles() {
+    if (document.getElementById('af-export-studio-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'af-export-studio-styles';
+    style.textContent = `
+      .af-export-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(3, 6, 14, 0.86);
+        backdrop-filter: blur(8px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        overflow-y: auto;
+      }
+      .af-export-modal-overlay.is-open {
+        display: flex;
+      }
+      .af-export-studio-shell,
+      .af-export-studio-inline {
+        width: 100%;
+        max-width: 1120px;
+        background: linear-gradient(160deg, #0b1222 0%, #060912 100%);
+        border: 1px solid rgba(212, 175, 55, 0.35);
+        border-radius: 16px;
+        color: #f8fafc;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+        overflow: hidden;
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+      }
+      .af-export-studio-shell {
+        max-height: 92vh;
+        overflow-y: auto;
+      }
+      .af-export-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 20px;
+        background: rgba(15, 23, 42, 0.85);
+        border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+      }
+      .af-export-brand-group {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .af-export-badge-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #f3d066, #d4af37);
+        color: #060912;
+        font-weight: 900;
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .af-export-title-wrap h2 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: #ffffff;
+      }
+      .af-export-title-wrap p {
+        margin: 2px 0 0;
+        font-size: 0.78rem;
+        color: #d4af37;
+      }
+      .af-export-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .af-export-close-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.06);
+        color: #f8fafc;
+        font-size: 22px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .af-export-close-btn:hover {
+        border-color: #d4af37;
+        color: #f3d066;
+      }
+      .af-export-catalog-selector {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 12px;
+        padding: 14px 20px;
+        background: rgba(212, 175, 55, 0.06);
+        border-bottom: 1px solid rgba(212, 175, 55, 0.18);
+      }
+      .af-export-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .af-export-field label {
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #cbd5e1;
+      }
+      .af-export-input,
+      .af-export-select {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: #070c17;
+        color: #f8fafc;
+        font-size: 0.86rem;
+        box-sizing: border-box;
+      }
+      .af-export-input:focus,
+      .af-export-select:focus {
+        outline: none;
+        border-color: #d4af37;
+      }
+      .af-export-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 18px;
+        padding: 18px 20px;
+      }
+      @media (max-width: 860px) {
+        .af-export-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .af-export-panel {
+        background: rgba(15, 23, 42, 0.55);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 12px;
+        padding: 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .af-export-section-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 0.82rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #f3d066;
+      }
+      .af-export-preview-tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .af-export-tab-btn {
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: rgba(15, 23, 42, 0.8);
+        color: #cbd5e1;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .af-export-tab-btn.is-active {
+        background: #d4af37;
+        border-color: #d4af37;
+        color: #060912;
+        font-weight: 800;
+      }
+      .af-export-stage {
+        position: relative;
+        width: 100%;
+        min-height: 240px;
+        max-height: 410px;
+        background: #03050a;
+        border-radius: 10px;
+        border: 1px solid rgba(212, 175, 55, 0.2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .af-export-stage canvas,
+      .af-export-stage video {
+        max-width: 100%;
+        max-height: 400px;
+        width: auto;
+        height: auto;
+        display: block;
+      }
+      .af-export-preview-caption {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 0.75rem;
+        color: #94a3b8;
+      }
+      .af-export-ep-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px;
+        border-radius: 10px;
+        background: rgba(6, 10, 18, 0.75);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+      }
+      .af-export-ep-thumb {
+        width: 72px;
+        height: 72px;
+        border-radius: 8px;
+        object-fit: cover;
+        background: #111827;
+        flex-shrink: 0;
+      }
+      .af-export-ep-meta {
+        min-width: 0;
+        flex: 1;
+      }
+      .af-export-ep-series {
+        font-size: 0.73rem;
+        font-weight: 700;
+        color: #d4af37;
+        text-transform: uppercase;
+      }
+      .af-export-ep-title {
+        font-size: 0.96rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin: 2px 0 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .af-export-ep-sub {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 0.76rem;
+        color: #94a3b8;
+      }
+      .af-export-specs-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      @media (max-width: 520px) {
+        .af-export-specs-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .af-export-spec-item {
+        padding: 9px 11px;
+        border-radius: 8px;
+        background: rgba(6, 10, 18, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .af-export-spec-label {
+        font-size: 0.7rem;
+        color: #94a3b8;
+        text-transform: uppercase;
+      }
+      .af-export-spec-val {
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #f1f5f9;
+      }
+      .af-export-spec-val.is-gold {
+        color: #f3d066;
+      }
+      .af-export-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(212, 175, 55, 0.08);
+        border: 1px solid rgba(212, 175, 55, 0.25);
+      }
+      .af-export-toggle-info strong {
+        display: block;
+        font-size: 0.82rem;
+        color: #f8fafc;
+      }
+      .af-export-toggle-info span {
+        font-size: 0.74rem;
+        color: #cbd5e1;
+      }
+      .af-export-primary-btn {
+        width: 100%;
+        padding: 13px 16px;
+        border: none;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #f3d066 0%, #d4af37 100%);
+        color: #060912;
+        font-size: 0.92rem;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+      }
+      .af-export-primary-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .af-export-progress-box,
+      .af-export-alert,
+      .af-export-delivery-box {
+        display: none;
+        padding: 12px;
+        border-radius: 10px;
+      }
+      .af-export-progress-box.is-visible,
+      .af-export-alert.is-visible,
+      .af-export-delivery-box.is-visible {
+        display: block;
+      }
+      .af-export-progress-box {
+        background: rgba(6, 10, 18, 0.85);
+        border: 1px solid rgba(212, 175, 55, 0.3);
+      }
+      .af-export-status-line {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #f3d066;
+        margin-bottom: 8px;
+      }
+      .af-export-bar-track {
+        width: 100%;
+        height: 7px;
+        background: #1e293b;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 10px;
+      }
+      .af-export-bar-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #d4af37, #f3d066);
+        transition: width 0.2s ease;
+      }
+      .af-export-bar-fill.is-indeterminate {
+        animation: afExportPulseBar 1.2s infinite ease-in-out;
+      }
+      @keyframes afExportPulseBar {
+        0% { transform: translateX(-60%); }
+        100% { transform: translateX(180%); }
+      }
+      .af-export-steps-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 4px 10px;
+        font-size: 0.74rem;
+        color: #64748b;
+      }
+      .af-export-step-item.is-active {
+        color: #f3d066;
+        font-weight: 700;
+      }
+      .af-export-step-item.is-done {
+        color: #34d399;
+      }
+      .af-export-alert.is-error {
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.45);
+        color: #fecaca;
+        font-size: 0.82rem;
+      }
+      .af-export-alert.is-success {
+        background: rgba(16, 185, 129, 0.14);
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        color: #a7f3d0;
+        font-size: 0.82rem;
+      }
+      .af-export-retry-btn {
+        margin-top: 8px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid #f87171;
+        background: rgba(239, 68, 68, 0.2);
+        color: #fff;
+        font-size: 0.76rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .af-export-delivery-box {
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(16, 185, 129, 0.4);
+      }
+      .af-export-delivery-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 10px 0 6px;
+      }
+      .af-export-action-btn {
+        flex: 1;
+        min-width: 140px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        cursor: pointer;
+        border: none;
+      }
+      .af-export-action-btn.is-save {
+        background: #10b981;
+        color: #04130d;
+      }
+      .af-export-action-btn.is-share {
+        background: #d4af37;
+        color: #060912;
+      }
+      .af-export-share-note {
+        margin: 4px 0 0;
+        font-size: 0.74rem;
+        color: #cbd5e1;
+      }
+      .af-export-history-wrap {
+        padding: 0 20px 20px;
+      }
+      .af-export-history-card {
+        background: rgba(15, 23, 42, 0.55);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 12px;
+        padding: 14px;
+        overflow-x: auto;
+      }
+      .af-export-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 0.8rem;
+      }
+      .af-export-table th,
+      .af-export-table td {
+        padding: 9px 10px;
+        text-align: left;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      }
+      .af-export-table th {
+        color: #94a3b8;
+        font-weight: 700;
+        text-transform: uppercase;
+        font-size: 0.72rem;
+      }
+      .af-export-pill {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+      .af-export-pill.is-completed {
+        background: rgba(16, 185, 129, 0.18);
+        color: #34d399;
+      }
+      .af-export-pill.is-failed {
+        background: rgba(239, 68, 68, 0.18);
+        color: #f87171;
+      }
+      .af-export-pill.is-started {
+        background: rgba(212, 175, 55, 0.18);
+        color: #f3d066;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   /* ------------------------------------------------------------------------
      1. AUTH & NETWORK HELPERS
      ------------------------------------------------------------------------ */
   function getAuthToken() {
-    const keys = ['token', 'authToken', 'jwt', 'afristory_token', 'adminToken'];
+    const keys = ['token', 'authToken', 'jwt', 'afristory_token', 'afrostory_token', 'adminToken'];
     for (const key of keys) {
       const val = localStorage.getItem(key) || sessionStorage.getItem(key);
       if (val && val !== 'null' && val !== 'undefined') return val;
     }
     return null;
+  }
+
+  function unwrapApiPayload(raw) {
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      raw.data !== undefined &&
+      !raw.episode &&
+      !raw.logs &&
+      !raw.series &&
+      !raw.streamAccess &&
+      !raw.creator
+    ) {
+      return raw.data;
+    }
+    return raw;
   }
 
   async function apiRequest(url, options = {}) {
@@ -69,13 +580,13 @@
       data = {};
     }
 
-    if (!res.ok) {
+    if (!res.ok || data.success === false) {
       const err = new Error(data.message || data.error || `Request failed (${res.status})`);
       err.status = res.status;
       err.code = data.code || 'API_ERROR';
       throw err;
     }
-    return data;
+    return unwrapApiPayload(data);
   }
 
   function escapeHtml(str) {
@@ -107,7 +618,56 @@
   }
 
   /* ------------------------------------------------------------------------
-     2. MP4 MUXER LOADER & DEVICE CAPABILITY DETECTION
+     2. CREATOR & ADMIN CATALOG LOADERS
+     ------------------------------------------------------------------------ */
+  async function fetchCreatorCatalog(forceRefresh = false) {
+    if (!forceRefresh && state.creatorSeriesList.length > 0 && state.creatorProfile) {
+      return { creator: state.creatorProfile, series: state.creatorSeriesList };
+    }
+
+    // Attempt dedicated creator export catalog endpoint first if available
+    try {
+      const catalogRes = await apiRequest('/api/export/creator/catalog');
+      if (catalogRes && Array.isArray(catalogRes.series)) {
+        state.creatorProfile = catalogRes.creator || state.creatorProfile;
+        state.creatorSeriesList = catalogRes.series;
+        return { creator: state.creatorProfile, series: state.creatorSeriesList };
+      }
+    } catch (_) {
+      // Fall back to standard creator profile + series + episodes endpoints
+    }
+
+    const creatorProfile = await apiRequest('/api/creators/me/profile');
+    const creator = creatorProfile?.creator || creatorProfile;
+    if (!creator || !creator._id) {
+      throw new Error('Creator profile not found. Complete creator onboarding to export episodes.');
+    }
+
+    state.creatorProfile = creator;
+
+    const seriesRes = await apiRequest(`/api/creators/${encodeURIComponent(creator._id)}/series?limit=100`);
+    const rawSeriesList = Array.isArray(seriesRes?.series) ? seriesRes.series : [];
+
+    // Hydrate episodes for each creator series in parallel
+    const hydratedSeries = await Promise.all(
+      rawSeriesList.map(async (s) => {
+        if (Array.isArray(s.episodes) && s.episodes.length > 0) return s;
+        try {
+          const epRes = await apiRequest(`/api/series/${encodeURIComponent(s._id || s.id)}/episodes?limit=100`);
+          const eps = Array.isArray(epRes?.episodes) ? epRes.episodes : [];
+          return Object.assign({}, s, { episodes: eps });
+        } catch (_) {
+          return Object.assign({}, s, { episodes: [] });
+        }
+      })
+    );
+
+    state.creatorSeriesList = hydratedSeries;
+    return { creator, series: hydratedSeries };
+  }
+
+  /* ------------------------------------------------------------------------
+     3. MP4 MUXER LOADER & DEVICE CAPABILITY DETECTION
      ------------------------------------------------------------------------ */
   function loadMp4Muxer() {
     if (global.Mp4Muxer) return Promise.resolve(global.Mp4Muxer);
@@ -138,7 +698,6 @@
       };
     }
 
-    // Try High, Main, and Baseline H.264 profiles for widest desktop & Android support
     const avcCodecs = ['avc1.640028', 'avc1.4d0028', 'avc1.42001f'];
     let selectedVideoCodec = null;
 
@@ -186,7 +745,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. RESOLUTION & ASPECT RATIO CALCULATOR (ZERO STRETCHING)
+     4. RESOLUTION & ASPECT RATIO CALCULATOR (ZERO STRETCHING)
      ------------------------------------------------------------------------ */
   function computeTargetDimensions(srcWidth, srcHeight, preset) {
     const w = Number(srcWidth) || 1280;
@@ -196,16 +755,13 @@
 
     let outW, outH;
     if (isPortrait) {
-      // Preserves 9:16 or any vertical aspect ratio without distortion
       outW = shortSideTarget;
       outH = Math.round((shortSideTarget / w) * h);
     } else {
-      // Preserves 16:9 or any landscape/square aspect ratio without distortion
       outH = shortSideTarget;
       outW = Math.round((shortSideTarget / h) * w);
     }
 
-    // H.264 requires even width and height
     outW = outW % 2 === 0 ? outW : outW + 1;
     outH = outH % 2 === 0 ? outH : outH + 1;
 
@@ -213,11 +769,10 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. AFRISTORY CANVAS BRANDING COMPOSITOR
+     5. AFRISTORY CANVAS BRANDING COMPOSITOR
      ------------------------------------------------------------------------ */
   function drawAfristoryEmblem(ctx, cx, cy, radius) {
     ctx.save();
-    // Outer gold ring
     const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
     grad.addColorStop(0, '#f3d066');
     grad.addColorStop(0.5, '#d4af37');
@@ -231,7 +786,6 @@
     ctx.strokeStyle = grad;
     ctx.stroke();
 
-    // Stylized Play / Flame Monogram "A"
     ctx.fillStyle = grad;
     ctx.font = `900 ${Math.round(radius * 1.15)}px Inter, Arial, sans-serif`;
     ctx.textAlign = 'center';
@@ -242,7 +796,6 @@
 
   function renderBrandedIntroFrame(ctx, w, h, progress01, episode) {
     ctx.save();
-    // Deep Navy to Obsidian radial background
     const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.05, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
     bg.addColorStop(0, '#111c36');
     bg.addColorStop(0.6, '#070c17');
@@ -250,7 +803,6 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle gold frame border
     const pad = Math.round(Math.min(w, h) * 0.045);
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.32)';
     ctx.lineWidth = Math.max(2, Math.round(Math.min(w, h) * 0.003));
@@ -342,7 +894,6 @@
       ctx.fillStyle = cardGrad;
       ctx.fillRect(boxX, boxY, boxW, boxH);
 
-      // Gold vertical accent bar
       ctx.fillStyle = '#d4af37';
       ctx.fillRect(boxX, boxY, Math.max(4, Math.round(unit * 0.007)), boxH);
 
@@ -386,17 +937,14 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // 1. AFRISTORY
     ctx.fillStyle = '#ffffff';
     ctx.font = `900 ${Math.round(unit * 0.072)}px Inter, Arial, sans-serif`;
     ctx.fillText(BRAND_NAME, w * 0.5, h * 0.46);
 
-    // 2. THE DIGITAL HOME OF AFRICAN STORYTELLING
     ctx.fillStyle = '#d4af37';
     ctx.font = `700 ${Math.round(unit * 0.024)}px Inter, Arial, sans-serif`;
     ctx.fillText(BRAND_TAGLINE, w * 0.5, h * 0.53);
 
-    // Divider line
     ctx.strokeStyle = 'rgba(212, 175, 55, 0.4)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -404,12 +952,10 @@
     ctx.lineTo(w * 0.65, h * 0.59);
     ctx.stroke();
 
-    // 3. WATCH MORE AFRICAN STORIES
     ctx.fillStyle = '#e2e8f0';
     ctx.font = `600 ${Math.round(unit * 0.025)}px Inter, Arial, sans-serif`;
     ctx.fillText(BRAND_CTA, w * 0.5, h * 0.65);
 
-    // 4. afristory.live pill badge
     const pillW = Math.round(unit * 0.38);
     const pillH = Math.round(unit * 0.068);
     const pillX = (w - pillW) * 0.5;
@@ -428,7 +974,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     5. SOURCE VIDEO LOADER & AUDIO EXTRACTOR
+     6. SOURCE VIDEO LOADER & AUDIO EXTRACTOR
      ------------------------------------------------------------------------ */
   async function fetchAuthorizedVideoBlob(sourceUrl, fallbackStreamUrl, signal) {
     const token = getAuthToken();
@@ -502,7 +1048,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. CORE MP4 ENCODING PIPELINE
+     7. CORE MP4 ENCODING PIPELINE
      ------------------------------------------------------------------------ */
   async function runBrandedMp4Export(episode, options, onProgress) {
     const signal = options.signal;
@@ -548,7 +1094,6 @@
 
       onProgress({ stage: 'branding', label: 'Branding application', percent: null });
 
-      // Decode audio in parallel if AAC encoder is supported
       let audioBuffer = null;
       if (support.audioSupported) {
         const rawBuf = await videoBlob.arrayBuffer();
@@ -585,7 +1130,6 @@
       }
 
       const muxer = new Mp4Muxer.Muxer(muxerOptions);
-
       let encoderFatalError = null;
 
       const videoEncoder = new VideoEncoder({
@@ -723,7 +1267,6 @@
         throw new Error('Generated MP4 file failed container integrity check.');
       }
 
-      // Verify genuine ISO Base Media File Format ('ftyp' signature)
       const headerView = new Uint8Array(mp4Buffer, 4, 4);
       const boxType = String.fromCharCode(...headerView);
       if (boxType !== 'ftyp') {
@@ -745,11 +1288,15 @@
   }
 
   /* ------------------------------------------------------------------------
-     7. UI RENDERING & INTERACTIVE PREVIEW
+     8. UI RENDERING & INTERACTIVE PREVIEW
      ------------------------------------------------------------------------ */
-  function buildStudioMarkup(isInlineAdmin) {
+  function buildStudioMarkup({ isInline = false, showCatalogSelector = true, catalogMode = 'creator' } = {}) {
+    const isAdmin = catalogMode === 'admin';
+    const seriesLabel = isAdmin ? 'Select Published Series' : 'Select Your Series';
+    const episodeLabel = isAdmin ? 'Select Published Episode' : 'Select Episode to Export';
+
     return `
-      <div class="${isInlineAdmin ? 'af-export-studio-inline' : 'af-export-studio-shell'}" id="afExportStudioRoot">
+      <div class="${isInline ? 'af-export-studio-inline' : 'af-export-studio-shell'}" id="afExportStudioRoot">
         <div class="af-export-header">
           <div class="af-export-brand-group">
             <div class="af-export-badge-icon">AF</div>
@@ -758,24 +1305,27 @@
               <p>Branded MP4 Export System • afristory.live</p>
             </div>
           </div>
-          ${isInlineAdmin ? '' : '<button type="button" class="af-export-close-btn" id="afExportCloseBtn" aria-label="Close Export Studio">&times;</button>'}
+          <div class="af-export-header-actions">
+            ${showCatalogSelector ? '<button type="button" class="af-export-tab-btn" id="afCatalogRefreshBtn">Sync Series</button>' : ''}
+            ${isInline ? '' : '<button type="button" class="af-export-close-btn" id="afExportCloseBtn" aria-label="Close Export Studio">&times;</button>'}
+          </div>
         </div>
 
-        ${isInlineAdmin ? `
-        <div class="af-export-admin-selector">
+        ${showCatalogSelector ? `
+        <div class="af-export-catalog-selector" id="afExportCatalogSelector">
           <div class="af-export-field">
-            <label for="afAdminSeriesSearch">Search Series</label>
-            <input type="search" id="afAdminSeriesSearch" class="af-export-input" placeholder="Type series title..." />
+            <label for="afCatalogSeriesSearch">Search Series</label>
+            <input type="search" id="afCatalogSeriesSearch" class="af-export-input" placeholder="Type series title..." />
           </div>
           <div class="af-export-field">
-            <label for="afAdminSeriesSelect">Select Published Series</label>
-            <select id="afAdminSeriesSelect" class="af-export-select">
+            <label for="afCatalogSeriesSelect">${seriesLabel}</label>
+            <select id="afCatalogSeriesSelect" class="af-export-select">
               <option value="">Loading series...</option>
             </select>
           </div>
           <div class="af-export-field">
-            <label for="afAdminEpisodeSelect">Select Published Episode</label>
-            <select id="afAdminEpisodeSelect" class="af-export-select" disabled>
+            <label for="afCatalogEpisodeSelect">${episodeLabel}</label>
+            <select id="afCatalogEpisodeSelect" class="af-export-select" disabled>
               <option value="">Choose a series first</option>
             </select>
           </div>
@@ -796,7 +1346,7 @@
             </div>
 
             <div class="af-export-stage" id="afExportStage">
-              <video id="afExportPreviewVideo" controls playsinline style="display:none;"></video>
+              <video id="afExportPreviewVideo" controls playsinline crossorigin="anonymous" style="display:none;"></video>
               <canvas id="afExportPreviewCanvas" width="960" height="540"></canvas>
             </div>
 
@@ -810,11 +1360,11 @@
           <div class="af-export-panel">
             <div class="af-export-section-title">
               <span>Episode Information</span>
-              <span id="afExportRoleBadge" style="font-size:0.72rem;color:#94a3b8;">VERIFIED</span>
+              <span id="afExportRoleBadge" style="font-size:0.72rem;color:#94a3b8;">CREATOR ACCESS</span>
             </div>
 
             <div class="af-export-ep-card">
-              <img id="afExportEpThumb" class="af-export-ep-thumb" src="" alt="Episode thumbnail" />
+              <img id="afExportEpThumb" class="af-export-ep-thumb" crossorigin="anonymous" src="" alt="Episode thumbnail" />
               <div class="af-export-ep-meta">
                 <div class="af-export-ep-series" id="afExportSeriesTitle">Select an episode</div>
                 <div class="af-export-ep-title" id="afExportEpisodeTitle">—</div>
@@ -969,15 +1519,18 @@
       return;
     }
 
-    // 'branded' mode: composite thumbnail or current video frame + mandatory overlays
     ctx.fillStyle = '#050811';
     ctx.fillRect(0, 0, w, h);
 
     const imgEl = document.getElementById('afExportEpThumb');
-    if (video.readyState >= 2 && video.videoWidth > 0) {
-      ctx.drawImage(video, 0, 0, w, h);
-    } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-      ctx.drawImage(imgEl, 0, 0, w, h);
+    try {
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        ctx.drawImage(video, 0, 0, w, h);
+      } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+        ctx.drawImage(imgEl, 0, 0, w, h);
+      }
+    } catch (_) {
+      // Fallback safely if remote thumbnail lacks CORS headers
     }
 
     renderMainVideoOverlays(ctx, w, h, 1.5, ep);
@@ -999,24 +1552,34 @@
     const startBtn = document.getElementById('afExportStartBtn');
     const videoEl = document.getElementById('afExportPreviewVideo');
 
-    if (seriesTitleEl) seriesTitleEl.textContent = (episode.series && episode.series.title) || 'AFRISTORY Series';
+    const fallbackCreatorName = state.creatorProfile?.brandName || 'Authorized Creator';
+    const seriesTitle = (episode.series && episode.series.title) || 'AFRISTORY Series';
+    const creatorName = (episode.creator && episode.creator.name) || fallbackCreatorName;
+
+    if (seriesTitleEl) seriesTitleEl.textContent = seriesTitle;
     if (epTitleEl) epTitleEl.textContent = episode.title || 'Untitled Episode';
     if (epNumEl) epNumEl.textContent = `Episode ${String(episode.episodeNumber || 1).padStart(2, '0')}`;
-    if (creatorEl) creatorEl.textContent = `Creator: ${(episode.creator && episode.creator.name) || 'Authorized Creator'}`;
+    if (creatorEl) creatorEl.textContent = `Creator: ${creatorName}`;
     if (durationEl) durationEl.textContent = `Duration: ${formatDuration(episode.duration)}`;
     if (roleBadge) roleBadge.textContent = `${String(state.permissions.role || 'creator').toUpperCase()} ACCESS`;
 
     if (thumbEl) {
       thumbEl.onload = () => renderPreviewCanvas();
-      thumbEl.src = episode.thumbnailUrl || '/images/default-thumb.jpg';
+      thumbEl.onerror = () => {
+        thumbEl.removeAttribute('src');
+        renderPreviewCanvas();
+      };
+      const thumbSrc = episode.thumbnailUrl || episode.series?.coverImage || '';
+      if (thumbSrc) thumbEl.src = thumbSrc;
     }
 
     if (introRow) {
       introRow.style.display = state.permissions.canToggleIntro ? 'flex' : 'none';
     }
 
-    if (videoEl && episode.previewUrl) {
-      videoEl.src = episode.previewUrl;
+    const previewMediaUrl = episode.previewUrl || episode.mediaUrl || episode.videoUrl || '';
+    if (videoEl && previewMediaUrl) {
+      videoEl.src = previewMediaUrl.split('#')[0];
       videoEl.onloadeddata = () => {
         if (videoEl.videoHeight > videoEl.videoWidth) {
           const canvas = document.getElementById('afExportPreviewCanvas');
@@ -1097,12 +1660,13 @@
   }
 
   /* ------------------------------------------------------------------------
-     8. EXPORT EXECUTION & DELIVERY HANDLERS
+     9. EXPORT EXECUTION & DELIVERY HANDLERS
      ------------------------------------------------------------------------ */
   async function handleStartExport() {
     if (state.isProcessing || !state.currentEpisode) return;
 
     const ep = state.currentEpisode;
+    const epId = ep.id || ep._id;
     const resSelect = document.getElementById('afExportResolutionSelect');
     const introToggle = document.getElementById('afExportIntroToggle');
     const startBtn = document.getElementById('afExportStartBtn');
@@ -1120,11 +1684,10 @@
     const startedAt = Date.now();
 
     try {
-      // Step 1: Backend authorization & ownership verification
       const authRes = await apiRequest('/api/export/authorize', {
         method: 'POST',
         body: JSON.stringify({
-          episodeId: ep.id,
+          episodeId: epId,
           resolution: state.resolution,
           includeIntro: state.includeIntro
         })
@@ -1139,7 +1702,6 @@
         throw new Error('Authorized source video stream was not provided.');
       }
 
-      // Step 2: Local WebCodecs MP4 processing
       const mp4Blob = await runBrandedMp4Export(
         ep,
         {
@@ -1152,13 +1714,12 @@
         updateProgressUI
       );
 
-      // Step 3: Finalize audit record on backend
       await apiRequest('/api/export/complete', {
         method: 'POST',
         body: JSON.stringify({
           exportSessionId: sessionId,
-          episodeId: ep.id,
-          seriesId: ep.series && ep.series.id,
+          episodeId: epId,
+          seriesId: ep.series && (ep.series.id || ep.series._id),
           status: 'completed',
           resolution: state.resolution,
           durationMs: Date.now() - startedAt
@@ -1193,8 +1754,8 @@
           method: 'POST',
           body: JSON.stringify({
             exportSessionId: sessionId,
-            episodeId: ep.id,
-            seriesId: ep.series && ep.series.id,
+            episodeId: epId,
+            seriesId: ep.series && (ep.series.id || ep.series._id),
             status: isCancelled ? 'cancelled' : 'failed',
             failureReason: msg,
             resolution: state.resolution,
@@ -1252,7 +1813,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. EXPORT ACTIVITY HISTORY
+     10. EXPORT ACTIVITY HISTORY
      ------------------------------------------------------------------------ */
   async function loadExportHistory() {
     const tbody = document.getElementById('afExportHistoryBody');
@@ -1276,7 +1837,7 @@
         const epLabel = item.episodeTitle
           ? `${escapeHtml(item.seriesTitle || '')} • Ep ${escapeHtml(item.episodeNumber || '')}: ${escapeHtml(item.episodeTitle)}`
           : escapeHtml(item.episodeId || '—');
-        const userLabel = escapeHtml(item.userName || item.userRole || 'Authorized User');
+        const userLabel = escapeHtml(item.userName || item.userRole || 'Creator');
         const details = escapeHtml(item.failureReason || `${item.resolution || '720p'} MP4`);
 
         return `
@@ -1295,8 +1856,36 @@
   }
 
   /* ------------------------------------------------------------------------
-     10. EVENT BINDING & LIFECYCLE MANAGEMENT
+     11. CATALOG DROPDOWNS & EVENT BINDING
      ------------------------------------------------------------------------ */
+  function getActiveSeriesList() {
+    return state.studioMode === 'admin' ? state.adminSeriesList : state.creatorSeriesList;
+  }
+
+  function renderCatalogSeriesOptions(seriesArr, preselectSeriesId = null) {
+    const seriesSelect = document.getElementById('afCatalogSeriesSelect');
+    if (!seriesSelect) return;
+
+    if (!seriesArr.length) {
+      seriesSelect.innerHTML = state.studioMode === 'admin'
+        ? '<option value="">No matching published series</option>'
+        : '<option value="">No series found — create a series first</option>';
+      return;
+    }
+
+    seriesSelect.innerHTML = '<option value="">-- Select Series --</option>' +
+      seriesArr.map((s) => {
+        const id = s._id || s.id;
+        const epCount = Array.isArray(s.episodes) ? ` (${s.episodes.length} ep${s.episodes.length === 1 ? '' : 's'})` : '';
+        return `<option value="${escapeHtml(id)}">${escapeHtml(s.title)}${epCount}</option>`;
+      }).join('');
+
+    if (preselectSeriesId && seriesArr.some((s) => String(s._id || s.id) === String(preselectSeriesId))) {
+      seriesSelect.value = String(preselectSeriesId);
+      seriesSelect.dispatchEvent(new Event('change'));
+    }
+  }
+
   function bindStudioEvents() {
     const closeBtn = document.getElementById('afExportCloseBtn');
     if (closeBtn) {
@@ -1327,40 +1916,91 @@
     const refreshHistoryBtn = document.getElementById('afExportRefreshHistoryBtn');
     if (refreshHistoryBtn) refreshHistoryBtn.addEventListener('click', loadExportHistory);
 
-    // Admin Series Search & Dropdowns
-    const searchInput = document.getElementById('afAdminSeriesSearch');
-    const seriesSelect = document.getElementById('afAdminSeriesSelect');
-    const episodeSelect = document.getElementById('afAdminEpisodeSelect');
+    const refreshCatalogBtn = document.getElementById('afCatalogRefreshBtn');
+    if (refreshCatalogBtn) {
+      refreshCatalogBtn.addEventListener('click', async () => {
+        refreshCatalogBtn.disabled = true;
+        refreshCatalogBtn.textContent = 'Syncing...';
+        try {
+          if (state.studioMode === 'admin') {
+            const data = await apiRequest('/api/export/admin/catalog');
+            state.adminSeriesList = Array.isArray(data.series) ? data.series : [];
+            renderCatalogSeriesOptions(state.adminSeriesList);
+          } else {
+            const { series } = await fetchCreatorCatalog(true);
+            renderCatalogSeriesOptions(series);
+          }
+        } catch (err) {
+          showAlert('error', err.message || 'Could not refresh series catalog.', false);
+        } finally {
+          refreshCatalogBtn.disabled = false;
+          refreshCatalogBtn.textContent = 'Sync Series';
+        }
+      });
+    }
+
+    const searchInput = document.getElementById('afCatalogSeriesSearch');
+    const seriesSelect = document.getElementById('afCatalogSeriesSelect');
+    const episodeSelect = document.getElementById('afCatalogEpisodeSelect');
 
     if (searchInput && seriesSelect) {
       searchInput.addEventListener('input', () => {
         const q = searchInput.value.trim().toLowerCase();
-        const filtered = state.adminSeriesList.filter((s) =>
+        const filtered = getActiveSeriesList().filter((s) =>
           String(s.title || '').toLowerCase().includes(q)
         );
-        renderAdminSeriesOptions(filtered);
+        renderCatalogSeriesOptions(filtered);
       });
     }
 
     if (seriesSelect && episodeSelect) {
-      seriesSelect.addEventListener('change', () => {
+      seriesSelect.addEventListener('change', async () => {
         const seriesId = seriesSelect.value;
-        const selectedSeries = state.adminSeriesList.find((s) => String(s._id || s.id) === String(seriesId));
-        const episodes = (selectedSeries && Array.isArray(selectedSeries.episodes)) ? selectedSeries.episodes : [];
+        const selectedSeries = getActiveSeriesList().find((s) => String(s._id || s.id) === String(seriesId));
 
-        if (!seriesId || episodes.length === 0) {
-          episodeSelect.innerHTML = '<option value="">No published episodes found</option>';
+        if (!seriesId || !selectedSeries) {
+          episodeSelect.innerHTML = '<option value="">Choose a series first</option>';
           episodeSelect.disabled = true;
           return;
         }
 
+        let episodes = Array.isArray(selectedSeries.episodes) ? selectedSeries.episodes : [];
+        if (episodes.length === 0) {
+          episodeSelect.disabled = true;
+          episodeSelect.innerHTML = '<option value="">Loading episodes...</option>';
+          try {
+            const epRes = await apiRequest(`/api/series/${encodeURIComponent(seriesId)}/episodes?limit=100`);
+            episodes = Array.isArray(epRes?.episodes) ? epRes.episodes : [];
+            selectedSeries.episodes = episodes;
+          } catch (_) {
+            episodes = [];
+          }
+        }
+
+        if (episodes.length === 0) {
+          episodeSelect.innerHTML = '<option value="">No episodes found in this series</option>';
+          episodeSelect.disabled = true;
+          return;
+        }
+
+        const sortedEpisodes = [...episodes].sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
         episodeSelect.disabled = false;
-        episodeSelect.innerHTML = '<option value="">-- Select Published Episode --</option>' +
-          episodes.map((ep) => {
+        episodeSelect.innerHTML = '<option value="">-- Select Episode --</option>' +
+          sortedEpisodes.map((ep) => {
             const epId = ep._id || ep.id;
             const num = String(ep.episodeNumber || ep.number || 1).padStart(2, '0');
             return `<option value="${escapeHtml(epId)}">Episode ${escapeHtml(num)} — ${escapeHtml(ep.title)}</option>`;
           }).join('');
+
+        // Auto-select first episode when only one exists or when user switches series
+        const targetEpId = (state.currentEpisode && sortedEpisodes.some((e) => String(e._id || e.id) === String(state.currentEpisode.id || state.currentEpisode._id)))
+          ? String(state.currentEpisode.id || state.currentEpisode._id)
+          : String(sortedEpisodes[0]._id || sortedEpisodes[0].id);
+
+        if (targetEpId) {
+          episodeSelect.value = targetEpId;
+          await loadEpisodeIntoStudio(targetEpId);
+        }
       });
 
       episodeSelect.addEventListener('change', async () => {
@@ -1371,20 +2011,6 @@
     }
   }
 
-  function renderAdminSeriesOptions(seriesArr) {
-    const seriesSelect = document.getElementById('afAdminSeriesSelect');
-    if (!seriesSelect) return;
-    if (!seriesArr.length) {
-      seriesSelect.innerHTML = '<option value="">No matching published series</option>';
-      return;
-    }
-    seriesSelect.innerHTML = '<option value="">-- Select Published Series --</option>' +
-      seriesArr.map((s) => {
-        const id = s._id || s.id;
-        return `<option value="${escapeHtml(id)}">${escapeHtml(s.title)}</option>`;
-      }).join('');
-  }
-
   async function loadEpisodeIntoStudio(episodeId) {
     resetExportFeedback();
     const startBtn = document.getElementById('afExportStartBtn');
@@ -1392,7 +2018,12 @@
 
     try {
       const data = await apiRequest(`/api/export/episode/${encodeURIComponent(episodeId)}`);
-      populateEpisodeUI(data.episode, data.permissions);
+      const episode = data.episode || data;
+      const permissions = data.permissions || {
+        role: state.studioMode === 'admin' ? 'admin' : 'creator',
+        canToggleIntro: state.studioMode === 'admin'
+      };
+      populateEpisodeUI(episode, permissions);
     } catch (err) {
       showAlert('error', err.message || 'Unable to load episode for export.', false);
     }
@@ -1408,23 +2039,32 @@
     state.isOpen = false;
   }
 
-  // Cleanup memory and active sessions on browser unload
   global.addEventListener('beforeunload', () => {
     if (state.abortController) state.abortController.abort();
     cleanupOutputBlob();
   });
 
   /* ------------------------------------------------------------------------
-     11. PUBLIC API
+     12. PUBLIC API & AUTOMATIC app.html INTEGRATION
      ------------------------------------------------------------------------ */
-  global.AfristoryExportStudio = {
+  const ExportStudioAPI = {
     async open(episodeId) {
+      ensureStudioStyles();
+      state.studioMode = 'creator';
+
       let overlay = document.getElementById('afExportModalOverlay');
       if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'afExportModalOverlay';
         overlay.className = 'af-export-modal-overlay';
-        overlay.innerHTML = buildStudioMarkup(false);
+        overlay.innerHTML = buildStudioMarkup({
+          isInline: false,
+          showCatalogSelector: true,
+          catalogMode: 'creator'
+        });
+        overlay.addEventListener('click', (e) => {
+          if (e.target === overlay) closeStudioModal();
+        });
         document.body.appendChild(overlay);
         bindStudioEvents();
       }
@@ -1436,33 +2076,134 @@
       if (episodeId) {
         await loadEpisodeIntoStudio(episodeId);
       }
+
+      // Populate creator series & episode selector in the modal
+      try {
+        const { series } = await fetchCreatorCatalog();
+        const preselectSeriesId = state.currentEpisode?.series?.id || state.currentEpisode?.series?._id || (series[0]?._id || series[0]?.id || null);
+        renderCatalogSeriesOptions(series, preselectSeriesId);
+      } catch (err) {
+        if (!episodeId) {
+          showAlert('error', err.message || 'Could not load your creator series.', false);
+        }
+      }
     },
 
-    async mountAdminStudio(containerSelector, preloadedSeriesList) {
+    async openCreatorModal(episodeId) {
+      return this.open(episodeId);
+    },
+
+    async mountCreatorStudio(containerSelector, preloadedSeriesList) {
+      ensureStudioStyles();
       const container = typeof containerSelector === 'string'
         ? document.querySelector(containerSelector)
         : containerSelector;
       if (!container) return;
 
-      state.adminContainer = container;
-      container.innerHTML = buildStudioMarkup(true);
+      state.studioMode = 'creator';
+      state.mountContainer = container;
+      container.innerHTML = buildStudioMarkup({
+        isInline: true,
+        showCatalogSelector: true,
+        catalogMode: 'creator'
+      });
+      bindStudioEvents();
+      loadExportHistory();
+
+      if (Array.isArray(preloadedSeriesList) && preloadedSeriesList.length > 0) {
+        state.creatorSeriesList = preloadedSeriesList;
+        renderCatalogSeriesOptions(preloadedSeriesList, preloadedSeriesList[0]._id || preloadedSeriesList[0].id);
+      } else {
+        try {
+          const { series } = await fetchCreatorCatalog();
+          renderCatalogSeriesOptions(series, series[0]?._id || series[0]?.id || null);
+        } catch (err) {
+          showAlert('error', err.message || 'Failed to load your creator series catalog.', false);
+        }
+      }
+    },
+
+    async mountAdminStudio(containerSelector, preloadedSeriesList) {
+      ensureStudioStyles();
+      const container = typeof containerSelector === 'string'
+        ? document.querySelector(containerSelector)
+        : containerSelector;
+      if (!container) return;
+
+      state.studioMode = 'admin';
+      state.mountContainer = container;
+      container.innerHTML = buildStudioMarkup({
+        isInline: true,
+        showCatalogSelector: true,
+        catalogMode: 'admin'
+      });
       bindStudioEvents();
       loadExportHistory();
 
       if (Array.isArray(preloadedSeriesList) && preloadedSeriesList.length > 0) {
         state.adminSeriesList = preloadedSeriesList;
-        renderAdminSeriesOptions(preloadedSeriesList);
+        renderCatalogSeriesOptions(preloadedSeriesList);
       } else {
         try {
           const data = await apiRequest('/api/export/admin/catalog');
           state.adminSeriesList = Array.isArray(data.series) ? data.series : [];
-          renderAdminSeriesOptions(state.adminSeriesList);
+          renderCatalogSeriesOptions(state.adminSeriesList);
         } catch (err) {
           showAlert('error', err.message || 'Failed to load published series catalog.', false);
         }
       }
     },
 
+    getCreatorCatalog: fetchCreatorCatalog,
     close: closeStudioModal
   };
+
+  global.AfristoryExportStudio = ExportStudioAPI;
+  global.AfriStoryExportStudio = ExportStudioAPI;
+
+  // Automatic DOM hooks so app.html works out of the box once linked
+  document.addEventListener('click', (event) => {
+    const directEpTrigger = event.target.closest('[data-export-episode]');
+    if (directEpTrigger) {
+      event.preventDefault();
+      const epId = directEpTrigger.getAttribute('data-export-episode');
+      ExportStudioAPI.open(epId || undefined);
+      return;
+    }
+
+    const studioTrigger = event.target.closest(
+      '[data-action="open-export-studio"], [data-action="creator-export"], #open-export-studio-btn, #creator-export-studio-btn'
+    );
+    if (studioTrigger) {
+      event.preventDefault();
+      const epId = studioTrigger.getAttribute('data-episode-id') || undefined;
+      ExportStudioAPI.open(epId);
+    }
+  });
+
+  function autoMountCreatorExportContainer() {
+    const inlineTarget = document.querySelector('#creator-export-studio, [data-creator-export-studio]');
+    if (inlineTarget && !inlineTarget.dataset.afMounted) {
+      inlineTarget.dataset.afMounted = 'true';
+      ExportStudioAPI.mountCreatorStudio(inlineTarget);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', autoMountCreatorExportContainer);
+  } else {
+    autoMountCreatorExportContainer();
+  }
+
+  ['afristory:creator-updated', 'afrostory:creator-updated'].forEach((evtName) => {
+    global.addEventListener(evtName, () => {
+      fetchCreatorCatalog(true)
+        .then(({ series }) => {
+          if (state.studioMode === 'creator' && document.getElementById('afCatalogSeriesSelect')) {
+            renderCatalogSeriesOptions(series);
+          }
+        })
+        .catch(() => {});
+    });
+  });
 })(window);
