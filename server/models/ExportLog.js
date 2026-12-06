@@ -1,6 +1,4 @@
-'use strict';
-
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
 const exportLogSchema = new mongoose.Schema(
   {
@@ -8,78 +6,78 @@ const exportLogSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
-      index: true
+      index: true,
     },
     userName: {
       type: String,
       trim: true,
-      default: ''
+      default: '',
     },
     userRole: {
       type: String,
       enum: ['admin', 'administrator', 'creator'],
-      required: true
+      required: true,
     },
     episodeId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Episode',
       required: true,
-      index: true
+      index: true,
     },
     episodeTitle: {
       type: String,
       trim: true,
-      default: ''
+      default: '',
     },
     episodeNumber: {
       type: Number,
-      default: 1
+      default: 1,
     },
     seriesId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Series',
       default: null,
-      index: true
+      index: true,
     },
     seriesTitle: {
       type: String,
       trim: true,
-      default: ''
+      default: '',
     },
     status: {
       type: String,
       enum: ['started', 'completed', 'failed', 'cancelled'],
       default: 'started',
-      index: true
+      index: true,
     },
     resolution: {
       type: String,
       enum: ['720p', '1080p'],
-      default: '720p'
+      default: '720p',
     },
     includeIntro: {
       type: Boolean,
-      default: false
+      default: false,
     },
     durationMs: {
       type: Number,
-      default: null
+      default: null,
     },
     failureReason: {
       type: String,
       trim: true,
       maxlength: 500,
-      default: ''
-    }
+      default: '',
+    },
   },
   {
     timestamps: true,
-    collection: 'export_logs'
+    collection: 'export_logs',
   }
 );
 
-// Fast lookup for enforcing one active export per user and sorting audit history
 exportLogSchema.index({ userId: 1, status: 1, createdAt: -1 });
 exportLogSchema.index({ createdAt: -1 });
 
-module.exports = mongoose.models.ExportLog || mongoose.model('ExportLog', exportLogSchema);
+const ExportLog = mongoose.models.ExportLog || mongoose.model('ExportLog', exportLogSchema);
+export default ExportLog;
