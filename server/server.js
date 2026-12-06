@@ -34,6 +34,7 @@ import uploadRoutes from './routes/upload.js';
 import paymentRoutes from './routes/payment.js';
 import favoriteRoutes from './routes/favorites.js';
 import rewardRoutes from './routes/rewards.js';
+import exportRoutes from './routes/export.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -90,6 +91,7 @@ fastify.register(uploadRoutes, { prefix: '/api/upload' });
 fastify.register(paymentRoutes, { prefix: '/api/payment' });
 fastify.register(favoriteRoutes, { prefix: '/api/favorites' });
 fastify.register(rewardRoutes, { prefix: '/api/rewards' });
+fastify.register(exportRoutes, { prefix: '/api/export' });
 
 // Global error handler
 fastify.setErrorHandler((error, request, reply) => {
