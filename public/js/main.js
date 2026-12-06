@@ -389,6 +389,7 @@ function setSection(name) {
     if (cleanName === 'favorites') loadFavorites();
     if (cleanName === 'trending') loadTrending();
     if (cleanName === 'settings') loadSettings();
+    if (cleanName === 'profile' && !state.profile && !state.viewingCreatorId) loadProfile(true);
 
     refreshAdsBridge();
 }
@@ -2494,6 +2495,7 @@ async function loadCreator(preferredSeriesId = null) {
             const seriesGrid = $('#my-series-grid');
             if (seriesGrid) {
                 seriesGrid.innerHTML = seriesList.map(item => card(item, { showCreatorControls: true })).join('') || '<p>Create your first series.</p>';
+                initializeSeriesCoverImages(seriesGrid);
             }
 
             syncUploadSeriesDropdown(seriesList, preferredSeriesId);
