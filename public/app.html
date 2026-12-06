@@ -21,9 +21,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/export-studio.css">
 
   <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script defer src="/js/export-studio.js"></script>
 
   <style>
     /* ==============================================================
@@ -1776,6 +1778,29 @@
     body.watch-mode-active .app-footer {
       display: none !important;
     }
+
+    /* Export Episode Button inside Creator Studio Manage Episodes */
+    .af-creator-export-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 9px;
+      background: rgba(212, 160, 23, 0.16);
+      border: 1px solid rgba(212, 160, 23, 0.48);
+      color: #f3ca52;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .af-creator-export-btn:hover {
+      background: #d4a017;
+      color: #111111;
+    }
   </style>
 </head>
 <body class="app-page discover-view-active">
@@ -2507,12 +2532,30 @@
       }
 
       // 1. Remove redundant "Profile ->" pills and let users tap the circular creator avatar on the right bar (TikTok / FB style)
+      // 2. Enforce ordinary viewer episode-download restrictions on Watch feed (no download/export controls for viewers)
       function cleanFeedCreatorControls() {
         if (!tiktokFeed) return;
         tiktokFeed.querySelectorAll('.feed-creator-trigger').forEach((pill) => pill.remove());
+        tiktokFeed.querySelectorAll('a[download], [data-action="download-episode"], [data-action="export-episode"]').forEach((el) => el.remove());
+        tiktokFeed.querySelectorAll('video').forEach((v) => {
+          v.setAttribute('controlsList', 'nodownload');
+          v.setAttribute('disablePictureInPicture', 'true');
+        });
       }
 
       document.addEventListener('click', (event) => {
+        // Handle Creator Export Episode button clicks across Creator Studio & Manage Episodes modal
+        const exportBtn = event.target.closest('[data-action="export-episode"]');
+        if (exportBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          const epId = exportBtn.getAttribute('data-episode-id') || exportBtn.dataset.episodeId;
+          if (epId && window.AfristoryExportStudio) {
+            window.AfristoryExportStudio.open(epId);
+          }
+          return;
+        }
+
         // Ignore clicks on the '+' follow badge itself so following still works independently
         const isFollowBadge = event.target.closest(
           '[data-action="follow"], [data-action="toggle-follow"], .follow-badge, .feed-follow-btn, .avatar-plus'
