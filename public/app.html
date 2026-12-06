@@ -33,7 +33,7 @@
        Base Feed/Grid: 10 | Save Button: 400 | Desktop Sidebar: 450
        Watch Section: 520 | Topbar: 560 | Mobile Bottom Nav: 575
        Upload Pill: 580 | Bottom Sheet: 600 | Comments: 650
-       Modals: 700 | Toasts: 9999
+       Modals: 700 | Export Studio Modal: 880 | Toasts: 9999
     ============================================================== */
     :root {
       --bg-app: #0e0e10;
@@ -1779,7 +1779,7 @@
       display: none !important;
     }
 
-    /* Export Episode Button inside Creator Studio Manage Episodes */
+    /* Export Episode Button & Export Studio Modal Layering */
     .af-creator-export-btn {
       display: inline-flex;
       align-items: center;
@@ -1800,6 +1800,10 @@
     .af-creator-export-btn:hover {
       background: #d4a017;
       color: #111111;
+    }
+
+    .af-export-modal-overlay {
+      z-index: 880 !important;
     }
   </style>
 </head>
@@ -2062,7 +2066,10 @@
 
           <div class="section-heading">
             <div><p class="eyebrow">MAKE YOUR MARK</p><h1>Creator studio</h1></div>
-            <button class="button button-primary" data-action="new-series" type="button">New series +</button>
+            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+              <button class="button button-accent" data-action="open-export-studio" type="button">Export Episode ↗</button>
+              <button class="button button-primary" data-action="new-series" type="button">New series +</button>
+            </div>
           </div>
           <div id="creator-stats" class="stats-row"></div>
           <div class="section-heading compact-heading">
@@ -2070,6 +2077,17 @@
             <button class="button button-accent" data-action="open-upload" type="button">Upload episode</button>
           </div>
           <div id="my-series-grid" class="content-grid"></div>
+
+          <div id="creator-export-card" class="wallet-payout-cta-card" style="margin-top:24px;">
+            <div>
+              <span class="editorial-card-badge">Branded MP4 Export Studio</span>
+              <h3 style="margin:8px 0 4px;">Export Branded Episodes for Social Media</h3>
+              <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">
+                Generate 720p HD or 1080p Full HD MP4 files directly in your browser with the official AFRISTORY watermark, episode lower-third card, and branded end screen for TikTok, YouTube Shorts, and Reels.
+              </p>
+            </div>
+            <button id="open-export-studio-btn" class="button button-primary" data-action="open-export-studio" type="button">Open Export Studio ↗</button>
+          </div>
         </div>
       </section>
 
@@ -2492,12 +2510,14 @@
   <div id="modal-root" class="modal-root hidden"></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-  <!-- UI Bridge: TikTok-style Creator Avatar Tap, Episode Real Video Previews & Watch Mode Sync -->
+  <!-- UI Bridge: TikTok-style Creator Avatar Tap, Creator Export Studio Integration & Watch Mode Sync -->
   <script>
     (function () {
       const watchSection = document.getElementById('section-watch');
       const discoverSection = document.getElementById('section-discover');
+      const creatorSection = document.getElementById('section-creator');
       const tiktokFeed = document.getElementById('tiktok-feed');
+      const modalRoot = document.getElementById('modal-root');
 
       function syncSectionFlags() {
         const isWatch = Boolean(watchSection && !watchSection.classList.contains('hidden'));
@@ -2543,15 +2563,53 @@
         });
       }
 
+      // 3. Ensure every episode row inside the Creator "Manage Episodes" modal has an Export MP4 button
+      function injectCreatorModalExportButtons() {
+        if (!modalRoot || modalRoot.classList.contains('hidden')) return;
+        const isCreatorActive = Boolean(creatorSection && !creatorSection.classList.contains('hidden'));
+        if (!isCreatorActive) return;
+
+        modalRoot.querySelectorAll('[data-episode-id]').forEach((node) => {
+          const epId = node.getAttribute('data-episode-id');
+          if (!epId) return;
+          const row = node.closest('.profile-list-row, .episode-row, .data-row, li, div') || node;
+          if (row.querySelector('[data-action="export-episode"]')) return;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'af-creator-export-btn';
+          btn.setAttribute('data-action', 'export-episode');
+          btn.setAttribute('data-episode-id', epId);
+          btn.textContent = 'Export MP4';
+          row.appendChild(btn);
+        });
+      }
+
+      if (modalRoot) {
+        new MutationObserver(injectCreatorModalExportButtons).observe(modalRoot, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class']
+        });
+      }
+
       document.addEventListener('click', (event) => {
-        // Handle Creator Export Episode button clicks across Creator Studio & Manage Episodes modal
-        const exportBtn = event.target.closest('[data-action="export-episode"]');
+        // Handle Creator Export Studio & Export Episode button clicks across Creator Studio & Manage Episodes modal
+        const exportBtn = event.target.closest(
+          '[data-action="export-episode"], [data-action="open-export-studio"], [data-action="creator-export"], [data-export-episode]'
+        );
         if (exportBtn) {
           event.preventDefault();
           event.stopPropagation();
-          const epId = exportBtn.getAttribute('data-episode-id') || exportBtn.dataset.episodeId;
-          if (epId && window.AfristoryExportStudio) {
-            window.AfristoryExportStudio.open(epId);
+          const epId =
+            exportBtn.getAttribute('data-export-episode') ||
+            exportBtn.getAttribute('data-episode-id') ||
+            exportBtn.dataset.episodeId ||
+            undefined;
+          const studio = window.AfristoryExportStudio || window.AfriStoryExportStudio;
+          if (studio && typeof studio.open === 'function') {
+            studio.open(epId);
           }
           return;
         }
