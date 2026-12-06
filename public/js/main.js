@@ -358,6 +358,11 @@ function setSection(name) {
     const cleanName = String(name || '').split('?')[0];
     if (!cleanName) return;
 
+    if (cleanName !== 'profile') {
+        state.viewingCreatorId = null;
+        state.viewingCreatorData = null;
+    }
+
     if (cleanName !== 'watch' && state.currentEpisode) {
         const activeVideo = currentlyPlaying || document.querySelector('.feed-video-card video');
         if (activeVideo) {
@@ -389,7 +394,7 @@ function setSection(name) {
     if (cleanName === 'favorites') loadFavorites();
     if (cleanName === 'trending') loadTrending();
     if (cleanName === 'settings') loadSettings();
-    if (cleanName === 'profile' && !state.profile && !state.viewingCreatorId) loadProfile(true);
+    if (cleanName === 'profile' && !state.viewingCreatorId) loadProfile();
 
     refreshAdsBridge();
 }
@@ -1241,14 +1246,12 @@ async function openEpisode(id, preloadedEpisodes = null) {
             let hasTrackedView = false;
             let lastSavedBucket = -1;
 
-            if (!episode.hasAccess) {
-                videoEl.addEventListener('timeupdate', () => {
+            videoEl.addEventListener('timeupdate', () => {
+                if (!episode.hasAccess) {
                     if (!hasTrackedView && (videoEl.currentTime - hookStart) >= 5) {
                         hasTrackedView = true;
                         api(`/episodes/${episode._id}/record-view`, { method: 'POST' }).catch(() => {});
                     }
-
-                    if (episode.hasAccess) return;
 
                     if (videoEl.currentTime >= previewEnd) {
                         if (Math.abs(videoEl.currentTime - previewEnd) > 1) {
@@ -1259,33 +1262,33 @@ async function openEpisode(id, preloadedEpisodes = null) {
                         const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
                         if (lockUI) lockUI.classList.remove('hidden');
                     }
-                });
-                videoEl.addEventListener('seeked', () => {
-                    if (episode.hasAccess) return;
-                    if (videoEl.currentTime >= previewEnd) {
-                        videoEl.pause();
-                        videoEl.currentTime = previewEnd;
-                        videoEl.removeAttribute('controls');
-                        const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
-                        if (lockUI) lockUI.classList.remove('hidden');
-                    }
-                });
-            } else {
-                videoEl.addEventListener('timeupdate', () => {
-                    if (!hasTrackedView && videoEl.currentTime > 5) {
-                        hasTrackedView = true;
-                        api(`/episodes/${episode._id}/record-view`, { method: 'POST' }).catch(() => {});
-                    }
+                    return;
+                }
 
-                    const bucket = Math.floor(videoEl.currentTime / 5);
-                    if (bucket > lastSavedBucket && videoEl.currentTime > 1) {
-                        lastSavedBucket = bucket;
-                        const dur = (videoEl.duration && Number.isFinite(videoEl.duration)) ? videoEl.duration : (episode.duration || 0);
-                        const isDone = dur > 0 && (videoEl.currentTime / dur) >= 0.92;
-                        saveProgressFeed(episode, videoEl, isDone);
-                    }
-                });
-            }
+                if (!hasTrackedView && videoEl.currentTime > 5) {
+                    hasTrackedView = true;
+                    api(`/episodes/${episode._id}/record-view`, { method: 'POST' }).catch(() => {});
+                }
+
+                const bucket = Math.floor(videoEl.currentTime / 5);
+                if (bucket > lastSavedBucket && videoEl.currentTime > 1) {
+                    lastSavedBucket = bucket;
+                    const dur = (videoEl.duration && Number.isFinite(videoEl.duration)) ? videoEl.duration : (episode.duration || 0);
+                    const isDone = dur > 0 && (videoEl.currentTime / dur) >= 0.92;
+                    saveProgressFeed(episode, videoEl, isDone);
+                }
+            });
+
+            videoEl.addEventListener('seeked', () => {
+                if (episode.hasAccess) return;
+                if (videoEl.currentTime >= previewEnd) {
+                    videoEl.pause();
+                    videoEl.currentTime = previewEnd;
+                    videoEl.removeAttribute('controls');
+                    const lockUI = cardEl.querySelector(`#lock-${episode._id}`);
+                    if (lockUI) lockUI.classList.remove('hidden');
+                }
+            });
 
             videoEl.addEventListener('pause', () => saveProgressFeed(episode, videoEl, false, true));
             videoEl.addEventListener('ended', () => saveProgressFeed(episode, videoEl, true, true));
