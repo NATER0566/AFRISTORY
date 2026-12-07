@@ -95,6 +95,23 @@ function resolveCreatorId(episode, series) {
   );
 }
 
+async function resolveCreatorIdentityIds(userId) {
+  const validIds = new Set([String(userId)]);
+  let creatorDoc = null;
+
+  const Creator = await getModel('Creator', '../models/Creator.js');
+  if (Creator && mongoose.Types.ObjectId.isValid(userId)) {
+    creatorDoc = await Creator.findOne({
+      $or: [{ userId }, { user: userId }, { ownerId: userId }],
+    }).lean();
+    if (creatorDoc && creatorDoc._id) {
+      validIds.add(String(creatorDoc._id));
+    }
+  }
+
+  return { validIds, creatorDoc };
+}
+
 async function authenticateExporter(request, reply) {
   let tokenPayload = null;
 
@@ -258,7 +275,8 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
   const ownerCreatorId = resolveCreatorId(episode, series);
 
   if (!auth.isAdmin) {
-    if (!ownerCreatorId || String(ownerCreatorId) !== String(auth.userId)) {
+    const { validIds } = await resolveCreatorIdentityIds(auth.userId);
+    if (!ownerCreatorId || !validIds.has(String(ownerCreatorId))) {
       reply.code(403).send({
         success: false,
         code: 'OWNERSHIP_MISMATCH',
@@ -305,6 +323,83 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
 
 export default async function exportRoutes(fastify) {
   /**
+   * GET /api/export/creator/catalog
+   * Returns all series & published episodes owned by the authenticated creator.
+   */
+  fastify.get('/creator/catalog', async (request, reply) => {
+    const auth = await authenticateExporter(request, reply);
+    if (!auth) return;
+
+    const Series = await getModel('Series', '../models/Series.js');
+    const Episode = await getModel('Episode', '../models/Episode.js');
+
+    if (!Series || !Episode) {
+      return reply.send({ success: true, creator: null, series: [] });
+    }
+
+    const { validIds, creatorDoc } = await resolveCreatorIdentityIds(auth.userId);
+    const objectIds = [...validIds]
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    const ownerCandidates = [...validIds, ...objectIds];
+
+    const rawSeries = await Series.find({
+      $or: [
+        { creatorId: { $in: ownerCandidates } },
+        { creator: { $in: ownerCandidates } },
+        { userId: { $in: ownerCandidates } },
+        { authorId: { $in: ownerCandidates } },
+      ],
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const activeSeries = rawSeries.filter((s) => !isRecordDeleted(s));
+    const seriesIds = activeSeries.map((s) => s._id);
+
+    const allEpisodes = await Episode.find({
+      $or: [
+        { seriesId: { $in: seriesIds } },
+        { series: { $in: seriesIds } },
+      ],
+    })
+      .sort({ episodeNumber: 1, number: 1, createdAt: 1 })
+      .lean();
+
+    const episodesBySeries = new Map();
+    for (const ep of allEpisodes) {
+      if (!isRecordPublished(ep)) continue;
+      const sId = extractId(ep.seriesId || ep.series);
+      if (!sId) continue;
+      if (!episodesBySeries.has(sId)) episodesBySeries.set(sId, []);
+      episodesBySeries.get(sId).push({
+        id: String(ep._id),
+        title: ep.title || `Episode ${ep.episodeNumber || ep.number || 1}`,
+        episodeNumber: Number(ep.episodeNumber || ep.number || 1),
+        duration: Number(ep.duration || ep.durationSeconds || 0),
+        thumbnailUrl: resolveEpisodeThumbnail(ep, null),
+      });
+    }
+
+    const catalog = activeSeries.map((s) => ({
+      id: String(s._id),
+      title: s.title || 'Untitled Series',
+      coverImage: resolveEpisodeThumbnail(null, s),
+      description: s.description || s.synopsis || '',
+      episodes: episodesBySeries.get(String(s._id)) || [],
+    }));
+
+    return reply.send({
+      success: true,
+      creator: {
+        id: creatorDoc ? String(creatorDoc._id) : auth.userId,
+        brandName: (creatorDoc && (creatorDoc.brandName || creatorDoc.stageName)) || auth.userName,
+      },
+      series: catalog,
+    });
+  });
+
+  /**
    * GET /api/export/episode/:episodeId
    */
   fastify.get('/episode/:episodeId', async (request, reply) => {
@@ -320,18 +415,21 @@ export default async function exportRoutes(fastify) {
       success: true,
       permissions: {
         role: auth.role,
-        canToggleIntro: auth.isAdmin,
+        canToggleIntro: true,
       },
       episode: {
         id: String(record.episode._id),
         title: record.episode.title || `Episode ${record.episodeNumber}`,
         episodeNumber: record.episodeNumber,
         duration: Number(record.episode.duration || record.episode.durationSeconds || 0),
+        description: record.episode.description || record.episode.synopsis || '',
         thumbnailUrl: record.thumbnailUrl,
         previewUrl: safeStreamUrl,
         series: {
           id: record.seriesId,
           title: record.seriesTitle,
+          coverImage: record.series ? resolveEpisodeThumbnail(null, record.series) : record.thumbnailUrl,
+          description: (record.series && (record.series.description || record.series.synopsis)) || '',
         },
         creator: {
           id: record.creatorId,
@@ -353,7 +451,10 @@ export default async function exportRoutes(fastify) {
     if (!record) return;
 
     const resolution = body.resolution === '1080p' ? '1080p' : '720p';
-    const includeIntro = Boolean(auth.isAdmin && body.includeIntro === true);
+    const orientation = ['portrait', 'landscape', 'auto'].includes(body.orientation)
+      ? body.orientation
+      : 'auto';
+    const includeIntro = body.includeIntro !== undefined ? Boolean(body.includeIntro) : true;
 
     const cutoff = new Date(Date.now() - ACTIVE_EXPORT_TTL_MS);
     const activeSession = await ExportLog.findOne({
@@ -381,6 +482,7 @@ export default async function exportRoutes(fastify) {
       seriesTitle: record.seriesTitle,
       status: 'started',
       resolution,
+      orientation,
       includeIntro,
     });
 
@@ -392,6 +494,7 @@ export default async function exportRoutes(fastify) {
       exportSessionId: String(logDoc._id),
       config: {
         resolution,
+        orientation,
         includeIntro,
         mandatoryBranding: true,
         domain: 'afristory.live',
@@ -405,6 +508,7 @@ export default async function exportRoutes(fastify) {
 
   /**
    * GET /api/export/stream/:episodeId
+   * Zero temporary disk files: streams directly from local storage or upstream CDN.
    */
   fastify.get('/stream/:episodeId', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
@@ -442,6 +546,7 @@ export default async function exportRoutes(fastify) {
       reply.header('Content-Type', 'video/mp4');
       reply.header('Accept-Ranges', 'bytes');
       reply.header('Cache-Control', 'no-store');
+      reply.header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-');
@@ -479,6 +584,7 @@ export default async function exportRoutes(fastify) {
       reply.code(upstream.status);
       reply.header('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
       reply.header('Cache-Control', 'no-store');
+      reply.header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
       const contentLength = upstream.headers.get('content-length');
       const contentRange = upstream.headers.get('content-range');
       const acceptRanges = upstream.headers.get('accept-ranges');
