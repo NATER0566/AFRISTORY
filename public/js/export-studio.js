@@ -1,7 +1,8 @@
 /* ==========================================================================
-   AFRISTORY CREATOR EXPORT STUDIO — BROWSER-SIDE BRANDED MP4 ENGINE
+   AFRISTORY CREATOR & ADMIN EXPORT STUDIO — BROWSER-SIDE BRANDED MP4 ENGINE
+   Matches AFRISTORY Cinematic Mockups (1000152591_4 & 1000152590_4)
    Architecture: HTML5 Canvas + WebCodecs (H.264 + AAC) + mp4-muxer
-   Zero Server Rendering • Zero Duplicate Storage • Mandatory AFRISTORY Branding
+   Zero Server Rendering • Zero Duplicate Storage • Client-Side MP4 Delivery
    ========================================================================== */
 
 (function (global) {
@@ -31,6 +32,8 @@
     resolution: '1080p',
     orientationMode: 'auto', // 'auto' | 'portrait' | 'landscape'
     includeIntro: true,
+    includeOutro: true,
+    keepWatermark: true,
     previewMode: 'branded', // 'branded' | 'original' | 'intro' | 'outro'
     aiHighlights: [],
     selectedHighlightIdx: -1,
@@ -46,16 +49,20 @@
   };
 
   /* ------------------------------------------------------------------------
-     0. LINK EXTERNAL STYLESHEET (AVOIDS CONFLICTING INLINE OVERRIDES)
+     0. LINK EXTERNAL STYLESHEET WITH CACHE BUSTER
      ------------------------------------------------------------------------ */
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
-    if (!existingLink) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = `${EXPORT_CSS_HREF}?v=202612`;
-      document.head.appendChild(link);
+    if (existingLink) {
+      if (!existingLink.href.includes('v=20261207')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261207`;
+      }
+      return;
     }
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `${EXPORT_CSS_HREF}?v=20261207`;
+    document.head.appendChild(link);
   }
 
   /* ------------------------------------------------------------------------
@@ -128,9 +135,18 @@
 
   function formatDuration(sec) {
     const total = Math.max(0, Math.floor(Number(sec) || 0));
+    if (total === 0) return '00:00';
     const m = Math.floor(total / 60);
     const s = total % 60;
+    if (m >= 10 && s === 0) return `~${m} mins`;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function estimateExportTimeLabel(sec) {
+    const total = Math.max(0, Number(sec) || 0);
+    if (total <= 90) return '~ 15–45 secs';
+    if (total <= 600) return '~ 1–2 mins';
+    return '~ 1–3 mins';
   }
 
   function buildExportFilename(seriesTitle, episodeNumber) {
@@ -171,7 +187,7 @@
         return { creator: state.creatorProfile, series: state.creatorSeriesList };
       }
     } catch (_) {
-      // Fallback to standard creator profile + series + episodes endpoints
+      // Fallback to standard creator endpoints
     }
 
     const creatorProfile = await apiRequest('/api/creators/me/profile');
@@ -318,19 +334,16 @@
     const srcAspect = srcW / srcH;
     const dstAspect = dstW / dstH;
 
-    // Exact or near-exact aspect ratio match -> crisp full-bleed draw
     if (Math.abs(srcAspect - dstAspect) < 0.02) {
       ctx.drawImage(media, 0, 0, dstW, dstH);
       return;
     }
 
-    // Mismatched orientation (e.g., 16:9 source exported to 9:16 portrait or vice versa):
-    // Draw dimmed ambient fill background + sharp centered full-frame foreground (zero crop, zero stretch)
     ctx.save();
     const coverScale = Math.max(dstW / srcW, dstH / srcH);
     const bgW = srcW * coverScale;
     const bgH = srcH * coverScale;
-    ctx.filter = 'blur(22px) brightness(0.32)';
+    ctx.filter = 'blur(22px) brightness(0.34)';
     ctx.drawImage(media, (dstW - bgW) * 0.5, (dstH - bgH) * 0.5, bgW, bgH);
     ctx.restore();
 
@@ -348,26 +361,31 @@
   }
 
   /* ------------------------------------------------------------------------
-     5. AFRISTORY SMOOTH ANIMATED MOTION GRAPHICS & SAFE-AREA WATERMARK
+     5. CINEMATIC AFRISTORY CANVAS RENDERERS (Matches 1000152590_4 Mockup)
      ------------------------------------------------------------------------ */
-  function drawAfristoryEmblem(ctx, cx, cy, radius, ringProgress = 1) {
+  function drawGoldEmblemRing(ctx, cx, cy, radius, ringProgress = 1) {
     ctx.save();
     const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
     grad.addColorStop(0, '#ffe89e');
-    grad.addColorStop(0.5, '#d4af37');
-    grad.addColorStop(1, '#9c7a1c');
+    grad.addColorStop(0.5, '#f5cf5b');
+    grad.addColorStop(1, '#c69314');
 
-    // Subtle ambient gold glow
-    ctx.shadowColor = 'rgba(212, 175, 55, 0.42)';
-    ctx.shadowBlur = Math.max(8, radius * 0.35);
+    // Soft ambient golden halo
+    const glow = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, radius * 1.65);
+    glow.addColorStop(0, 'rgba(245, 207, 91, 0.34)');
+    glow.addColorStop(1, 'rgba(245, 207, 91, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.65, 0, Math.PI * 2);
+    ctx.fill();
 
+    // Inner dark navy medallion
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fillStyle = '#070c17';
     ctx.fill();
 
-    // Animated gold ring stroke
-    ctx.shadowBlur = 0;
+    // Metallic gold ring
     ctx.beginPath();
     ctx.arc(
       cx,
@@ -376,101 +394,339 @@
       -Math.PI * 0.5,
       -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, Math.max(0, ringProgress))
     );
-    ctx.lineWidth = Math.max(2, radius * 0.12);
+    ctx.lineWidth = Math.max(2.5, radius * 0.13);
     ctx.strokeStyle = grad;
     ctx.stroke();
 
+    // Bold Gold 'A'
     ctx.fillStyle = grad;
-    ctx.font = `900 ${Math.round(radius * 1.15)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+    ctx.font = `900 ${Math.round(radius * 1.18)}px 'Space Grotesk', Inter, Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('A', cx, cy + radius * 0.05);
     ctx.restore();
   }
 
-  function renderBrandedIntroFrame(ctx, w, h, progress01, episode) {
+  function drawGoldenWaveRibbons(ctx, w, h, p, variant = 'intro') {
+    ctx.save();
+    const shimmerShift = Math.sin(p * Math.PI) * (w * 0.04);
+
+    // Top-right sweeping golden arc
+    const topGrad = ctx.createLinearGradient(w * 0.3, 0, w, h * 0.32);
+    topGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
+    topGrad.addColorStop(0.55, 'rgba(245, 207, 91, 0.55)');
+    topGrad.addColorStop(1, 'rgba(255, 232, 158, 0.85)');
+
+    ctx.strokeStyle = topGrad;
+    ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.012);
+    ctx.shadowColor = 'rgba(245, 207, 91, 0.6)';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.35 + shimmerShift, -10);
+    ctx.quadraticCurveTo(w * 0.72, h * 0.12, w + 12, h * 0.06);
+    ctx.stroke();
+
+    // Bottom sweeping golden wave
+    const botGrad = ctx.createLinearGradient(0, h * 0.78, w, h);
+    botGrad.addColorStop(0, 'rgba(255, 232, 158, 0.9)');
+    botGrad.addColorStop(0.45, 'rgba(212, 160, 23, 0.68)');
+    botGrad.addColorStop(1, 'rgba(245, 207, 91, 0.12)');
+
+    ctx.strokeStyle = botGrad;
+    ctx.lineWidth = Math.max(4, Math.min(w, h) * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(-12, h * 0.84);
+    ctx.bezierCurveTo(
+      w * 0.28 + shimmerShift,
+      h * 0.98,
+      w * 0.68 - shimmerShift,
+      h * (variant === 'intro' ? 0.86 : 0.96),
+      w + 12,
+      h * 0.88
+    );
+    ctx.stroke();
+
+    // Fine secondary inner gold filament
+    ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.004);
+    ctx.beginPath();
+    ctx.moveTo(-12, h * 0.87);
+    ctx.bezierCurveTo(
+      w * 0.32,
+      h * 1.0,
+      w * 0.72,
+      h * 0.89,
+      w + 12,
+      h * 0.91
+    );
+    ctx.stroke();
+
+    // Subtle golden stardust sparkles
+    ctx.shadowBlur = 0;
+    const stars = [
+      [0.18, 0.16, 1.8], [0.82, 0.19, 2.2], [0.24, 0.29, 1.4],
+      [0.76, 0.31, 1.7], [0.15, 0.44, 1.5], [0.85, 0.42, 2.0],
+      [0.32, 0.12, 1.6], [0.68, 0.14, 1.4]
+    ];
+    stars.forEach(([sx, sy, sr], i) => {
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(p * Math.PI * 2 + i));
+      ctx.fillStyle = `rgba(255, 235, 165, ${twinkle.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(w * sx, h * sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  function drawCitySkylineSilhouette(ctx, w, h) {
+    ctx.save();
+    const baseH = h * 0.88;
+    // Warm amber horizon glow behind skyline
+    const horizonGlow = ctx.createLinearGradient(0, h * 0.68, 0, h);
+    horizonGlow.addColorStop(0, 'rgba(212, 160, 23, 0)');
+    horizonGlow.addColorStop(0.65, 'rgba(212, 145, 35, 0.24)');
+    horizonGlow.addColorStop(1, 'rgba(10, 14, 24, 0.92)');
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, h * 0.68, w, h * 0.32);
+
+    // Stylized skyscrapers on right side matching mockup
+    const towers = [
+      [0.64, 0.05, 0.12],
+      [0.70, 0.06, 0.18],
+      [0.77, 0.045, 0.14],
+      [0.83, 0.075, 0.24],
+      [0.91, 0.06, 0.15]
+    ];
+    ctx.fillStyle = 'rgba(7, 12, 23, 0.88)';
+    towers.forEach(([tx, tw, th]) => {
+      const rx = w * tx;
+      const rw = w * tw;
+      const rh = h * th;
+      const ry = baseH - rh;
+      ctx.fillRect(rx, ry, rw, rh + h * 0.12);
+      // Warm lit window specks
+      ctx.fillStyle = 'rgba(245, 207, 91, 0.42)';
+      for (let wy = ry + 8; wy < baseH - 6; wy += 9) {
+        for (let wx = rx + 4; wx < rx + rw - 4; wx += 7) {
+          if ((Math.floor(wx + wy) % 3) === 0) {
+            ctx.fillRect(wx, wy, 2.2, 3.5);
+          }
+        }
+      }
+      ctx.fillStyle = 'rgba(7, 12, 23, 0.88)';
+    });
+    ctx.restore();
+  }
+
+  function drawSavannahSunsetBackdrop(ctx, w, h) {
+    ctx.save();
+    // Starry midnight blue sky transitioning to warm African sunset gold/orange
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#040812');
+    sky.addColorStop(0.48, '#0b1933');
+    sky.addColorStop(0.74, '#7c4514');
+    sky.addColorStop(0.88, '#e08922');
+    sky.addColorStop(1, '#140c06');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Glowing setting sun on horizon
+    const sunX = w * 0.5;
+    const sunY = h * 0.85;
+    const sunR = Math.min(w, h) * 0.065;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, sunR * 0.15, sunX, sunY, sunR * 4.2);
+    sunGlow.addColorStop(0, 'rgba(255, 248, 214, 0.98)');
+    sunGlow.addColorStop(0.28, 'rgba(255, 196, 74, 0.72)');
+    sunGlow.addColorStop(1, 'rgba(224, 137, 34, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distant savannah hills silhouette
+    ctx.fillStyle = '#0d0906';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(0, h * 0.84);
+    ctx.quadraticCurveTo(w * 0.25, h * 0.81, w * 0.52, h * 0.85);
+    ctx.quadraticCurveTo(w * 0.78, h * 0.82, w, h * 0.84);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Iconic Acacia Tree Silhouette (left on portrait, right on landscape)
+    const treeX = h > w ? w * 0.24 : w * 0.82;
+    const treeBaseY = h * 0.86;
+    const scale = Math.min(w, h) * 0.0014;
+    ctx.fillStyle = '#080604';
+    // Trunk
+    ctx.fillRect(treeX - 3 * scale, treeBaseY - 46 * scale, 6 * scale, 48 * scale);
+    // Flat-top acacia canopy
+    ctx.beginPath();
+    ctx.ellipse(treeX, treeBaseY - 48 * scale, 44 * scale, 11 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(treeX - 18 * scale, treeBaseY - 42 * scale, 24 * scale, 8 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(treeX + 20 * scale, treeBaseY - 43 * scale, 22 * scale, 8 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function renderBrandedIntroFrame(ctx, w, h, progress01) {
     ctx.save();
     const p = Math.min(1, Math.max(0, progress01));
+    const isPortrait = h >= w;
     const unit = Math.min(w, h);
 
-    // 1. Deep Navy & Obsidian Radial Backdrop
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, unit * 0.04, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-    bg.addColorStop(0, '#13203d');
-    bg.addColorStop(0.58, '#070c17');
-    bg.addColorStop(1, '#03050a');
+    // 1. Deep Navy Night Sky Backdrop
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.38, unit * 0.05, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
+    bg.addColorStop(0, '#102142');
+    bg.addColorStop(0.55, '#060c1a');
+    bg.addColorStop(1, '#03060d');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Subtle Diagonal Gold Shimmer Sweep
-    const sweepX = -w * 0.3 + w * 1.6 * easeInOutQuad(p);
-    const shimmer = ctx.createLinearGradient(sweepX - w * 0.25, 0, sweepX + w * 0.25, h);
-    shimmer.addColorStop(0, 'rgba(212, 175, 55, 0)');
-    shimmer.addColorStop(0.5, 'rgba(243, 208, 102, 0.09)');
-    shimmer.addColorStop(1, 'rgba(212, 175, 55, 0)');
-    ctx.fillStyle = shimmer;
-    ctx.fillRect(0, 0, w, h);
+    drawCitySkylineSilhouette(ctx, w, h);
+    drawGoldenWaveRibbons(ctx, w, h, p, 'intro');
 
-    // 3. Gold Framing Border
-    const pad = Math.round(unit * 0.045);
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.36)';
-    ctx.lineWidth = Math.max(2, Math.round(unit * 0.003));
+    // Outer thin gold frame
+    const pad = Math.round(unit * 0.024);
+    ctx.strokeStyle = 'rgba(245, 207, 91, 0.52)';
+    ctx.lineWidth = Math.max(1.5, Math.round(unit * 0.0028));
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
-    // Smooth entry and exit cross-fade
-    const masterAlpha = p < 0.16
-      ? easeOutCubic(p / 0.16)
-      : p > 0.84
-        ? Math.max(0, 1 - easeInOutQuad((p - 0.84) / 0.16))
+    const masterAlpha = p < 0.14
+      ? easeOutCubic(p / 0.14)
+      : p > 0.88
+        ? Math.max(0, 1 - easeInOutQuad((p - 0.88) / 0.12))
         : 1;
     ctx.globalAlpha = masterAlpha;
 
-    // 4. Emblem Scale & Ring Draw Animation
-    const emblemEase = easeOutCubic(Math.min(1, p / 0.32));
-    const emblemScale = 0.82 + 0.18 * emblemEase;
-    ctx.save();
-    ctx.translate(w * 0.5, h * 0.37);
-    ctx.scale(emblemScale, emblemScale);
-    drawAfristoryEmblem(ctx, 0, 0, unit * 0.088, Math.min(1, p / 0.38));
-    ctx.restore();
-
-    // 5. Staggered Title Slide-Up
-    const titleEase = easeOutCubic(Math.min(1, Math.max(0, (p - 0.1) / 0.28)));
-    const titleOffsetY = (1 - titleEase) * unit * 0.028;
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 ${Math.round(unit * 0.072)}px 'Space Grotesk', Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_NAME, w * 0.5, h * 0.52 + titleOffsetY);
-
-    // Expanding Gold Divider Line
-    const lineHalfW = w * 0.16 * easeOutCubic(Math.min(1, Math.max(0, (p - 0.18) / 0.26)));
-    ctx.strokeStyle = 'rgba(243, 208, 102, 0.65)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5 - lineHalfW, h * 0.575);
-    ctx.lineTo(w * 0.5 + lineHalfW, h * 0.575);
-    ctx.stroke();
-
-    // Tagline Reveal
-    const tagEase = easeOutCubic(Math.min(1, Math.max(0, (p - 0.22) / 0.28)));
-    ctx.save();
-    ctx.globalAlpha = masterAlpha * tagEase;
-    ctx.fillStyle = '#f3d066';
-    ctx.font = `700 ${Math.round(unit * 0.023)}px Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_TAGLINE, w * 0.5, h * 0.625 + (1 - tagEase) * 10);
-    ctx.restore();
-
-    // Series & Episode Pill
-    if (episode && episode.series && episode.series.title) {
-      const epEase = easeOutCubic(Math.min(1, Math.max(0, (p - 0.3) / 0.28)));
+    if (isPortrait) {
+      // 9:16 VERTICAL OPENING ANIMATION (Matches top-left card of 1000152590_4)
+      const emblemEase = easeOutCubic(Math.min(1, p / 0.3));
       ctx.save();
-      ctx.globalAlpha = masterAlpha * epEase;
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
-      ctx.font = `600 ${Math.round(unit * 0.022)}px Inter, Arial, sans-serif`;
-      const epLine = `${episode.series.title.toUpperCase()}  •  EPISODE ${String(episode.episodeNumber || 1).padStart(2, '0')}`;
-      ctx.fillText(epLine, w * 0.5, h * 0.71 + (1 - epEase) * 8);
+      ctx.translate(w * 0.5, h * 0.25);
+      ctx.scale(0.84 + 0.16 * emblemEase, 0.84 + 0.16 * emblemEase);
+      drawGoldEmblemRing(ctx, 0, 0, unit * 0.12, Math.min(1, p / 0.36));
       ctx.restore();
+
+      const goldGrad = ctx.createLinearGradient(w * 0.2, h * 0.38, w * 0.8, h * 0.44);
+      goldGrad.addColorStop(0, '#ffe89e');
+      goldGrad.addColorStop(0.5, '#f5cf5b');
+      goldGrad.addColorStop(1, '#c69314');
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = goldGrad;
+      ctx.font = `900 ${Math.round(unit * 0.105)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_NAME, w * 0.5, h * 0.42);
+
+      ctx.fillStyle = '#f8e6a8';
+      ctx.font = `700 ${Math.round(unit * 0.033)}px Inter, Arial, sans-serif`;
+      ctx.fillText('THE DIGITAL HOME OF', w * 0.5, h * 0.49);
+      ctx.fillText('AFRICAN STORYTELLING', w * 0.5, h * 0.525);
+
+      // Center Golden Lens-Flare Line
+      const flareW = w * 0.58 * easeOutCubic(Math.min(1, Math.max(0, (p - 0.15) / 0.3)));
+      const flareGrad = ctx.createLinearGradient(w * 0.5 - flareW * 0.5, h * 0.585, w * 0.5 + flareW * 0.5, h * 0.585);
+      flareGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
+      flareGrad.addColorStop(0.5, 'rgba(255, 240, 179, 0.95)');
+      flareGrad.addColorStop(1, 'rgba(245, 207, 91, 0)');
+      ctx.strokeStyle = flareGrad;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - flareW * 0.5, h * 0.585);
+      ctx.lineTo(w * 0.5 + flareW * 0.5, h * 0.585);
+      ctx.stroke();
+
+      // Center Flare Star Glow
+      const starGlow = ctx.createRadialGradient(w * 0.5, h * 0.585, 0, w * 0.5, h * 0.585, unit * 0.045);
+      starGlow.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
+      starGlow.addColorStop(1, 'rgba(245, 207, 91, 0)');
+      ctx.fillStyle = starGlow;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, h * 0.585, unit * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Watch More CTA
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(unit * 0.032)}px Inter, Arial, sans-serif`;
+      ctx.fillText('WATCH MORE', w * 0.5, h * 0.665);
+      ctx.fillText('AFRICAN STORIES', w * 0.5, h * 0.70);
+
+      // Solid Gold afristory.live Pill
+      const pillW = Math.round(unit * 0.52);
+      const pillH = Math.round(unit * 0.088);
+      const pillX = (w - pillW) * 0.5;
+      const pillY = h * 0.755;
+
+      const pillGrad = ctx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+      pillGrad.addColorStop(0, '#ffe89e');
+      pillGrad.addColorStop(1, '#d4a017');
+      ctx.fillStyle = pillGrad;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+
+      ctx.fillStyle = '#060b16';
+      ctx.font = `800 ${Math.round(unit * 0.042)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_DOMAIN, w * 0.5, pillY + pillH * 0.52);
+    } else {
+      // 16:9 WIDESCREEN OPENING ANIMATION (Matches bottom-left card of 1000152590_4)
+      const leftX = w * 0.29;
+      drawGoldEmblemRing(ctx, leftX, h * 0.33, unit * 0.115, Math.min(1, p / 0.35));
+
+      const goldGrad = ctx.createLinearGradient(leftX - w * 0.15, h * 0.48, leftX + w * 0.15, h * 0.58);
+      goldGrad.addColorStop(0, '#ffe89e');
+      goldGrad.addColorStop(0.5, '#f5cf5b');
+      goldGrad.addColorStop(1, '#c69314');
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = goldGrad;
+      ctx.font = `900 ${Math.round(unit * 0.095)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_NAME, leftX, h * 0.54);
+
+      ctx.fillStyle = '#f8e6a8';
+      ctx.font = `700 ${Math.round(unit * 0.029)}px Inter, Arial, sans-serif`;
+      ctx.fillText('THE DIGITAL HOME OF', leftX, h * 0.645);
+      ctx.fillText('AFRICAN STORYTELLING', leftX, h * 0.70);
+
+      // Center Vertical Gold Divider
+      const divGrad = ctx.createLinearGradient(w * 0.54, h * 0.22, w * 0.54, h * 0.78);
+      divGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
+      divGrad.addColorStop(0.5, 'rgba(255, 232, 158, 0.9)');
+      divGrad.addColorStop(1, 'rgba(245, 207, 91, 0)');
+      ctx.strokeStyle = divGrad;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.54, h * 0.22);
+      ctx.lineTo(w * 0.54, h * 0.78);
+      ctx.stroke();
+
+      // Right Column CTA + Gold Pill
+      const rightX = w * 0.74;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(unit * 0.036)}px Inter, Arial, sans-serif`;
+      ctx.fillText('WATCH MORE', rightX, h * 0.41);
+      ctx.fillText('AFRICAN STORIES', rightX, h * 0.48);
+
+      const pillW = Math.round(unit * 0.42);
+      const pillH = Math.round(unit * 0.088);
+      const pillX = rightX - pillW * 0.5;
+      const pillY = h * 0.56;
+
+      const pillGrad = ctx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+      pillGrad.addColorStop(0, '#ffe89e');
+      pillGrad.addColorStop(1, '#d4a017');
+      ctx.fillStyle = pillGrad;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+
+      ctx.fillStyle = '#060b16';
+      ctx.font = `800 ${Math.round(unit * 0.038)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_DOMAIN, rightX, pillY + pillH * 0.52);
     }
 
     ctx.restore();
@@ -478,41 +734,38 @@
 
   function renderMainVideoOverlays(ctx, w, h, currentSec, episode) {
     ctx.save();
+    const isPortrait = h >= w;
     const unit = Math.min(w, h);
-    // Safe-zone inset (4% of short edge so social UI edges never clip watermark)
-    const margin = Math.max(14, Math.round(unit * 0.04));
+    const margin = Math.max(14, Math.round(unit * 0.038));
 
-    // A. Permanent Non-Intrusive Top-Right AFRISTORY Watermark
-    const wmFontSize = Math.max(12, Math.round(unit * 0.023));
-    const subFontSize = Math.max(9, Math.round(unit * 0.0155));
-    const pillH = wmFontSize + subFontSize + 12;
-    const pillW = Math.round(wmFontSize * 7.5);
-    const pillX = w - margin - pillW;
-    const pillY = margin;
+    // A. Permanent Top-Right AFRISTORY Watermark Badge (Controlled by Keep Watermark toggle)
+    if (state.keepWatermark) {
+      const wmFontSize = Math.max(12, Math.round(unit * 0.026));
+      const pillH = Math.round(wmFontSize * 1.9);
+      const pillW = Math.round(wmFontSize * 8.4);
+      const pillX = w - margin - pillW;
+      const pillY = margin;
 
-    ctx.globalAlpha = 0.84;
-    ctx.fillStyle = 'rgba(6, 10, 18, 0.58)';
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, 9);
-    ctx.fill();
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = 'rgba(6, 11, 22, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 10);
+      ctx.fill();
 
-    ctx.strokeStyle = 'rgba(243, 208, 102, 0.45)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
+      ctx.strokeStyle = 'rgba(245, 207, 91, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-    drawAfristoryEmblem(ctx, pillX + pillH * 0.45, pillY + pillH * 0.5, pillH * 0.3, 1);
+      drawGoldEmblemRing(ctx, pillX + pillH * 0.5, pillY + pillH * 0.5, pillH * 0.33, 1);
 
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
-    ctx.font = `800 ${wmFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_NAME, pillX + pillH * 0.86, pillY + 5);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${wmFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_NAME, pillX + pillH * 0.95, pillY + pillH * 0.52);
+    }
 
-    ctx.fillStyle = 'rgba(243, 208, 102, 0.94)';
-    ctx.font = `600 ${subFontSize}px Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_DOMAIN, pillX + pillH * 0.86, pillY + 5 + wmFontSize + 2);
-
-    // B. Animated Episode Identification Lower-Third (First 5.5s, kept above bottom social safe zone)
+    // B. Diagonal Gold Ribbon Episode Lower-Third (Matches top-center & bottom-center of 1000152590_4)
     if (episode && currentSec <= EPISODE_BADGE_SEC) {
       const enterT = Math.min(1, currentSec / 0.55);
       const exitT = currentSec > EPISODE_BADGE_SEC - 0.75
@@ -521,37 +774,135 @@
       const anim = currentSec < 0.55 ? easeOutCubic(enterT) : easeInOutQuad(exitT);
 
       ctx.globalAlpha = anim;
-      const boxH = Math.round(unit * 0.108);
-      const boxW = Math.min(w - margin * 2, Math.round(w * 0.78));
-      const slideX = (1 - anim) * -24;
-      const boxX = margin + slideX;
-      // Extra bottom clearance for TikTok/Reels/Shorts caption safe area on portrait videos
-      const bottomSafe = h > w ? Math.round(h * 0.085) : margin;
-      const boxY = h - bottomSafe - boxH;
 
-      const cardGrad = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY);
-      cardGrad.addColorStop(0, 'rgba(6, 10, 18, 0.90)');
-      cardGrad.addColorStop(0.84, 'rgba(12, 19, 34, 0.74)');
-      cardGrad.addColorStop(1, 'rgba(12, 19, 34, 0)');
+      const seriesTitle = ((episode.series && episode.series.title) || episode.title || 'AFRISTORY ORIGINAL').toUpperCase();
+      const epNumberText = `EPISODE ${String(episode.episodeNumber || 1).padStart(2, '0')}`;
 
-      ctx.fillStyle = cardGrad;
-      ctx.fillRect(boxX, boxY, boxW, boxH);
+      if (isPortrait) {
+        // 9:16 Centered Diagonal Gold Ribbon Lower-Third
+        const bannerW = Math.round(w * 0.84);
+        const bannerH = Math.round(unit * 0.145);
+        const bannerX = (w - bannerW) * 0.5;
+        const bannerY = h - Math.round(h * 0.115) - bannerH;
+        const slant = Math.round(bannerH * 0.28);
 
-      ctx.fillStyle = '#f3d066';
-      ctx.fillRect(boxX, boxY, Math.max(4, Math.round(unit * 0.007)), boxH);
+        // Left & Right Metallic Gold Angled Wings
+        const wingGrad = ctx.createLinearGradient(bannerX, bannerY, bannerX + bannerW, bannerY + bannerH);
+        wingGrad.addColorStop(0, '#f5cf5b');
+        wingGrad.addColorStop(0.5, '#ffe89e');
+        wingGrad.addColorStop(1, '#c69314');
 
-      const seriesLabel = (episode.series && episode.series.title ? episode.series.title : 'AFRISTORY ORIGINAL').toUpperCase();
-      const epTitle = `EPISODE ${String(episode.episodeNumber || 1).padStart(2, '0')} — ${episode.title || 'Featured Episode'}`;
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(bannerX - slant * 0.6, bannerY + bannerH * 0.22);
+        ctx.lineTo(bannerX + bannerW + slant * 0.6, bannerY + bannerH * 0.22);
+        ctx.lineTo(bannerX + bannerW - slant * 0.2, bannerY + bannerH * 0.92);
+        ctx.lineTo(bannerX + slant * 0.2, bannerY + bannerH * 0.92);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f3d066';
-      ctx.font = `700 ${Math.max(10, Math.round(unit * 0.02))}px Inter, Arial, sans-serif`;
-      ctx.fillText(seriesLabel, boxX + 14, boxY + boxH * 0.34);
+        // Dark Navy Center Trapezoid Card
+        ctx.fillStyle = 'rgba(7, 12, 23, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(bannerX + slant * 0.4, bannerY);
+        ctx.lineTo(bannerX + bannerW - slant * 0.4, bannerY);
+        ctx.lineTo(bannerX + bannerW, bannerY + bannerH * 0.66);
+        ctx.lineTo(bannerX, bannerY + bannerH * 0.66);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.max(12, Math.round(unit * 0.026))}px 'Space Grotesk', Inter, Arial, sans-serif`;
-      ctx.fillText(epTitle, boxX + 14, boxY + boxH * 0.68);
+        ctx.strokeStyle = '#f5cf5b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Series Title inside Dark Trapezoid
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        const titleFontSize = Math.max(13, Math.round(unit * 0.04));
+        ctx.font = `900 ${titleFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        const clippedTitle = seriesTitle.length > 28 ? `${seriesTitle.slice(0, 26)}…` : seriesTitle;
+        ctx.fillText(clippedTitle, w * 0.5, bannerY + bannerH * 0.34);
+
+        // Bottom Gold Ribbon Bar for EPISODE XX
+        const subW = Math.round(bannerW * 0.72);
+        const subH = Math.round(bannerH * 0.34);
+        const subX = (w - subW) * 0.5;
+        const subY = bannerY + bannerH * 0.66;
+
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(subX, subY);
+        ctx.lineTo(subX + subW, subY);
+        ctx.lineTo(subX + subW - slant * 0.45, subY + subH);
+        ctx.lineTo(subX + slant * 0.45, subY + subH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#060b16';
+        ctx.font = `900 ${Math.max(11, Math.round(unit * 0.032))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        ctx.fillText(epNumberText, w * 0.5, subY + subH * 0.52);
+      } else {
+        // 16:9 Bottom-Left Diagonal Gold Ribbon Lower-Third
+        const bannerW = Math.round(w * 0.44);
+        const bannerH = Math.round(unit * 0.145);
+        const bannerX = margin + (1 - anim) * -20;
+        const bannerY = h - margin - bannerH;
+        const slant = Math.round(bannerH * 0.26);
+
+        const wingGrad = ctx.createLinearGradient(bannerX, bannerY, bannerX + bannerW, bannerY + bannerH);
+        wingGrad.addColorStop(0, '#f5cf5b');
+        wingGrad.addColorStop(0.5, '#ffe89e');
+        wingGrad.addColorStop(1, '#c69314');
+
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(bannerX, bannerY + bannerH * 0.2);
+        ctx.lineTo(bannerX + bannerW + slant * 0.5, bannerY + bannerH * 0.2);
+        ctx.lineTo(bannerX + bannerW, bannerY + bannerH * 0.92);
+        ctx.lineTo(bannerX, bannerY + bannerH * 0.92);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(7, 12, 23, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(bannerX + slant * 0.35, bannerY);
+        ctx.lineTo(bannerX + bannerW - slant * 0.35, bannerY);
+        ctx.lineTo(bannerX + bannerW, bannerY + bannerH * 0.65);
+        ctx.lineTo(bannerX, bannerY + bannerH * 0.65);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#f5cf5b';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        const titleFontSize = Math.max(12, Math.round(unit * 0.036));
+        ctx.font = `900 ${titleFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        const clippedTitle = seriesTitle.length > 26 ? `${seriesTitle.slice(0, 24)}…` : seriesTitle;
+        ctx.fillText(clippedTitle, bannerX + bannerW * 0.5, bannerY + bannerH * 0.34);
+
+        const subW = Math.round(bannerW * 0.68);
+        const subH = Math.round(bannerH * 0.35);
+        const subX = bannerX + (bannerW - subW) * 0.5;
+        const subY = bannerY + bannerH * 0.65;
+
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(subX, subY);
+        ctx.lineTo(subX + subW, subY);
+        ctx.lineTo(subX + subW - slant * 0.4, subY + subH);
+        ctx.lineTo(subX + slant * 0.4, subY + subH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#060b16';
+        ctx.font = `900 ${Math.max(10, Math.round(unit * 0.029))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        ctx.fillText(epNumberText, bannerX + bannerW * 0.5, subY + subH * 0.52);
+      }
     }
 
     ctx.restore();
@@ -560,90 +911,76 @@
   function renderBrandedEndScreenFrame(ctx, w, h, progress01) {
     ctx.save();
     const p = Math.min(1, Math.max(0, progress01));
+    const isPortrait = h >= w;
     const unit = Math.min(w, h);
 
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.4, unit * 0.04, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-    bg.addColorStop(0, '#162547');
-    bg.addColorStop(0.58, '#070c17');
-    bg.addColorStop(1, '#03050a');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
+    // 1. Starry Night to Warm African Savannah Sunset Backdrop
+    drawSavannahSunsetBackdrop(ctx, w, h);
+    drawGoldenWaveRibbons(ctx, w, h, p, 'outro');
 
-    // Subtle pulsing gold halo behind emblem
-    const pulse = 1 + 0.06 * Math.sin(p * Math.PI * 2);
-    const halo = ctx.createRadialGradient(w * 0.5, h * 0.31, 0, w * 0.5, h * 0.31, unit * 0.24 * pulse);
-    halo.addColorStop(0, 'rgba(243, 208, 102, 0.22)');
-    halo.addColorStop(1, 'rgba(243, 208, 102, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, w, h);
-
-    const pad = Math.round(unit * 0.045);
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.42)';
-    ctx.lineWidth = Math.max(2, Math.round(unit * 0.0035));
+    const pad = Math.round(unit * 0.024);
+    ctx.strokeStyle = 'rgba(245, 207, 91, 0.55)';
+    ctx.lineWidth = Math.max(1.5, Math.round(unit * 0.0028));
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
     const masterAlpha = p < 0.14 ? easeOutCubic(p / 0.14) : 1;
     ctx.globalAlpha = masterAlpha;
 
-    // Emblem spring reveal
-    const emblemEase = easeOutCubic(Math.min(1, p / 0.25));
-    ctx.save();
-    ctx.translate(w * 0.5, h * 0.30);
-    ctx.scale(0.85 + 0.15 * emblemEase, 0.85 + 0.15 * emblemEase);
-    drawAfristoryEmblem(ctx, 0, 0, unit * 0.088, Math.min(1, p / 0.3));
-    ctx.restore();
+    const emblemY = isPortrait ? h * 0.24 : h * 0.26;
+    const emblemR = isPortrait ? unit * 0.125 : unit * 0.115;
+    drawGoldEmblemRing(ctx, w * 0.5, emblemY, emblemR, Math.min(1, p / 0.3));
+
+    const goldGrad = ctx.createLinearGradient(w * 0.25, h * 0.36, w * 0.75, h * 0.46);
+    goldGrad.addColorStop(0, '#ffe89e');
+    goldGrad.addColorStop(0.5, '#f5cf5b');
+    goldGrad.addColorStop(1, '#c69314');
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.fillStyle = goldGrad;
+    ctx.font = `900 ${Math.round(unit * (isPortrait ? 0.105 : 0.095))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+    ctx.fillText(BRAND_NAME, w * 0.5, isPortrait ? h * 0.41 : h * 0.46);
 
-    const textEase = easeOutCubic(Math.min(1, Math.max(0, (p - 0.08) / 0.24)));
     ctx.fillStyle = '#ffffff';
-    ctx.font = `900 ${Math.round(unit * 0.072)}px 'Space Grotesk', Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_NAME, w * 0.5, h * 0.45 + (1 - textEase) * 14);
+    ctx.font = `700 ${Math.round(unit * (isPortrait ? 0.038 : 0.036))}px Inter, Arial, sans-serif`;
+    if (isPortrait) {
+      ctx.fillText('WATCH MORE', w * 0.5, h * 0.51);
+      ctx.fillText('AFRICAN STORIES', w * 0.5, h * 0.55);
+    } else {
+      ctx.fillText(BRAND_CTA, w * 0.5, h * 0.57);
+    }
 
-    ctx.fillStyle = '#f3d066';
-    ctx.font = `700 ${Math.round(unit * 0.023)}px Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_TAGLINE, w * 0.5, h * 0.52 + (1 - textEase) * 10);
-
-    // Expanding Gold Rule
-    const ruleHalf = w * 0.16 * easeOutCubic(Math.min(1, Math.max(0, (p - 0.16) / 0.25)));
-    ctx.strokeStyle = 'rgba(243, 208, 102, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5 - ruleHalf, h * 0.58);
-    ctx.lineTo(w * 0.5 + ruleHalf, h * 0.58);
-    ctx.stroke();
-
-    // CTA Reveal
-    const ctaEase = easeOutCubic(Math.min(1, Math.max(0, (p - 0.22) / 0.25)));
-    ctx.save();
-    ctx.globalAlpha = masterAlpha * ctaEase;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = `600 ${Math.round(unit * 0.024)}px Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_CTA, w * 0.5, h * 0.64);
-
-    const pillW = Math.round(unit * 0.40);
-    const pillH = Math.round(unit * 0.068);
+    // Domain Pill Button
+    const pillW = Math.round(unit * (isPortrait ? 0.52 : 0.42));
+    const pillH = Math.round(unit * (isPortrait ? 0.088 : 0.086));
     const pillX = (w - pillW) * 0.5;
-    const pillY = h * 0.70 + (1 - ctaEase) * 10;
+    const pillY = isPortrait ? h * 0.62 : h * 0.65;
 
-    const pillGrad = ctx.createLinearGradient(pillX, pillY, pillX + pillW, pillY + pillH);
-    pillGrad.addColorStop(0, '#ffe89e');
-    pillGrad.addColorStop(0.5, '#d4af37');
-    pillGrad.addColorStop(1, '#b58e22');
+    if (isPortrait) {
+      ctx.fillStyle = 'rgba(6, 11, 22, 0.86)';
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.strokeStyle = '#f5cf5b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-    ctx.shadowColor = 'rgba(212, 175, 55, 0.4)';
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = pillGrad;
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
-    ctx.fill();
-    ctx.shadowBlur = 0;
+      ctx.fillStyle = '#f5cf5b';
+      ctx.font = `800 ${Math.round(unit * 0.04)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_DOMAIN, w * 0.5, pillY + pillH * 0.52);
+    } else {
+      const pillGrad = ctx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+      pillGrad.addColorStop(0, '#ffe89e');
+      pillGrad.addColorStop(1, '#d4a017');
+      ctx.fillStyle = pillGrad;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
 
-    ctx.fillStyle = '#05070d';
-    ctx.font = `800 ${Math.round(unit * 0.03)}px 'Space Grotesk', Inter, Arial, sans-serif`;
-    ctx.fillText(BRAND_DOMAIN, w * 0.5, pillY + pillH * 0.52);
-    ctx.restore();
+      ctx.fillStyle = '#060b16';
+      ctx.font = `800 ${Math.round(unit * 0.038)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.fillText(BRAND_DOMAIN, w * 0.5, pillY + pillH * 0.52);
+    }
 
     ctx.restore();
   }
@@ -664,7 +1001,7 @@
 
     const sampleCanvas = document.createElement('canvas');
     sampleCanvas.width = 160;
-    sampleCanvas.height = 90;
+    sampleCanvas.height = 100;
     const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
     const duration = videoEl.duration;
@@ -681,13 +1018,13 @@
       for (let i = 1; i <= sampleCount; i++) {
         const t = Math.min(duration - 0.2, i * step);
         await seekVideoElement(videoEl, t);
-        sCtx.drawImage(videoEl, 0, 0, 160, 90);
-        const frame = sCtx.getImageData(0, 0, 160, 90).data;
+        sCtx.drawImage(videoEl, 0, 0, 160, 100);
+        const frame = sCtx.getImageData(0, 0, 160, 100).data;
 
         let lumaSum = 0;
         let lumaSqSum = 0;
         let motionSum = 0;
-        const pixels = 160 * 90;
+        const pixels = 160 * 100;
 
         for (let p = 0; p < frame.length; p += 4) {
           const luma = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
@@ -707,14 +1044,13 @@
         const meanLuma = lumaSum / pixels;
         const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - meanLuma * meanLuma));
         const motion = motionSum / pixels;
-        // Penalize pure black fades; reward rich contrast + dramatic scene transitions
         const brightnessPenalty = meanLuma < 18 || meanLuma > 240 ? 0.35 : 1;
         const score = Math.round((contrast * 1.15 + motion * 1.6) * brightnessPenalty);
 
         samples.push({
           timeSec: t,
           score,
-          dataUrl: sampleCanvas.toDataURL('image/jpeg', 0.72)
+          dataUrl: sampleCanvas.toDataURL('image/jpeg', 0.78)
         });
       }
 
@@ -728,16 +1064,14 @@
 
       if (statusEl && topScenes.length > 0) {
         const best = [...topScenes].sort((a, b) => b.score - a.score)[0];
-        statusEl.innerHTML = `<strong>AI Hook Detected at ${formatDuration(best.timeSec)}</strong> — Tap any scene below to preview framing &amp; watermark placement:`;
+        statusEl.innerHTML = `<strong style="color:#f5cf5b;">AI Hook Detected at ${formatDuration(best.timeSec)}</strong> — Tap any scene below to preview framing &amp; watermark placement:`;
       }
 
       if (gridEl) {
         gridEl.innerHTML = topScenes.map((scene, idx) => `
           <button type="button" class="af-export-candidate-card ${idx === 0 ? 'is-selected' : ''}" data-ai-scene-idx="${idx}" title="Jump to ${formatDuration(scene.timeSec)}">
             <img src="${scene.dataUrl}" alt="Scene ${formatDuration(scene.timeSec)}" />
-            <span style="position:absolute;bottom:4px;left:4px;background:rgba(6,10,18,0.86);color:#f3d066;font-size:10px;font-weight:800;padding:1px 5px;border-radius:4px;">
-              ${formatDuration(scene.timeSec)}
-            </span>
+            <span class="af-export-candidate-time">${formatDuration(scene.timeSec)}</span>
           </button>
         `).join('');
 
@@ -846,6 +1180,7 @@
   async function runBrandedMp4Export(episode, options, onProgress) {
     const signal = options.signal;
     const includeIntro = Boolean(options.includeIntro);
+    const includeOutro = Boolean(options.includeOutro);
     const resolutionPreset = options.resolution || '1080p';
     const orientationMode = options.orientationMode || 'auto';
 
@@ -904,7 +1239,7 @@
       }
 
       const introSec = includeIntro ? INTRO_DURATION_SEC : 0;
-      const outroSec = OUTRO_DURATION_SEC;
+      const outroSec = includeOutro ? OUTRO_DURATION_SEC : 0;
       const totalExportSec = introSec + srcDuration + outroSec;
       const totalFrames = Math.ceil(totalExportSec * TARGET_FPS);
 
@@ -964,7 +1299,6 @@
         });
       }
 
-      // Encode Audio Track (aligned with intro silence offset so lip-sync stays exact)
       if (audioEncoder && audioBuffer) {
         const sampleRate = 48000;
         const totalSamples = Math.ceil(totalExportSec * sampleRate);
@@ -1013,7 +1347,6 @@
         audioEncoder = null;
       }
 
-      // Encode Video Frames with Smooth Animated Intro/Outro & Permanent AFRISTORY Watermark
       const frameDurationUs = Math.round(1_000_000 / TARGET_FPS);
 
       for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
@@ -1024,7 +1357,7 @@
         const timestampUs = frameIdx * frameDurationUs;
 
         if (includeIntro && tSec < introSec) {
-          renderBrandedIntroFrame(ctx, dims.width, dims.height, tSec / introSec, episode);
+          renderBrandedIntroFrame(ctx, dims.width, dims.height, tSec / introSec);
         } else if (tSec < introSec + srcDuration) {
           const epSec = tSec - introSec;
           await seekVideoElement(videoEl, epSec);
@@ -1037,7 +1370,7 @@
             dims.height
           );
           renderMainVideoOverlays(ctx, dims.width, dims.height, epSec, episode);
-        } else {
+        } else if (includeOutro) {
           const outroProgress = (tSec - (introSec + srcDuration)) / outroSec;
           renderBrandedEndScreenFrame(ctx, dims.width, dims.height, Math.min(1, outroProgress));
         }
@@ -1106,15 +1439,16 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. UI RENDERING & LIVE ANIMATED PREVIEW
+     9. UI MARKUP BUILDER (Exact Match to Mockup 1000152591_4)
      ------------------------------------------------------------------------ */
   function buildStudioMarkup({ isInline = false, showCatalogSelector = true, catalogMode = 'creator' } = {}) {
     const isAdmin = catalogMode === 'admin';
     const seriesLabel = isAdmin ? 'Select Published Series' : 'Select Your Series';
-    const episodeLabel = isAdmin ? 'Select Published Episode' : 'Select Episode to Export';
+    const episodeLabel = isAdmin ? 'Select Published Episode' : 'Select Episode';
 
     return `
       <div class="${isInline ? 'af-export-studio-inline' : 'af-export-studio-shell'}" id="afExportStudioRoot">
+        <!-- CINEMATIC HEADER BANNER -->
         <div class="af-export-header">
           <div class="af-export-brand-group">
             <div class="af-export-badge-icon">A</div>
@@ -1122,23 +1456,51 @@
             <div class="af-export-title-wrap">
               <div class="af-export-title-row">
                 <h2>AFRISTORY</h2>
-                <span class="af-export-studio-tag">EXPORT STUDIO</span>
               </div>
-              <p>CREATOR EXPORT • MP4 VIDEO • AFRISTORY.LIVE</p>
+              <p>THE DIGITAL HOME OF AFRICAN STORYTELLING</p>
             </div>
           </div>
+
+          <!-- Decorative Cinema Clapperboard & Film Reel Art -->
+          <div class="af-export-header-art" aria-hidden="true">
+            <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="afGoldArt" x1="0" y1="0" x2="180" y2="96" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffe89e"/>
+                  <stop offset="50%" stop-color="#f5cf5b"/>
+                  <stop offset="100%" stop-color="#b58918"/>
+                </linearGradient>
+              </defs>
+              <!-- Clapperboard Base -->
+              <rect x="34" y="42" width="66" height="44" rx="5" fill="#0d1526" stroke="url(#afGoldArt)" stroke-width="2"/>
+              <line x1="34" y1="54" x2="100" y2="54" stroke="url(#afGoldArt)" stroke-width="1.5"/>
+              <line x1="56" y1="54" x2="56" y2="86" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.65"/>
+              <line x1="78" y1="54" x2="78" y2="86" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.65"/>
+              <!-- Open Clapper Top -->
+              <g transform="rotate(-18 34 42)">
+                <rect x="34" y="29" width="66" height="12" rx="3" fill="#172033" stroke="url(#afGoldArt)" stroke-width="1.8"/>
+                <path d="M44 29L50 41M60 29L66 41M76 29L82 41M92 29L98 41" stroke="url(#afGoldArt)" stroke-width="2.5"/>
+              </g>
+              <!-- Cinema Film Reel -->
+              <circle cx="122" cy="64" r="26" fill="#0b1324" stroke="url(#afGoldArt)" stroke-width="3"/>
+              <circle cx="122" cy="64" r="6" fill="url(#afGoldArt)"/>
+              <circle cx="122" cy="48" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
+              <circle cx="122" cy="80" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
+              <circle cx="106" cy="64" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
+              <circle cx="138" cy="64" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
+              <!-- Golden Light Streak -->
+              <path d="M8 88Q95 76 176 92" stroke="url(#afGoldArt)" stroke-width="2.5" opacity="0.85"/>
+            </svg>
+          </div>
+
           <div class="af-export-header-actions">
-            ${showCatalogSelector ? '<button type="button" class="af-export-sync-btn" id="afCatalogRefreshBtn">↻ Sync</button>' : ''}
+            ${showCatalogSelector ? '<button type="button" class="af-export-sync-btn" id="afCatalogRefreshBtn" title="Sync Series">↻ Sync</button>' : ''}
             ${isInline ? '' : '<button type="button" class="af-export-close-btn" id="afExportCloseBtn" aria-label="Close Export Studio">&times;</button>'}
           </div>
         </div>
 
         ${showCatalogSelector ? `
         <div class="af-export-admin-selector" id="afExportCatalogSelector">
-          <div class="af-export-field">
-            <label for="afCatalogSeriesSearch">Search Series</label>
-            <input type="search" id="afCatalogSeriesSearch" class="af-export-input" placeholder="Search series title..." />
-          </div>
           <div class="af-export-field">
             <label for="afCatalogSeriesSelect">${seriesLabel}</label>
             <select id="afCatalogSeriesSelect" class="af-export-select">
@@ -1155,41 +1517,43 @@
         ` : ''}
 
         <div class="af-export-grid">
-          <!-- LEFT COLUMN: SERIES & EPISODE DETAILS + BRANDED PREVIEW -->
+          <!-- 1. SERIES DETAILS CARD (Uncropped 3:4 Cover + Gold Pill + Title + Meta) -->
+          <div class="af-export-ep-card">
+            <div class="af-export-poster-wrap">
+              <img id="afExportEpThumb" class="af-export-ep-thumb" crossorigin="anonymous" src="" alt="Series poster" />
+              <span class="af-export-poster-brand">AFRISTORY</span>
+              <span class="af-export-poster-ep-badge" id="afExportPosterBadge">EPISODE 01</span>
+            </div>
+            <div class="af-export-ep-meta">
+              <span class="af-export-ep-series">SERIES DETAILS</span>
+              <h3 class="af-export-ep-title" id="afExportSeriesTitle">Select an episode</h3>
+              <div class="af-export-ep-divider"></div>
+              <div class="af-export-ep-sub">
+                <span class="af-export-meta-pill">
+                  <span class="af-export-meta-icon">▶</span>
+                  <span id="afExportEpNumber">Episode: 01</span>
+                </span>
+                <span class="af-export-meta-sep">|</span>
+                <span class="af-export-meta-pill">
+                  <span class="af-export-meta-icon">◫</span>
+                  <span id="afExportDuration">Duration: 00:00</span>
+                </span>
+              </div>
+              <p class="af-export-ep-synopsis" id="afExportEpSynopsis">
+                Select a series and episode to preview your AFRISTORY branded video export.
+              </p>
+            </div>
+          </div>
+
+          <!-- 2. BRANDED EXPORT PREVIEW & AI HOOK SCENE CARDS -->
           <div class="af-export-panel">
-            <div class="af-export-section-title">
-              <span>Series &amp; Episode Details</span>
-              <span id="afExportRoleBadge" style="font-size:0.68rem;color:#9fb0c7;">CREATOR ACCESS</span>
-            </div>
-
-            <div class="af-export-ep-card">
-              <div class="af-export-poster-wrap">
-                <img id="afExportEpThumb" class="af-export-ep-thumb" crossorigin="anonymous" src="" alt="Episode poster" />
-                <span class="af-export-poster-brand">AFRISTORY</span>
-                <span class="af-export-poster-ep-badge" id="afExportPosterBadge">EP 01</span>
-              </div>
-              <div class="af-export-ep-meta">
-                <span class="af-export-ep-series" id="afExportSeriesTitle">AFRISTORY ORIGINAL</span>
-                <h3 class="af-export-ep-title" id="afExportEpisodeTitle">Select an episode</h3>
-                <div class="af-export-ep-divider"></div>
-                <div class="af-export-ep-sub">
-                  <span id="afExportEpNumber">Episode —</span>
-                  <span id="afExportDuration">⏱ 00:00</span>
-                  <span id="afExportCreatorName">Creator: —</span>
-                </div>
-                <p class="af-export-ep-synopsis" id="afExportEpSynopsis">
-                  Select a series and episode to preview AFRISTORY watermark safe-area placement, animated brand cards, and AI highlight scenes.
-                </p>
-              </div>
-            </div>
-
             <div class="af-export-section-title">
               <span>Branded Export Preview</span>
               <div class="af-export-preview-tabs">
-                <button type="button" class="af-export-tab-btn is-active" data-preview-mode="branded">Branded Overlay</button>
+                <button type="button" class="af-export-tab-btn is-active" data-preview-mode="branded">Episode Title</button>
+                <button type="button" class="af-export-tab-btn" data-preview-mode="intro">Opening Animation</button>
+                <button type="button" class="af-export-tab-btn" data-preview-mode="outro">Closing Screen</button>
                 <button type="button" class="af-export-tab-btn" data-preview-mode="original">Original Video</button>
-                <button type="button" class="af-export-tab-btn" data-preview-mode="intro">Opening Card</button>
-                <button type="button" class="af-export-tab-btn" data-preview-mode="outro">End Screen</button>
               </div>
             </div>
 
@@ -1199,125 +1563,196 @@
             </div>
 
             <div class="af-export-preview-caption">
-              <span id="afExportPreviewHint">Live preview showing permanent AFRISTORY watermark &amp; episode card.</span>
-              <span>Zero temp files stored</span>
+              <span id="afExportPreviewHint">Live preview showing AFRISTORY watermark &amp; diagonal gold episode banner.</span>
+              <span id="afExportRoleBadge" style="color:#f5cf5b;font-weight:700;">CREATOR ACCESS</span>
+            </div>
+
+            <!-- AI HOOK SCENE DETECTOR (4 Framed Cards) -->
+            <div class="af-export-ai-box">
+              <div id="afExportAiStatus">AI Scene Analyzer scans peak dramatic scenes &amp; timestamps automatically.</div>
+              <div class="af-export-candidates" id="afExportAiCandidates"></div>
             </div>
           </div>
 
-          <!-- RIGHT COLUMN: EXPORT OPTIONS, AI SCENE HIGHLIGHTS & ACTION -->
+          <!-- 3. EXPORT OPTIONS CARD (Matches Mockup 1000152591_4) -->
           <div class="af-export-panel">
-            <div class="af-export-section-title">
-              <span>Export Options</span>
-              <span class="af-export-recommended-pill">★ Recommended: 1080p Full HD</span>
+            <div class="af-export-options-header">
+              <div class="af-export-options-title-group">
+                <div class="af-export-options-gear" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3>Export Options</h3>
+                  <p>Choose your preferred export features</p>
+                </div>
+              </div>
+
+              <div class="af-export-recommended-pill">
+                <span class="af-export-rec-check">✓</span>
+                <span class="af-export-rec-text">
+                  <strong>Branded Export</strong>
+                  <small>(Recommended)</small>
+                </span>
+              </div>
             </div>
 
+            <div class="af-export-toggle-list">
+              <!-- Toggle 1: Add Opening Animation -->
+              <div class="af-export-toggle-row" id="afExportIntroRow">
+                <div class="af-export-toggle-left">
+                  <div class="af-export-opt-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4zm-8 11.5v-5l4.5 2.5-4.5 2.5z"/>
+                    </svg>
+                  </div>
+                  <div class="af-export-toggle-info">
+                    <strong>Add Opening Animation</strong>
+                    <span>Show AFRISTORY brand intro</span>
+                  </div>
+                </div>
+                <label class="af-export-switch" aria-label="Add Opening Animation">
+                  <input type="checkbox" id="afExportIntroToggle" checked />
+                  <span class="af-export-switch-slider"></span>
+                </label>
+              </div>
+
+              <!-- Toggle 2: Add Closing Screen -->
+              <div class="af-export-toggle-row" id="afExportOutroRow">
+                <div class="af-export-toggle-left">
+                  <div class="af-export-opt-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+                    </svg>
+                  </div>
+                  <div class="af-export-toggle-info">
+                    <strong>Add Closing Screen</strong>
+                    <span>Encourage viewers to watch more</span>
+                  </div>
+                </div>
+                <label class="af-export-switch" aria-label="Add Closing Screen">
+                  <input type="checkbox" id="afExportOutroToggle" checked />
+                  <span class="af-export-switch-slider"></span>
+                </label>
+              </div>
+
+              <!-- Toggle 3: Keep Watermark -->
+              <div class="af-export-toggle-row" id="afExportWatermarkRow">
+                <div class="af-export-toggle-left">
+                  <div class="af-export-opt-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/>
+                    </svg>
+                  </div>
+                  <div class="af-export-toggle-info">
+                    <strong>Keep Watermark</strong>
+                    <span>AFRISTORY logo on video</span>
+                  </div>
+                </div>
+                <label class="af-export-switch" aria-label="Keep Watermark">
+                  <input type="checkbox" id="afExportWatermarkToggle" checked />
+                  <span class="af-export-switch-slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Resolution & Aspect Ratio Controls -->
             <div class="af-export-specs-grid">
               <div class="af-export-spec-item">
                 <span class="af-export-spec-label">Export Resolution</span>
                 <select id="afExportResolutionSelect" class="af-export-select" style="height:34px;padding:4px 8px;margin-top:4px;font-size:0.8rem;">
-                  <option value="1080p" selected>1080p Full HD (Recommended)</option>
-                  <option value="720p">720p HD (Fast Mobile)</option>
+                  <option value="1080p" selected>1080p Full HD</option>
+                  <option value="720p">720p HD (Fast)</option>
                 </select>
               </div>
               <div class="af-export-spec-item">
-                <span class="af-export-spec-label">Orientation &amp; Framing</span>
+                <span class="af-export-spec-label">Aspect Ratio</span>
                 <select id="afExportOrientationSelect" class="af-export-select" style="height:34px;padding:4px 8px;margin-top:4px;font-size:0.8rem;">
-                  <option value="auto" selected>Auto-Match Source (9:16 / 16:9)</option>
-                  <option value="portrait">Vertical Portrait (9:16)</option>
-                  <option value="landscape">Widescreen Landscape (16:9)</option>
+                  <option value="auto" selected>Auto (9:16 / 16:9)</option>
+                  <option value="portrait">9:16 Portrait</option>
+                  <option value="landscape">16:9 Landscape</option>
                 </select>
               </div>
-              <div class="af-export-spec-item">
-                <span class="af-export-spec-label">Format &amp; Codecs</span>
-                <span class="af-export-spec-val">MP4 (H.264 + AAC)</span>
-              </div>
-              <div class="af-export-spec-item">
-                <span class="af-export-spec-label">AFRISTORY Watermark</span>
-                <span class="af-export-spec-val is-gold">Safe-Corner • afristory.live</span>
-              </div>
             </div>
-
-            <div class="af-export-toggle-row" id="afExportIntroRow">
-              <div class="af-export-toggle-info">
-                <strong>Animated AFRISTORY Opening (2.5s)</strong>
-                <span>Include cinematic brand title card before episode starts</span>
-              </div>
-              <label class="af-export-switch" aria-label="Toggle Opening Card">
-                <input type="checkbox" id="afExportIntroToggle" checked />
-                <span class="af-export-switch-slider"></span>
-              </label>
-            </div>
-
-            <!-- AI HIGHLIGHT SCENE DETECTOR -->
-            <div class="af-export-ai-box">
-              <div id="afExportAiStatus">AI Scene Analyzer scans peak visual drama &amp; hook frames automatically.</div>
-              <div class="af-export-candidates" id="afExportAiCandidates" style="margin-top:8px;"></div>
-            </div>
-
-            <div class="af-export-ready-card">
-              <div class="af-export-ready-left">
-                <span class="af-export-ready-check">✓</span>
-                <div>
-                  <strong style="display:block;font-size:0.84rem;color:#ffffff;">Export Ready</strong>
-                  <span id="afExportReadySpecText" style="font-size:0.74rem;color:#9fb0c7;">1080p MP4 • Permanent Watermark + End Screen</span>
-                </div>
-              </div>
-              <span style="font-size:0.74rem;font-weight:700;color:#f3d066;">H.264 / AAC</span>
-            </div>
-
-            <button type="button" class="af-export-primary-btn" id="afExportStartBtn" disabled>
-              EXPORT EPISODE
-            </button>
-
-            <!-- PROCESSING STATUS -->
-            <div class="af-export-progress-box" id="afExportProgressBox">
-              <div class="af-export-status-line">
-                <span id="afExportStatusLabel">Export preparation</span>
-                <span id="afExportStatusPct"></span>
-              </div>
-              <div class="af-export-bar-track">
-                <div class="af-export-bar-fill is-indeterminate" id="afExportBarFill"></div>
-              </div>
-              <div class="af-export-steps-list">
-                <div class="af-export-step-item" data-step="prep">• Export preparation</div>
-                <div class="af-export-step-item" data-step="loading">• Video loading</div>
-                <div class="af-export-step-item" data-step="branding">• Branding application</div>
-                <div class="af-export-step-item" data-step="encoding">• Encoding MP4</div>
-                <div class="af-export-step-item" data-step="finalizing">• Finalizing MP4</div>
-              </div>
-            </div>
-
-            <!-- ALERTS -->
-            <div class="af-export-alert" id="afExportAlertBox">
-              <span id="afExportAlertText"></span>
-              <button type="button" class="af-export-retry-btn" id="afExportRetryBtn" style="display:none;">Retry Export</button>
-            </div>
-
-            <!-- DELIVERY ACTIONS -->
-            <div class="af-export-delivery-box" id="afExportDeliveryBox">
-              <strong style="font-size:0.86rem;color:#bbf7d0;">Genuine Branded MP4 Ready</strong>
-              <div class="af-export-delivery-actions">
-                <button type="button" class="af-export-action-btn is-save" id="afExportSaveBtn">
-                  Save Video to Device
-                </button>
-                <button type="button" class="af-export-action-btn is-share" id="afExportShareBtn">
-                  Share Video
-                </button>
-              </div>
-              <p class="af-export-share-note" id="afExportShareNote">
-                Upload directly to TikTok, YouTube Shorts, Instagram Reels, or Facebook Reels.
-              </p>
-            </div>
-
-            ${isInline ? '' : `
-            <button type="button" class="af-export-secondary-close-btn" id="afExportBottomCloseBtn">
-              Close Export Studio
-            </button>
-            `}
           </div>
+
+          <!-- 4. EXPORT READY BAR -->
+          <div class="af-export-ready-card">
+            <div class="af-export-ready-left">
+              <span class="af-export-ready-check">✓</span>
+              <div class="af-export-ready-copy">
+                <strong>Export Ready</strong>
+                <span id="afExportReadySpecText">Your video will be processed with premium branding.</span>
+              </div>
+            </div>
+            <div class="af-export-ready-divider"></div>
+            <div class="af-export-ready-eta">
+              <span class="af-export-ready-clock" aria-hidden="true">🕒</span>
+              <div>
+                <small>Estimated Time</small>
+                <strong id="afExportEstimatedTime">~ 1–3 mins</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- PROCESSING STATUS -->
+          <div class="af-export-progress-box" id="afExportProgressBox">
+            <div class="af-export-status-line">
+              <span id="afExportStatusLabel">Export preparation</span>
+              <span id="afExportStatusPct"></span>
+            </div>
+            <div class="af-export-bar-track">
+              <div class="af-export-bar-fill is-indeterminate" id="afExportBarFill"></div>
+            </div>
+            <div class="af-export-steps-list">
+              <div class="af-export-step-item" data-step="prep">• Export preparation</div>
+              <div class="af-export-step-item" data-step="loading">• Video loading</div>
+              <div class="af-export-step-item" data-step="branding">• Branding application</div>
+              <div class="af-export-step-item" data-step="encoding">• Encoding MP4</div>
+              <div class="af-export-step-item" data-step="finalizing">• Finalizing MP4</div>
+            </div>
+          </div>
+
+          <!-- ALERTS -->
+          <div class="af-export-alert" id="afExportAlertBox">
+            <span id="afExportAlertText"></span>
+            <button type="button" class="af-export-retry-btn" id="afExportRetryBtn" style="display:none;">Retry Export</button>
+          </div>
+
+          <!-- COMPLETED DELIVERY ACTIONS -->
+          <div class="af-export-delivery-box" id="afExportDeliveryBox">
+            <strong style="font-size:0.88rem;color:#bbf7d0;">Genuine Branded MP4 Ready</strong>
+            <div class="af-export-delivery-actions">
+              <button type="button" class="af-export-action-btn is-save" id="afExportSaveBtn">
+                Save Video to Device
+              </button>
+              <button type="button" class="af-export-action-btn is-share" id="afExportShareBtn">
+                Share Video
+              </button>
+            </div>
+            <p class="af-export-share-note" id="afExportShareNote">
+              Upload directly to TikTok, YouTube Shorts, Instagram Reels, or Facebook Reels.
+            </p>
+          </div>
+
+          <!-- 5. START EXPORT & CLOSE CTA BUTTONS -->
+          <button type="button" class="af-export-primary-btn" id="afExportStartBtn" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M13.13 22.19L11.5 18.36C13.07 17.78 14.54 17 15.9 16.09L13.13 22.19M5.64 12.5L1.81 10.87L7.91 8.1C7 9.46 6.22 10.93 5.64 12.5M21.61 2.39C21.61 2.39 16.66 .269 11 5.93C8.81 8.12 7.5 10.53 6.65 12.64C6.37 13.39 6.56 14.21 7.11 14.77L9.24 16.89C9.79 17.45 10.61 17.63 11.36 17.35C13.5 16.53 15.88 15.19 18.07 13C23.73 7.34 21.61 2.39 21.61 2.39M14.54 9.46C13.76 8.68 13.76 7.41 14.54 6.63S16.59 5.85 17.37 6.63C18.14 7.41 18.15 8.68 17.37 9.46C16.59 10.24 15.32 10.24 14.54 9.46M8.88 16.53L7.47 15.12L8.88 16.53M6.24 22L9.88 18.36C9.54 18.27 9.21 18.12 8.91 17.91L4.83 22H6.24M2 22H3.41L8.18 17.24L6.76 15.83L2 20.59V22M2 19.17L6.09 15.09C5.88 14.79 5.73 14.47 5.64 14.12L2 17.76V19.17Z"/>
+            </svg>
+            <span>Start Export</span>
+          </button>
+
+          ${isInline ? '' : `
+          <button type="button" class="af-export-secondary-close-btn" id="afExportBottomCloseBtn">
+            <span>←</span>
+            <span>Close</span>
+          </button>
+          `}
         </div>
 
-        <!-- EXPORT ACTIVITY MANAGEMENT -->
+        <!-- EXPORT ACTIVITY HISTORY -->
         <div class="af-export-history-wrap">
           <div class="af-export-history-card">
             <div class="af-export-section-title">
@@ -1400,11 +1835,11 @@
       const tickIntro = (now) => {
         if (!state.isOpen || state.previewMode !== 'intro') return;
         const elapsed = ((now - state.previewAnimStart) / 1000) % INTRO_DURATION_SEC;
-        renderBrandedIntroFrame(ctx, w, h, elapsed / INTRO_DURATION_SEC, ep);
+        renderBrandedIntroFrame(ctx, w, h, elapsed / INTRO_DURATION_SEC);
         state.previewRafId = requestAnimationFrame(tickIntro);
       };
       state.previewRafId = requestAnimationFrame(tickIntro);
-      if (hint) hint.textContent = 'Live animated 2.5s AFRISTORY opening card.';
+      if (hint) hint.textContent = 'Live animated 2.5s AFRISTORY opening animation.';
       return;
     }
 
@@ -1417,7 +1852,7 @@
         state.previewRafId = requestAnimationFrame(tickOutro);
       };
       state.previewRafId = requestAnimationFrame(tickOutro);
-      if (hint) hint.textContent = 'Live animated 3.5s AFRISTORY end screen included on all exports.';
+      if (hint) hint.textContent = 'Live animated 3.5s AFRISTORY savannah sunset closing screen.';
       return;
     }
 
@@ -1434,7 +1869,7 @@
     } catch (_) {}
 
     renderMainVideoOverlays(ctx, w, h, 1.5, ep);
-    if (hint) hint.textContent = 'Live preview showing safe-corner AFRISTORY watermark & episode lower-third.';
+    if (hint) hint.textContent = 'Live preview showing AFRISTORY watermark & diagonal gold episode banner.';
   }
 
   function populateEpisodeUI(episode, permissions) {
@@ -1442,31 +1877,27 @@
     state.permissions = Object.assign({ role: 'creator', canToggleIntro: true }, permissions || {});
 
     const seriesTitleEl = document.getElementById('afExportSeriesTitle');
-    const epTitleEl = document.getElementById('afExportEpisodeTitle');
     const epNumEl = document.getElementById('afExportEpNumber');
     const posterBadgeEl = document.getElementById('afExportPosterBadge');
-    const creatorEl = document.getElementById('afExportCreatorName');
     const durationEl = document.getElementById('afExportDuration');
+    const etaEl = document.getElementById('afExportEstimatedTime');
     const synopsisEl = document.getElementById('afExportEpSynopsis');
     const thumbEl = document.getElementById('afExportEpThumb');
     const roleBadge = document.getElementById('afExportRoleBadge');
     const startBtn = document.getElementById('afExportStartBtn');
     const videoEl = document.getElementById('afExportPreviewVideo');
 
-    const fallbackCreatorName = state.creatorProfile?.brandName || 'Authorized Creator';
-    const seriesTitle = (episode.series && episode.series.title) || 'AFRISTORY ORIGINAL';
-    const creatorName = (episode.creator && episode.creator.name) || fallbackCreatorName;
+    const seriesTitle = (episode.series && episode.series.title) || episode.title || 'AFRISTORY Original';
     const epNumPadded = String(episode.episodeNumber || 1).padStart(2, '0');
 
     if (seriesTitleEl) seriesTitleEl.textContent = seriesTitle;
-    if (epTitleEl) epTitleEl.textContent = episode.title || 'Untitled Episode';
-    if (epNumEl) epNumEl.textContent = `Episode ${epNumPadded}`;
-    if (posterBadgeEl) posterBadgeEl.textContent = `EP ${epNumPadded}`;
-    if (creatorEl) creatorEl.textContent = `Creator: ${creatorName}`;
-    if (durationEl) durationEl.textContent = `⏱ ${formatDuration(episode.duration)}`;
+    if (epNumEl) epNumEl.textContent = `Episode: ${epNumPadded}`;
+    if (posterBadgeEl) posterBadgeEl.textContent = `EPISODE ${epNumPadded}`;
+    if (durationEl) durationEl.textContent = `Duration: ${formatDuration(episode.duration)}`;
+    if (etaEl) etaEl.textContent = estimateExportTimeLabel(episode.duration);
     if (synopsisEl) {
       synopsisEl.textContent = episode.description || episode.synopsis || episode.series?.description ||
-        'Ready for branded MP4 export with safe-corner AFRISTORY watermark and animated closing card.';
+        'Ready for branded MP4 export with AFRISTORY watermark, episode banner, and closing screen.';
     }
     if (roleBadge) roleBadge.textContent = `${String(state.permissions.role || 'creator').toUpperCase()} ACCESS`;
 
@@ -1476,7 +1907,7 @@
         thumbEl.removeAttribute('src');
         renderPreviewCanvas();
       };
-      const thumbSrc = episode.thumbnailUrl || episode.series?.coverImage || '';
+      const thumbSrc = episode.series?.coverImage || episode.thumbnailUrl || '';
       if (thumbSrc) thumbEl.src = thumbSrc;
     }
 
@@ -1568,11 +1999,15 @@
     const resSelect = document.getElementById('afExportResolutionSelect');
     const orientSelect = document.getElementById('afExportOrientationSelect');
     const introToggle = document.getElementById('afExportIntroToggle');
+    const outroToggle = document.getElementById('afExportOutroToggle');
+    const watermarkToggle = document.getElementById('afExportWatermarkToggle');
     const startBtn = document.getElementById('afExportStartBtn');
 
     state.resolution = resSelect ? resSelect.value : '1080p';
     state.orientationMode = orientSelect ? orientSelect.value : 'auto';
     state.includeIntro = introToggle ? Boolean(introToggle.checked) : true;
+    state.includeOutro = outroToggle ? Boolean(outroToggle.checked) : true;
+    state.keepWatermark = watermarkToggle ? Boolean(watermarkToggle.checked) : true;
     state.isProcessing = true;
     state.abortController = new AbortController();
 
@@ -1590,7 +2025,9 @@
           episodeId: epId,
           resolution: state.resolution,
           orientation: state.orientationMode,
-          includeIntro: state.includeIntro
+          includeIntro: state.includeIntro,
+          includeOutro: state.includeOutro,
+          keepWatermark: state.keepWatermark
         })
       });
 
@@ -1609,6 +2046,7 @@
           resolution: state.resolution,
           orientationMode: state.orientationMode,
           includeIntro: state.includeIntro,
+          includeOutro: state.includeOutro,
           sourceUrl,
           fallbackStreamUrl,
           signal: state.abortController.signal
@@ -1709,7 +2147,7 @@
     }
 
     if (shareNote) {
-      shareNote.style.color = '#f3d066';
+      shareNote.style.color = '#f5cf5b';
       shareNote.textContent = 'Direct file sharing is not supported on this browser. Click "Save Video to Device" to download the MP4 and upload it directly to TikTok or YouTube Shorts.';
     }
   }
@@ -1788,18 +2226,6 @@
     }
   }
 
-  function updateReadySpecSummary() {
-    const resEl = document.getElementById('afExportResolutionSelect');
-    const orientEl = document.getElementById('afExportOrientationSelect');
-    const specText = document.getElementById('afExportReadySpecText');
-    if (!specText) return;
-    const resVal = resEl ? resEl.value : '1080p';
-    const orientVal = orientEl
-      ? (orientEl.value === 'portrait' ? '9:16 Vertical' : orientEl.value === 'landscape' ? '16:9 Widescreen' : 'Native Aspect')
-      : 'Native Aspect';
-    specText.textContent = `${resVal} MP4 • ${orientVal} • Safe Watermark + End Screen`;
-  }
-
   function bindStudioEvents() {
     const closeBtn = document.getElementById('afExportCloseBtn');
     if (closeBtn) closeBtn.addEventListener('click', closeStudioModal);
@@ -1816,16 +2242,32 @@
       });
     });
 
-    const resSelect = document.getElementById('afExportResolutionSelect');
-    if (resSelect) {
-      resSelect.addEventListener('change', updateReadySpecSummary);
+    const introToggle = document.getElementById('afExportIntroToggle');
+    if (introToggle) {
+      introToggle.addEventListener('change', () => {
+        state.includeIntro = Boolean(introToggle.checked);
+      });
+    }
+
+    const outroToggle = document.getElementById('afExportOutroToggle');
+    if (outroToggle) {
+      outroToggle.addEventListener('change', () => {
+        state.includeOutro = Boolean(outroToggle.checked);
+      });
+    }
+
+    const watermarkToggle = document.getElementById('afExportWatermarkToggle');
+    if (watermarkToggle) {
+      watermarkToggle.addEventListener('change', () => {
+        state.keepWatermark = Boolean(watermarkToggle.checked);
+        renderPreviewCanvas();
+      });
     }
 
     const orientSelect = document.getElementById('afExportOrientationSelect');
     if (orientSelect) {
       orientSelect.addEventListener('change', () => {
         state.orientationMode = orientSelect.value;
-        updateReadySpecSummary();
         renderPreviewCanvas();
       });
     }
@@ -1868,19 +2310,8 @@
       });
     }
 
-    const searchInput = document.getElementById('afCatalogSeriesSearch');
     const seriesSelect = document.getElementById('afCatalogSeriesSelect');
     const episodeSelect = document.getElementById('afCatalogEpisodeSelect');
-
-    if (searchInput && seriesSelect) {
-      searchInput.addEventListener('input', () => {
-        const q = searchInput.value.trim().toLowerCase();
-        const filtered = getActiveSeriesList().filter((s) =>
-          String(s.title || '').toLowerCase().includes(q)
-        );
-        renderCatalogSeriesOptions(filtered);
-      });
-    }
 
     if (seriesSelect && episodeSelect) {
       seriesSelect.addEventListener('change', async () => {
@@ -1979,12 +2410,13 @@
   });
 
   /* ------------------------------------------------------------------------
-     13. PUBLIC API & AUTOMATIC app.html INTEGRATION
+     13. PUBLIC API & AUTOMATIC INTEGRATION
      ------------------------------------------------------------------------ */
   const ExportStudioAPI = {
     async open(episodeId) {
       ensureStudioStyles();
-      state.studioMode = 'creator';
+      const isAdminPage = /admin/i.test(window.location.pathname || '');
+      state.studioMode = isAdminPage ? 'admin' : 'creator';
 
       let overlay = document.getElementById('afExportModalOverlay');
       if (!overlay) {
@@ -1994,7 +2426,7 @@
         overlay.innerHTML = buildStudioMarkup({
           isInline: false,
           showCatalogSelector: true,
-          catalogMode: 'creator'
+          catalogMode: state.studioMode
         });
         overlay.addEventListener('click', (e) => {
           if (e.target === overlay) closeStudioModal();
@@ -2012,12 +2444,19 @@
       }
 
       try {
-        const { series } = await fetchCreatorCatalog();
-        const preselectSeriesId = state.currentEpisode?.series?.id || state.currentEpisode?.series?._id || (series[0]?._id || series[0]?.id || null);
-        renderCatalogSeriesOptions(series, preselectSeriesId);
+        if (state.studioMode === 'admin') {
+          const data = await apiRequest('/api/export/admin/catalog');
+          state.adminSeriesList = Array.isArray(data.series) ? data.series : [];
+          const preselectSeriesId = state.currentEpisode?.series?.id || state.currentEpisode?.series?._id || (state.adminSeriesList[0]?.id || null);
+          renderCatalogSeriesOptions(state.adminSeriesList, preselectSeriesId);
+        } else {
+          const { series } = await fetchCreatorCatalog();
+          const preselectSeriesId = state.currentEpisode?.series?.id || state.currentEpisode?.series?._id || (series[0]?._id || series[0]?.id || null);
+          renderCatalogSeriesOptions(series, preselectSeriesId);
+        }
       } catch (err) {
         if (!episodeId) {
-          showAlert('error', err.message || 'Could not load your creator series.', false);
+          showAlert('error', err.message || 'Could not load series catalog.', false);
         }
       }
     },
