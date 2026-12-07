@@ -163,6 +163,8 @@
         .btn-danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
         .btn-primary { background: var(--primary); color: #111; border: 1px solid var(--primary); padding: 10px 20px; }
         .btn-primary:hover:not(:disabled) { background: #b8860b; border-color: #b8860b; }
+        .btn-gold-outline { background: rgba(212, 160, 23, 0.14); color: var(--primary-bright); border: 1px solid rgba(212, 160, 23, 0.45); }
+        .btn-gold-outline:hover:not(:disabled) { background: var(--primary); color: #111; }
         
         .badge { padding: 5px 10px; border-radius: 12px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; display: inline-block; white-space: nowrap; }
         .badge-pending { background: rgba(212, 160, 23, 0.15); color: var(--primary); border: 1px solid rgba(212, 160, 23, 0.5); }
@@ -170,13 +172,13 @@
         .badge-suspended { background: rgba(231, 76, 60, 0.15); color: var(--danger); border: 1px solid rgba(231, 76, 60, 0.5); }
         
         .empty-state { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; border: 1px dashed #333; border-radius: 8px; }
-        .action-cell { display: flex; gap: 8px; align-items: center; }
+        .action-cell { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
         .health-summary, .muted-copy { color: var(--muted); margin: 12px 0 20px; }
         .preview-box { padding: 16px; margin: 12px 0 20px; background: #101014; border: 1px solid var(--border); border-radius: 8px; line-height: 1.6; }
         .table-controls { display: flex; gap: 12px; align-items: center; justify-content: flex-end; color: var(--muted); margin: -12px 0 28px; }
-        .btn:not(.btn-primary):not(.btn-success):not(.btn-danger) { color: var(--text); background: #28282d; border: 1px solid #444; }
+        .btn:not(.btn-primary):not(.btn-success):not(.btn-danger):not(.btn-gold-outline) { color: var(--text); background: #28282d; border: 1px solid #444; }
 
-        /* Admin Export Studio Card */
+        /* Admin Export Studio Card & Modal Layering */
         .admin-export-card {
             background: linear-gradient(145deg, #1b1a16 0%, #16161b 100%);
             border: 1px solid rgba(212, 160, 23, 0.42);
@@ -214,10 +216,15 @@
             gap: 14px;
             align-items: end;
         }
-        @media (max-width: 800px) {
+        @media (max-width: 900px) {
             .admin-export-controls {
                 grid-template-columns: 1fr;
             }
+        }
+
+        /* Ensure Export Studio Modal always renders above Admin Sidebar (1000) & Mobile Header (998) */
+        .af-export-modal-overlay {
+            z-index: 2000 !important;
         }
 
         /* Initial Loader */
@@ -349,7 +356,7 @@
                 <div class="admin-export-header">
                     <div>
                         <h3>AFRISTORY Export Studio</h3>
-                        <p style="margin:4px 0 0; color:var(--muted); font-size:13px;">Export any published episode as a branded MP4 with the <strong>afristory.live</strong> watermark, end-card, and optional Admin branded opening intro.</p>
+                        <p style="margin:4px 0 0; color:var(--muted); font-size:13px;">Render 720p HD or 1080p Full HD branded MP4 exports directly in your browser with the <strong>afristory.live</strong> watermark, episode lower-third card, branded end-card, and optional Admin opening intro.</p>
                     </div>
                     <span class="admin-export-badge">Admin Studio • Intro Unlocked</span>
                 </div>
@@ -367,7 +374,8 @@
                         </select>
                     </div>
                     <div class="action-cell">
-                        <button id="admin-launch-export-btn" class="btn btn-primary" type="button" disabled>Open Export Studio</button>
+                        <button id="admin-launch-export-btn" class="btn btn-primary" type="button" disabled>Export Selected Episode</button>
+                        <button id="admin-open-studio-direct-btn" class="btn btn-gold-outline" type="button" title="Open Export Studio directly">Open Studio</button>
                         <button id="admin-refresh-export-btn" class="btn" type="button" title="Refresh catalog and export logs">Refresh</button>
                     </div>
                 </div>
@@ -593,7 +601,7 @@
     <script>
         function toggleSidebar() {
             const sidebar = document.getElementById('admin-sidebar');
-            sidebar.classList.toggle('open');
+            sidebar?.classList.toggle('open');
         }
 
         function switchTab(tabId, triggerEl) {
@@ -604,7 +612,7 @@
             if (triggerEl) triggerEl.classList.add('active');
 
             if (window.innerWidth <= 800) {
-                document.getElementById('admin-sidebar').classList.remove('open');
+                document.getElementById('admin-sidebar')?.classList.remove('open');
             }
         }
 
@@ -626,8 +634,32 @@
                     localStorage.getItem('authToken') ||
                     localStorage.getItem('afristory_token') ||
                     localStorage.getItem('adminToken') ||
+                    sessionStorage.getItem('token') ||
+                    sessionStorage.getItem('adminToken') ||
                     '';
                 return token ? { Authorization: 'Bearer ' + token } : {};
+            }
+
+            function getExportStudioInstance() {
+                return window.AfristoryExportStudio || window.AfriStoryExportStudio || null;
+            }
+
+            function openExportStudioSafely(episodeId) {
+                const studio = getExportStudioInstance();
+                if (studio && typeof studio.open === 'function') {
+                    studio.open(episodeId || undefined);
+                    return;
+                }
+                if (window.Swal) {
+                    Swal.fire({
+                        icon: 'info',
+                        title: 'Export Studio Initializing',
+                        text: 'Please wait a moment for the Export Studio module to finish loading, then try again.',
+                        background: '#18181d',
+                        color: '#f5f5f5',
+                        confirmButtonColor: '#d4a017'
+                    });
+                }
             }
 
             async function loadAdminExportCatalog() {
@@ -720,7 +752,9 @@
                 const seriesSelect = document.getElementById('admin-export-series-select');
                 const episodeSelect = document.getElementById('admin-export-episode-select');
                 const launchBtn = document.getElementById('admin-launch-export-btn');
+                const directBtn = document.getElementById('admin-open-studio-direct-btn');
                 const refreshBtn = document.getElementById('admin-refresh-export-btn');
+                const episodesTbody = document.getElementById('episodes-tbody');
 
                 seriesSelect?.addEventListener('change', () => {
                     const selectedId = seriesSelect.value;
@@ -747,25 +781,68 @@
 
                 launchBtn?.addEventListener('click', () => {
                     const epId = episodeSelect?.value;
-                    if (epId && window.AfristoryExportStudio) {
-                        window.AfristoryExportStudio.open(epId);
-                    }
+                    if (epId) openExportStudioSafely(epId);
+                });
+
+                directBtn?.addEventListener('click', () => {
+                    openExportStudioSafely(episodeSelect?.value || undefined);
                 });
 
                 refreshBtn?.addEventListener('click', () => {
                     window.loadAdminExportStudio();
                 });
 
-                // Support per-episode Export buttons inside #episodes-tbody
+                // Ensure every episode row in #episodes-tbody has an Export button aligned with Export Studio
+                function syncEpisodeTableExportButtons() {
+                    if (!episodesTbody) return;
+                    episodesTbody.querySelectorAll('tr').forEach((row) => {
+                        if (row.querySelector('[data-action="export-episode"], [data-export-episode]')) return;
+                        const epHolder = row.querySelector('[data-episode-id], [data-id]');
+                        const epId =
+                            row.getAttribute('data-episode-id') ||
+                            row.getAttribute('data-id') ||
+                            epHolder?.getAttribute('data-episode-id') ||
+                            epHolder?.getAttribute('data-id');
+                        if (!epId) return;
+
+                        const actionCell = row.querySelector('.action-cell') || row.lastElementChild;
+                        if (!actionCell) return;
+
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'btn btn-gold-outline';
+                        btn.setAttribute('data-action', 'export-episode');
+                        btn.setAttribute('data-episode-id', epId);
+                        btn.textContent = 'Export';
+                        actionCell.appendChild(btn);
+                    });
+                }
+
+                if (episodesTbody) {
+                    new MutationObserver(syncEpisodeTableExportButtons).observe(episodesTbody, {
+                        childList: true,
+                        subtree: true
+                    });
+                }
+
+                // Support per-episode Export buttons anywhere in Admin Portal
                 document.addEventListener('click', (event) => {
-                    const exportBtn = event.target.closest('[data-action="export-episode"]');
+                    const exportBtn = event.target.closest(
+                        '[data-action="export-episode"], [data-export-episode], [data-action="open-export-studio"]'
+                    );
                     if (!exportBtn) return;
                     event.preventDefault();
-                    const epId = exportBtn.getAttribute('data-episode-id') || exportBtn.dataset.episodeId;
-                    if (epId && window.AfristoryExportStudio) {
-                        window.AfristoryExportStudio.open(epId);
-                    }
+                    const epId =
+                        exportBtn.getAttribute('data-export-episode') ||
+                        exportBtn.getAttribute('data-episode-id') ||
+                        exportBtn.dataset.episodeId ||
+                        undefined;
+                    openExportStudioSafely(epId);
                 });
+
+                if (document.getElementById('content')?.classList.contains('active')) {
+                    window.loadAdminExportStudio();
+                }
             });
         })();
     </script>
