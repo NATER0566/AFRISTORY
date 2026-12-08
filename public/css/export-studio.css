@@ -143,7 +143,7 @@
 }
 
 /* ==========================================================================
-   2. CINEMATIC HEADER BANNER (Matches Mockup Top Banner)
+   2. CINEMATIC HEADER BANNER
    ========================================================================== */
 
 .af-export-header {
@@ -439,7 +439,6 @@
   border-radius: var(--af-exp-radius-lg);
 }
 
-/* Full uncropped container: never cuts off left, right, top, or bottom */
 .af-export-poster-wrap {
   position: relative;
   display: flex;
@@ -631,7 +630,6 @@
   border-color: var(--af-exp-gold);
 }
 
-/* Stage dynamically locks to --af-stage-ratio so there is NEVER empty black space */
 .af-export-stage {
   position: relative;
   display: block;
@@ -646,7 +644,6 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
-/* When portrait on wider screens, keep portrait stage sleek & full-bleed with zero black bars */
 .af-export-stage.is-portrait-stage {
   width: min(100%, 420px);
 }
@@ -673,7 +670,7 @@
 }
 
 /* ==========================================================================
-   7. AI HOOK / SCENE CANDIDATES
+   7. AI HOOK / SCENE CANDIDATES (ADAPTIVE TO VIDEO ASPECT RATIO)
    ========================================================================== */
 
 .af-export-ai-box {
@@ -705,7 +702,7 @@
   min-width: 0;
   padding: 0;
   overflow: hidden;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: var(--af-ai-card-ratio, 16 / 9);
   cursor: pointer;
   background: #02050b;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -728,30 +725,30 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center top;
 }
 
 .af-export-candidate-time {
   position: absolute;
-  bottom: 6px;
-  left: 6px;
-  max-width: calc(100% - 12px);
-  padding: 3px 7px;
+  bottom: 7px;
+  left: 7px;
+  max-width: calc(100% - 14px);
+  padding: 3px 8px;
   overflow: hidden;
   color: var(--af-exp-gold-bright);
-  font-size: 0.65rem;
+  font-size: 0.67rem;
   font-weight: 800;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  background: rgba(2, 5, 11, 0.88);
-  border: 1px solid rgba(242, 201, 76, 0.45);
-  border-radius: 5px;
+  background: rgba(2, 5, 11, 0.9);
+  border: 1px solid rgba(242, 201, 76, 0.5);
+  border-radius: 6px;
 }
 
 /* ==========================================================================
-   8. EXPORT OPTIONS & TOGGLES (Matches Mockup Export Options Card)
+   8. EXPORT OPTIONS & TOGGLES
    ========================================================================== */
 
 .af-export-options-header {
@@ -989,7 +986,7 @@
 }
 
 /* ==========================================================================
-   10. EXPORT READY BAR & PRIMARY / CLOSE BUTTONS (Matches Mockup Bottom)
+   10. EXPORT READY BAR & PRIMARY / CLOSE BUTTONS
    ========================================================================== */
 
 .af-export-ready-card {
@@ -1535,7 +1532,6 @@
     font-size: clamp(1.05rem, 5vw, 1.4rem);
   }
 
-  /* On portrait smartphones, both portrait and landscape stages fill 100% width with zero black bars */
   .af-export-stage,
   .af-export-stage.is-portrait-stage {
     width: 100%;
