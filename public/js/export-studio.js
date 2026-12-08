@@ -1,8 +1,9 @@
 /* ==========================================================================
    AFRISTORY CREATOR & ADMIN EXPORT STUDIO — BROWSER-SIDE BRANDED MP4 ENGINE
-   Matches AFRISTORY Cinematic Mockups (1000152591_4 & 1000152590_4)
-   Architecture: HTML5 Canvas + WebCodecs (H.264 + AAC) + mp4-muxer
-   Zero Server Rendering • Zero Duplicate Storage • Client-Side MP4 Delivery
+   Replicates AFRISTORY Cinematic Mockups (1000152591_5 & 1000152590_5)
+   • Full uncropped series cover image in top Series Details card ONLY
+   • Zero empty black sidebars in portrait, landscape, smartphone, or laptop
+   • Auto-playing live video preview + WebCodecs H.264/AAC MP4 export
    ========================================================================== */
 
 (function (global) {
@@ -54,14 +55,14 @@
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261207')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261207`;
+      if (!existingLink.href.includes('v=20261208')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261208`;
       }
       return;
     }
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `${EXPORT_CSS_HREF}?v=20261207`;
+    link.href = `${EXPORT_CSS_HREF}?v=20261208`;
     document.head.appendChild(link);
   }
 
@@ -186,9 +187,7 @@
         state.creatorSeriesList = catalogRes.series;
         return { creator: state.creatorProfile, series: state.creatorSeriesList };
       }
-    } catch (_) {
-      // Fallback to standard creator endpoints
-    }
+    } catch (_) {}
 
     const creatorProfile = await apiRequest('/api/creators/me/profile');
     const creator = creatorProfile?.creator || creatorProfile;
@@ -297,7 +296,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. RESOLUTION, ORIENTATION & ZERO-STRETCH FRAMING CALCULATOR
+     4. RESOLUTION, ORIENTATION & FULL-FILL FRAMING CALCULATOR
      ------------------------------------------------------------------------ */
   function computeTargetDimensions(srcWidth, srcHeight, preset, orientationMode = 'auto') {
     const w = Number(srcWidth) || 1280;
@@ -329,39 +328,19 @@
     return { width: outW, height: outH, isPortrait };
   }
 
-  function drawMediaFitted(ctx, media, srcW, srcH, dstW, dstH) {
+  /* Fills the entire destination frame cleanly with zero black bars */
+  function drawMediaCoverFilled(ctx, media, srcW, srcH, dstW, dstH) {
     if (!media || !srcW || !srcH) return;
-    const srcAspect = srcW / srcH;
-    const dstAspect = dstW / dstH;
-
-    if (Math.abs(srcAspect - dstAspect) < 0.02) {
-      ctx.drawImage(media, 0, 0, dstW, dstH);
-      return;
-    }
-
-    ctx.save();
     const coverScale = Math.max(dstW / srcW, dstH / srcH);
-    const bgW = srcW * coverScale;
-    const bgH = srcH * coverScale;
-    ctx.filter = 'blur(22px) brightness(0.34)';
-    ctx.drawImage(media, (dstW - bgW) * 0.5, (dstH - bgH) * 0.5, bgW, bgH);
-    ctx.restore();
-
-    const containScale = Math.min(dstW / srcW, dstH / srcH);
-    const fgW = srcW * containScale;
-    const fgH = srcH * containScale;
-    const fgX = (dstW - fgW) * 0.5;
-    const fgY = (dstH - fgH) * 0.5;
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 24;
-    ctx.drawImage(media, fgX, fgY, fgW, fgH);
-    ctx.restore();
+    const drawW = srcW * coverScale;
+    const drawH = srcH * coverScale;
+    const offsetX = (dstW - drawW) * 0.5;
+    const offsetY = (dstH - drawH) * 0.5;
+    ctx.drawImage(media, offsetX, offsetY, drawW, drawH);
   }
 
   /* ------------------------------------------------------------------------
-     5. CINEMATIC AFRISTORY CANVAS RENDERERS (Matches 1000152590_4 Mockup)
+     5. CINEMATIC AFRISTORY CANVAS RENDERERS (Exact Match to 1000152590_5)
      ------------------------------------------------------------------------ */
   function drawGoldEmblemRing(ctx, cx, cy, radius, ringProgress = 1) {
     ctx.save();
@@ -370,22 +349,19 @@
     grad.addColorStop(0.5, '#f5cf5b');
     grad.addColorStop(1, '#c69314');
 
-    // Soft ambient golden halo
-    const glow = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, radius * 1.65);
-    glow.addColorStop(0, 'rgba(245, 207, 91, 0.34)');
+    const glow = ctx.createRadialGradient(cx, cy, radius * 0.5, cx, cy, radius * 1.7);
+    glow.addColorStop(0, 'rgba(245, 207, 91, 0.36)');
     glow.addColorStop(1, 'rgba(245, 207, 91, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.65, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 1.7, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner dark navy medallion
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fillStyle = '#070c17';
     ctx.fill();
 
-    // Metallic gold ring
     ctx.beginPath();
     ctx.arc(
       cx,
@@ -394,11 +370,10 @@
       -Math.PI * 0.5,
       -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, Math.max(0, ringProgress))
     );
-    ctx.lineWidth = Math.max(2.5, radius * 0.13);
+    ctx.lineWidth = Math.max(2.5, radius * 0.14);
     ctx.strokeStyle = grad;
     ctx.stroke();
 
-    // Bold Gold 'A'
     ctx.fillStyle = grad;
     ctx.font = `900 ${Math.round(radius * 1.18)}px 'Space Grotesk', Inter, Arial, sans-serif`;
     ctx.textAlign = 'center';
@@ -414,26 +389,26 @@
     // Top-right sweeping golden arc
     const topGrad = ctx.createLinearGradient(w * 0.3, 0, w, h * 0.32);
     topGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
-    topGrad.addColorStop(0.55, 'rgba(245, 207, 91, 0.55)');
-    topGrad.addColorStop(1, 'rgba(255, 232, 158, 0.85)');
+    topGrad.addColorStop(0.55, 'rgba(245, 207, 91, 0.6)');
+    topGrad.addColorStop(1, 'rgba(255, 232, 158, 0.9)');
 
     ctx.strokeStyle = topGrad;
-    ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.012);
-    ctx.shadowColor = 'rgba(245, 207, 91, 0.6)';
+    ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.013);
+    ctx.shadowColor = 'rgba(245, 207, 91, 0.65)';
     ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.moveTo(w * 0.35 + shimmerShift, -10);
     ctx.quadraticCurveTo(w * 0.72, h * 0.12, w + 12, h * 0.06);
     ctx.stroke();
 
-    // Bottom sweeping golden wave
+    // Bottom sweeping golden light ribbon
     const botGrad = ctx.createLinearGradient(0, h * 0.78, w, h);
-    botGrad.addColorStop(0, 'rgba(255, 232, 158, 0.9)');
-    botGrad.addColorStop(0.45, 'rgba(212, 160, 23, 0.68)');
-    botGrad.addColorStop(1, 'rgba(245, 207, 91, 0.12)');
+    botGrad.addColorStop(0, 'rgba(255, 232, 158, 0.95)');
+    botGrad.addColorStop(0.45, 'rgba(212, 160, 23, 0.72)');
+    botGrad.addColorStop(1, 'rgba(245, 207, 91, 0.16)');
 
     ctx.strokeStyle = botGrad;
-    ctx.lineWidth = Math.max(4, Math.min(w, h) * 0.018);
+    ctx.lineWidth = Math.max(4, Math.min(w, h) * 0.019);
     ctx.beginPath();
     ctx.moveTo(-12, h * 0.84);
     ctx.bezierCurveTo(
@@ -446,21 +421,14 @@
     );
     ctx.stroke();
 
-    // Fine secondary inner gold filament
-    ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.004);
+    // Fine inner filament
+    ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.0045);
     ctx.beginPath();
     ctx.moveTo(-12, h * 0.87);
-    ctx.bezierCurveTo(
-      w * 0.32,
-      h * 1.0,
-      w * 0.72,
-      h * 0.89,
-      w + 12,
-      h * 0.91
-    );
+    ctx.bezierCurveTo(w * 0.32, h * 1.0, w * 0.72, h * 0.89, w + 12, h * 0.91);
     ctx.stroke();
 
-    // Subtle golden stardust sparkles
+    // Golden stardust sparkles
     ctx.shadowBlur = 0;
     const stars = [
       [0.18, 0.16, 1.8], [0.82, 0.19, 2.2], [0.24, 0.29, 1.4],
@@ -481,15 +449,13 @@
   function drawCitySkylineSilhouette(ctx, w, h) {
     ctx.save();
     const baseH = h * 0.88;
-    // Warm amber horizon glow behind skyline
     const horizonGlow = ctx.createLinearGradient(0, h * 0.68, 0, h);
     horizonGlow.addColorStop(0, 'rgba(212, 160, 23, 0)');
-    horizonGlow.addColorStop(0.65, 'rgba(212, 145, 35, 0.24)');
-    horizonGlow.addColorStop(1, 'rgba(10, 14, 24, 0.92)');
+    horizonGlow.addColorStop(0.65, 'rgba(212, 145, 35, 0.26)');
+    horizonGlow.addColorStop(1, 'rgba(10, 14, 24, 0.94)');
     ctx.fillStyle = horizonGlow;
     ctx.fillRect(0, h * 0.68, w, h * 0.32);
 
-    // Stylized skyscrapers on right side matching mockup
     const towers = [
       [0.64, 0.05, 0.12],
       [0.70, 0.06, 0.18],
@@ -497,15 +463,14 @@
       [0.83, 0.075, 0.24],
       [0.91, 0.06, 0.15]
     ];
-    ctx.fillStyle = 'rgba(7, 12, 23, 0.88)';
+    ctx.fillStyle = 'rgba(7, 12, 23, 0.9)';
     towers.forEach(([tx, tw, th]) => {
       const rx = w * tx;
       const rw = w * tw;
       const rh = h * th;
       const ry = baseH - rh;
       ctx.fillRect(rx, ry, rw, rh + h * 0.12);
-      // Warm lit window specks
-      ctx.fillStyle = 'rgba(245, 207, 91, 0.42)';
+      ctx.fillStyle = 'rgba(245, 207, 91, 0.45)';
       for (let wy = ry + 8; wy < baseH - 6; wy += 9) {
         for (let wx = rx + 4; wx < rx + rw - 4; wx += 7) {
           if ((Math.floor(wx + wy) % 3) === 0) {
@@ -513,14 +478,13 @@
           }
         }
       }
-      ctx.fillStyle = 'rgba(7, 12, 23, 0.88)';
+      ctx.fillStyle = 'rgba(7, 12, 23, 0.9)';
     });
     ctx.restore();
   }
 
   function drawSavannahSunsetBackdrop(ctx, w, h) {
     ctx.save();
-    // Starry midnight blue sky transitioning to warm African sunset gold/orange
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, '#040812');
     sky.addColorStop(0.48, '#0b1933');
@@ -530,7 +494,6 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
 
-    // Glowing setting sun on horizon
     const sunX = w * 0.5;
     const sunY = h * 0.85;
     const sunR = Math.min(w, h) * 0.065;
@@ -543,7 +506,6 @@
     ctx.arc(sunX, sunY, sunR * 4.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Distant savannah hills silhouette
     ctx.fillStyle = '#0d0906';
     ctx.beginPath();
     ctx.moveTo(0, h);
@@ -554,14 +516,11 @@
     ctx.closePath();
     ctx.fill();
 
-    // Iconic Acacia Tree Silhouette (left on portrait, right on landscape)
     const treeX = h > w ? w * 0.24 : w * 0.82;
     const treeBaseY = h * 0.86;
     const scale = Math.min(w, h) * 0.0014;
     ctx.fillStyle = '#080604';
-    // Trunk
     ctx.fillRect(treeX - 3 * scale, treeBaseY - 46 * scale, 6 * scale, 48 * scale);
-    // Flat-top acacia canopy
     ctx.beginPath();
     ctx.ellipse(treeX, treeBaseY - 48 * scale, 44 * scale, 11 * scale, 0, 0, Math.PI * 2);
     ctx.ellipse(treeX - 18 * scale, treeBaseY - 42 * scale, 24 * scale, 8 * scale, 0, 0, Math.PI * 2);
@@ -577,7 +536,6 @@
     const isPortrait = h >= w;
     const unit = Math.min(w, h);
 
-    // 1. Deep Navy Night Sky Backdrop
     const bg = ctx.createRadialGradient(w * 0.5, h * 0.38, unit * 0.05, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
     bg.addColorStop(0, '#102142');
     bg.addColorStop(0.55, '#060c1a');
@@ -588,9 +546,8 @@
     drawCitySkylineSilhouette(ctx, w, h);
     drawGoldenWaveRibbons(ctx, w, h, p, 'intro');
 
-    // Outer thin gold frame
-    const pad = Math.round(unit * 0.024);
-    ctx.strokeStyle = 'rgba(245, 207, 91, 0.52)';
+    const pad = Math.round(unit * 0.022);
+    ctx.strokeStyle = 'rgba(245, 207, 91, 0.56)';
     ctx.lineWidth = Math.max(1.5, Math.round(unit * 0.0028));
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
@@ -602,12 +559,11 @@
     ctx.globalAlpha = masterAlpha;
 
     if (isPortrait) {
-      // 9:16 VERTICAL OPENING ANIMATION (Matches top-left card of 1000152590_4)
       const emblemEase = easeOutCubic(Math.min(1, p / 0.3));
       ctx.save();
       ctx.translate(w * 0.5, h * 0.25);
       ctx.scale(0.84 + 0.16 * emblemEase, 0.84 + 0.16 * emblemEase);
-      drawGoldEmblemRing(ctx, 0, 0, unit * 0.12, Math.min(1, p / 0.36));
+      drawGoldEmblemRing(ctx, 0, 0, unit * 0.125, Math.min(1, p / 0.36));
       ctx.restore();
 
       const goldGrad = ctx.createLinearGradient(w * 0.2, h * 0.38, w * 0.8, h * 0.44);
@@ -618,15 +574,14 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = goldGrad;
-      ctx.font = `900 ${Math.round(unit * 0.105)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.font = `900 ${Math.round(unit * 0.108)}px 'Space Grotesk', Inter, Arial, sans-serif`;
       ctx.fillText(BRAND_NAME, w * 0.5, h * 0.42);
 
       ctx.fillStyle = '#f8e6a8';
-      ctx.font = `700 ${Math.round(unit * 0.033)}px Inter, Arial, sans-serif`;
+      ctx.font = `700 ${Math.round(unit * 0.034)}px Inter, Arial, sans-serif`;
       ctx.fillText('THE DIGITAL HOME OF', w * 0.5, h * 0.49);
       ctx.fillText('AFRICAN STORYTELLING', w * 0.5, h * 0.525);
 
-      // Center Golden Lens-Flare Line
       const flareW = w * 0.58 * easeOutCubic(Math.min(1, Math.max(0, (p - 0.15) / 0.3)));
       const flareGrad = ctx.createLinearGradient(w * 0.5 - flareW * 0.5, h * 0.585, w * 0.5 + flareW * 0.5, h * 0.585);
       flareGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
@@ -639,7 +594,6 @@
       ctx.lineTo(w * 0.5 + flareW * 0.5, h * 0.585);
       ctx.stroke();
 
-      // Center Flare Star Glow
       const starGlow = ctx.createRadialGradient(w * 0.5, h * 0.585, 0, w * 0.5, h * 0.585, unit * 0.045);
       starGlow.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
       starGlow.addColorStop(1, 'rgba(245, 207, 91, 0)');
@@ -648,15 +602,13 @@
       ctx.arc(w * 0.5, h * 0.585, unit * 0.045, 0, Math.PI * 2);
       ctx.fill();
 
-      // Watch More CTA
       ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.round(unit * 0.032)}px Inter, Arial, sans-serif`;
+      ctx.font = `700 ${Math.round(unit * 0.033)}px Inter, Arial, sans-serif`;
       ctx.fillText('WATCH MORE', w * 0.5, h * 0.665);
       ctx.fillText('AFRICAN STORIES', w * 0.5, h * 0.70);
 
-      // Solid Gold afristory.live Pill
-      const pillW = Math.round(unit * 0.52);
-      const pillH = Math.round(unit * 0.088);
+      const pillW = Math.round(unit * 0.54);
+      const pillH = Math.round(unit * 0.09);
       const pillX = (w - pillW) * 0.5;
       const pillY = h * 0.755;
 
@@ -669,10 +621,9 @@
       ctx.fill();
 
       ctx.fillStyle = '#060b16';
-      ctx.font = `800 ${Math.round(unit * 0.042)}px 'Space Grotesk', Inter, Arial, sans-serif`;
+      ctx.font = `800 ${Math.round(unit * 0.043)}px 'Space Grotesk', Inter, Arial, sans-serif`;
       ctx.fillText(BRAND_DOMAIN, w * 0.5, pillY + pillH * 0.52);
     } else {
-      // 16:9 WIDESCREEN OPENING ANIMATION (Matches bottom-left card of 1000152590_4)
       const leftX = w * 0.29;
       drawGoldEmblemRing(ctx, leftX, h * 0.33, unit * 0.115, Math.min(1, p / 0.35));
 
@@ -692,7 +643,6 @@
       ctx.fillText('THE DIGITAL HOME OF', leftX, h * 0.645);
       ctx.fillText('AFRICAN STORYTELLING', leftX, h * 0.70);
 
-      // Center Vertical Gold Divider
       const divGrad = ctx.createLinearGradient(w * 0.54, h * 0.22, w * 0.54, h * 0.78);
       divGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
       divGrad.addColorStop(0.5, 'rgba(255, 232, 158, 0.9)');
@@ -704,7 +654,6 @@
       ctx.lineTo(w * 0.54, h * 0.78);
       ctx.stroke();
 
-      // Right Column CTA + Gold Pill
       const rightX = w * 0.74;
       ctx.fillStyle = '#ffffff';
       ctx.font = `700 ${Math.round(unit * 0.036)}px Inter, Arial, sans-serif`;
@@ -738,25 +687,25 @@
     const unit = Math.min(w, h);
     const margin = Math.max(14, Math.round(unit * 0.038));
 
-    // A. Permanent Top-Right AFRISTORY Watermark Badge (Controlled by Keep Watermark toggle)
+    // A. Permanent Top-Right AFRISTORY Watermark Badge
     if (state.keepWatermark) {
-      const wmFontSize = Math.max(12, Math.round(unit * 0.026));
-      const pillH = Math.round(wmFontSize * 1.9);
-      const pillW = Math.round(wmFontSize * 8.4);
+      const wmFontSize = Math.max(12, Math.round(unit * 0.028));
+      const pillH = Math.round(wmFontSize * 1.95);
+      const pillW = Math.round(wmFontSize * 8.6);
       const pillX = w - margin - pillW;
       const pillY = margin;
 
-      ctx.globalAlpha = 0.92;
-      ctx.fillStyle = 'rgba(6, 11, 22, 0.72)';
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = 'rgba(6, 11, 22, 0.76)';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, 10);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(245, 207, 91, 0.55)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(245, 207, 91, 0.6)';
+      ctx.lineWidth = 1.3;
       ctx.stroke();
 
-      drawGoldEmblemRing(ctx, pillX + pillH * 0.5, pillY + pillH * 0.5, pillH * 0.33, 1);
+      drawGoldEmblemRing(ctx, pillX + pillH * 0.5, pillY + pillH * 0.5, pillH * 0.34, 1);
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -765,7 +714,7 @@
       ctx.fillText(BRAND_NAME, pillX + pillH * 0.95, pillY + pillH * 0.52);
     }
 
-    // B. Diagonal Gold Ribbon Episode Lower-Third (Matches top-center & bottom-center of 1000152590_4)
+    // B. Diagonal Gold Ribbon Episode Lower-Third (Matches 1000152590_5)
     if (episode && currentSec <= EPISODE_BADGE_SEC) {
       const enterT = Math.min(1, currentSec / 0.55);
       const exitT = currentSec > EPISODE_BADGE_SEC - 0.75
@@ -779,14 +728,12 @@
       const epNumberText = `EPISODE ${String(episode.episodeNumber || 1).padStart(2, '0')}`;
 
       if (isPortrait) {
-        // 9:16 Centered Diagonal Gold Ribbon Lower-Third
-        const bannerW = Math.round(w * 0.84);
-        const bannerH = Math.round(unit * 0.145);
+        const bannerW = Math.round(w * 0.85);
+        const bannerH = Math.round(unit * 0.15);
         const bannerX = (w - bannerW) * 0.5;
-        const bannerY = h - Math.round(h * 0.115) - bannerH;
+        const bannerY = h - Math.round(h * 0.08) - bannerH;
         const slant = Math.round(bannerH * 0.28);
 
-        // Left & Right Metallic Gold Angled Wings
         const wingGrad = ctx.createLinearGradient(bannerX, bannerY, bannerX + bannerW, bannerY + bannerH);
         wingGrad.addColorStop(0, '#f5cf5b');
         wingGrad.addColorStop(0.5, '#ffe89e');
@@ -801,8 +748,7 @@
         ctx.closePath();
         ctx.fill();
 
-        // Dark Navy Center Trapezoid Card
-        ctx.fillStyle = 'rgba(7, 12, 23, 0.95)';
+        ctx.fillStyle = 'rgba(7, 12, 23, 0.96)';
         ctx.beginPath();
         ctx.moveTo(bannerX + slant * 0.4, bannerY);
         ctx.lineTo(bannerX + bannerW - slant * 0.4, bannerY);
@@ -812,19 +758,17 @@
         ctx.fill();
 
         ctx.strokeStyle = '#f5cf5b';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        // Series Title inside Dark Trapezoid
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff';
-        const titleFontSize = Math.max(13, Math.round(unit * 0.04));
+        const titleFontSize = Math.max(13, Math.round(unit * 0.041));
         ctx.font = `900 ${titleFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
         const clippedTitle = seriesTitle.length > 28 ? `${seriesTitle.slice(0, 26)}…` : seriesTitle;
         ctx.fillText(clippedTitle, w * 0.5, bannerY + bannerH * 0.34);
 
-        // Bottom Gold Ribbon Bar for EPISODE XX
         const subW = Math.round(bannerW * 0.72);
         const subH = Math.round(bannerH * 0.34);
         const subX = (w - subW) * 0.5;
@@ -840,12 +784,11 @@
         ctx.fill();
 
         ctx.fillStyle = '#060b16';
-        ctx.font = `900 ${Math.max(11, Math.round(unit * 0.032))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        ctx.font = `900 ${Math.max(11, Math.round(unit * 0.033))}px 'Space Grotesk', Inter, Arial, sans-serif`;
         ctx.fillText(epNumberText, w * 0.5, subY + subH * 0.52);
       } else {
-        // 16:9 Bottom-Left Diagonal Gold Ribbon Lower-Third
-        const bannerW = Math.round(w * 0.44);
-        const bannerH = Math.round(unit * 0.145);
+        const bannerW = Math.round(w * 0.45);
+        const bannerH = Math.round(unit * 0.15);
         const bannerX = margin + (1 - anim) * -20;
         const bannerY = h - margin - bannerH;
         const slant = Math.round(bannerH * 0.26);
@@ -864,7 +807,7 @@
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(7, 12, 23, 0.95)';
+        ctx.fillStyle = 'rgba(7, 12, 23, 0.96)';
         ctx.beginPath();
         ctx.moveTo(bannerX + slant * 0.35, bannerY);
         ctx.lineTo(bannerX + bannerW - slant * 0.35, bannerY);
@@ -874,13 +817,13 @@
         ctx.fill();
 
         ctx.strokeStyle = '#f5cf5b';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#ffffff';
-        const titleFontSize = Math.max(12, Math.round(unit * 0.036));
+        const titleFontSize = Math.max(12, Math.round(unit * 0.037));
         ctx.font = `900 ${titleFontSize}px 'Space Grotesk', Inter, Arial, sans-serif`;
         const clippedTitle = seriesTitle.length > 26 ? `${seriesTitle.slice(0, 24)}…` : seriesTitle;
         ctx.fillText(clippedTitle, bannerX + bannerW * 0.5, bannerY + bannerH * 0.34);
@@ -900,7 +843,7 @@
         ctx.fill();
 
         ctx.fillStyle = '#060b16';
-        ctx.font = `900 ${Math.max(10, Math.round(unit * 0.029))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+        ctx.font = `900 ${Math.max(10, Math.round(unit * 0.03))}px 'Space Grotesk', Inter, Arial, sans-serif`;
         ctx.fillText(epNumberText, bannerX + bannerW * 0.5, subY + subH * 0.52);
       }
     }
@@ -914,12 +857,11 @@
     const isPortrait = h >= w;
     const unit = Math.min(w, h);
 
-    // 1. Starry Night to Warm African Savannah Sunset Backdrop
     drawSavannahSunsetBackdrop(ctx, w, h);
     drawGoldenWaveRibbons(ctx, w, h, p, 'outro');
 
-    const pad = Math.round(unit * 0.024);
-    ctx.strokeStyle = 'rgba(245, 207, 91, 0.55)';
+    const pad = Math.round(unit * 0.022);
+    ctx.strokeStyle = 'rgba(245, 207, 91, 0.56)';
     ctx.lineWidth = Math.max(1.5, Math.round(unit * 0.0028));
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
@@ -938,7 +880,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = goldGrad;
-    ctx.font = `900 ${Math.round(unit * (isPortrait ? 0.105 : 0.095))}px 'Space Grotesk', Inter, Arial, sans-serif`;
+    ctx.font = `900 ${Math.round(unit * (isPortrait ? 0.108 : 0.095))}px 'Space Grotesk', Inter, Arial, sans-serif`;
     ctx.fillText(BRAND_NAME, w * 0.5, isPortrait ? h * 0.41 : h * 0.46);
 
     ctx.fillStyle = '#ffffff';
@@ -950,14 +892,13 @@
       ctx.fillText(BRAND_CTA, w * 0.5, h * 0.57);
     }
 
-    // Domain Pill Button
-    const pillW = Math.round(unit * (isPortrait ? 0.52 : 0.42));
-    const pillH = Math.round(unit * (isPortrait ? 0.088 : 0.086));
+    const pillW = Math.round(unit * (isPortrait ? 0.54 : 0.42));
+    const pillH = Math.round(unit * (isPortrait ? 0.09 : 0.086));
     const pillX = (w - pillW) * 0.5;
     const pillY = isPortrait ? h * 0.62 : h * 0.65;
 
     if (isPortrait) {
-      ctx.fillStyle = 'rgba(6, 11, 22, 0.86)';
+      ctx.fillStyle = 'rgba(6, 11, 22, 0.88)';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
       ctx.fill();
@@ -1064,7 +1005,7 @@
 
       if (statusEl && topScenes.length > 0) {
         const best = [...topScenes].sort((a, b) => b.score - a.score)[0];
-        statusEl.innerHTML = `<strong style="color:#f5cf5b;">AI Hook Detected at ${formatDuration(best.timeSec)}</strong> — Tap any scene below to preview framing &amp; watermark placement:`;
+        statusEl.innerHTML = `<strong style="color:#f5cf5b;">AI Hook Detected at ${formatDuration(best.timeSec)}</strong> — Tap any scene below to jump &amp; preview framing:`;
       }
 
       if (gridEl) {
@@ -1093,7 +1034,7 @@
       if (!wasPaused) videoEl.play().catch(() => {});
       renderPreviewCanvas();
     } catch (_) {
-      if (statusEl) statusEl.textContent = 'AI Highlight Scanner ready (preview video loaded).';
+      if (statusEl) statusEl.textContent = 'AI Highlight Scanner ready.';
     } finally {
       sampleCanvas.width = 0;
       sampleCanvas.height = 0;
@@ -1175,7 +1116,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     8. CORE MP4 ENCODING PIPELINE (ZERO TEMP FILE LEAKS)
+     8. CORE MP4 ENCODING PIPELINE
      ------------------------------------------------------------------------ */
   async function runBrandedMp4Export(episode, options, onProgress) {
     const signal = options.signal;
@@ -1361,7 +1302,7 @@
         } else if (tSec < introSec + srcDuration) {
           const epSec = tSec - introSec;
           await seekVideoElement(videoEl, epSec);
-          drawMediaFitted(
+          drawMediaCoverFilled(
             ctx,
             videoEl,
             videoEl.videoWidth,
@@ -1439,7 +1380,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. UI MARKUP BUILDER (Exact Match to Mockup 1000152591_4)
+     9. UI MARKUP BUILDER (Exact Replicate of Mockup 1000152591_5)
      ------------------------------------------------------------------------ */
   function buildStudioMarkup({ isInline = false, showCatalogSelector = true, catalogMode = 'creator' } = {}) {
     const isAdmin = catalogMode === 'admin';
@@ -1461,35 +1402,31 @@
             </div>
           </div>
 
-          <!-- Decorative Cinema Clapperboard & Film Reel Art -->
+          <!-- Golden Cinema Clapperboard & Film Reel Art -->
           <div class="af-export-header-art" aria-hidden="true">
-            <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <svg viewBox="0 0 190 102" fill="none" xmlns="http://www.w3.org/2000/svg">
               <defs>
-                <linearGradient id="afGoldArt" x1="0" y1="0" x2="180" y2="96" gradientUnits="userSpaceOnUse">
+                <linearGradient id="afGoldArt" x1="0" y1="0" x2="190" y2="102" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stop-color="#ffe89e"/>
                   <stop offset="50%" stop-color="#f5cf5b"/>
                   <stop offset="100%" stop-color="#b58918"/>
                 </linearGradient>
               </defs>
-              <!-- Clapperboard Base -->
-              <rect x="34" y="42" width="66" height="44" rx="5" fill="#0d1526" stroke="url(#afGoldArt)" stroke-width="2"/>
-              <line x1="34" y1="54" x2="100" y2="54" stroke="url(#afGoldArt)" stroke-width="1.5"/>
-              <line x1="56" y1="54" x2="56" y2="86" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.65"/>
-              <line x1="78" y1="54" x2="78" y2="86" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.65"/>
-              <!-- Open Clapper Top -->
-              <g transform="rotate(-18 34 42)">
-                <rect x="34" y="29" width="66" height="12" rx="3" fill="#172033" stroke="url(#afGoldArt)" stroke-width="1.8"/>
-                <path d="M44 29L50 41M60 29L66 41M76 29L82 41M92 29L98 41" stroke="url(#afGoldArt)" stroke-width="2.5"/>
+              <rect x="36" y="45" width="68" height="46" rx="5" fill="#0d1526" stroke="url(#afGoldArt)" stroke-width="2.2"/>
+              <line x1="36" y1="57" x2="104" y2="57" stroke="url(#afGoldArt)" stroke-width="1.6"/>
+              <line x1="58" y1="57" x2="58" y2="91" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.7"/>
+              <line x1="82" y1="57" x2="82" y2="91" stroke="url(#afGoldArt)" stroke-width="1.2" opacity="0.7"/>
+              <g transform="rotate(-18 36 45)">
+                <rect x="36" y="31" width="68" height="13" rx="3" fill="#172033" stroke="url(#afGoldArt)" stroke-width="2"/>
+                <path d="M46 31L52 44M62 31L68 44M78 31L84 44M94 31L100 44" stroke="url(#afGoldArt)" stroke-width="2.6"/>
               </g>
-              <!-- Cinema Film Reel -->
-              <circle cx="122" cy="64" r="26" fill="#0b1324" stroke="url(#afGoldArt)" stroke-width="3"/>
-              <circle cx="122" cy="64" r="6" fill="url(#afGoldArt)"/>
-              <circle cx="122" cy="48" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
-              <circle cx="122" cy="80" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
-              <circle cx="106" cy="64" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
-              <circle cx="138" cy="64" r="4.5" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.4"/>
-              <!-- Golden Light Streak -->
-              <path d="M8 88Q95 76 176 92" stroke="url(#afGoldArt)" stroke-width="2.5" opacity="0.85"/>
+              <circle cx="128" cy="68" r="28" fill="#0b1324" stroke="url(#afGoldArt)" stroke-width="3.2"/>
+              <circle cx="128" cy="68" r="6.5" fill="url(#afGoldArt)"/>
+              <circle cx="128" cy="51" r="4.8" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.5"/>
+              <circle cx="128" cy="85" r="4.8" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.5"/>
+              <circle cx="111" cy="68" r="4.8" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.5"/>
+              <circle cx="145" cy="68" r="4.8" fill="#060b16" stroke="url(#afGoldArt)" stroke-width="1.5"/>
+              <path d="M6 94Q98 81 186 98" stroke="url(#afGoldArt)" stroke-width="2.8" opacity="0.9"/>
             </svg>
           </div>
 
@@ -1517,7 +1454,7 @@
         ` : ''}
 
         <div class="af-export-grid">
-          <!-- 1. SERIES DETAILS CARD (Uncropped 3:4 Cover + Gold Pill + Title + Meta) -->
+          <!-- 1. SERIES DETAILS CARD (Full Uncropped Series Image ONLY Here) -->
           <div class="af-export-ep-card">
             <div class="af-export-poster-wrap">
               <img id="afExportEpThumb" class="af-export-ep-thumb" crossorigin="anonymous" src="" alt="Series poster" />
@@ -1545,10 +1482,10 @@
             </div>
           </div>
 
-          <!-- 2. BRANDED EXPORT PREVIEW & AI HOOK SCENE CARDS -->
+          <!-- 2. AUTO-PLAYING FULL-FILL VIDEO PREVIEW & AI HOOK SCENE CARDS -->
           <div class="af-export-panel">
             <div class="af-export-section-title">
-              <span>Branded Export Preview</span>
+              <span>Live Video Preview</span>
               <div class="af-export-preview-tabs">
                 <button type="button" class="af-export-tab-btn is-active" data-preview-mode="branded">Episode Title</button>
                 <button type="button" class="af-export-tab-btn" data-preview-mode="intro">Opening Animation</button>
@@ -1558,23 +1495,22 @@
             </div>
 
             <div class="af-export-stage" id="afExportStage">
-              <video id="afExportPreviewVideo" controls playsinline crossorigin="anonymous" style="display:none;"></video>
+              <video id="afExportPreviewVideo" muted loop autoplay controls playsinline preload="auto" crossorigin="anonymous" style="display:none;"></video>
               <canvas id="afExportPreviewCanvas" width="960" height="540"></canvas>
             </div>
 
             <div class="af-export-preview-caption">
-              <span id="afExportPreviewHint">Live preview showing AFRISTORY watermark &amp; diagonal gold episode banner.</span>
+              <span id="afExportPreviewHint">Live auto-playing preview showing AFRISTORY watermark &amp; episode title banner.</span>
               <span id="afExportRoleBadge" style="color:#f5cf5b;font-weight:700;">CREATOR ACCESS</span>
             </div>
 
-            <!-- AI HOOK SCENE DETECTOR (4 Framed Cards) -->
             <div class="af-export-ai-box">
               <div id="afExportAiStatus">AI Scene Analyzer scans peak dramatic scenes &amp; timestamps automatically.</div>
               <div class="af-export-candidates" id="afExportAiCandidates"></div>
             </div>
           </div>
 
-          <!-- 3. EXPORT OPTIONS CARD (Matches Mockup 1000152591_4) -->
+          <!-- 3. EXPORT OPTIONS CARD (Matches Mockup 1000152591_5) -->
           <div class="af-export-panel">
             <div class="af-export-options-header">
               <div class="af-export-options-title-group">
@@ -1599,7 +1535,6 @@
             </div>
 
             <div class="af-export-toggle-list">
-              <!-- Toggle 1: Add Opening Animation -->
               <div class="af-export-toggle-row" id="afExportIntroRow">
                 <div class="af-export-toggle-left">
                   <div class="af-export-opt-icon" aria-hidden="true">
@@ -1618,7 +1553,6 @@
                 </label>
               </div>
 
-              <!-- Toggle 2: Add Closing Screen -->
               <div class="af-export-toggle-row" id="afExportOutroRow">
                 <div class="af-export-toggle-left">
                   <div class="af-export-opt-icon" aria-hidden="true">
@@ -1637,7 +1571,6 @@
                 </label>
               </div>
 
-              <!-- Toggle 3: Keep Watermark -->
               <div class="af-export-toggle-row" id="afExportWatermarkRow">
                 <div class="af-export-toggle-left">
                   <div class="af-export-opt-icon" aria-hidden="true">
@@ -1657,7 +1590,6 @@
               </div>
             </div>
 
-            <!-- Resolution & Aspect Ratio Controls -->
             <div class="af-export-specs-grid">
               <div class="af-export-spec-item">
                 <span class="af-export-spec-label">Export Resolution</span>
@@ -1786,21 +1718,51 @@
     }
   }
 
-  function syncPreviewCanvasAspect() {
+  /* Dynamically sizes the preview stage to the exact video/orientation ratio so there are ZERO black bars */
+  function syncPreviewStageLayout() {
+    const stage = document.getElementById('afExportStage');
     const canvas = document.getElementById('afExportPreviewCanvas');
     const video = document.getElementById('afExportPreviewVideo');
-    if (!canvas) return;
+    if (!stage || !canvas) return;
 
     const mode = state.orientationMode;
-    const isPortraitSource = video && video.videoHeight > video.videoWidth;
+    const hasVideoDims = video && video.videoWidth > 0 && video.videoHeight > 0;
+    const isPortraitSource = hasVideoDims && video.videoHeight > video.videoWidth;
 
-    if (mode === 'portrait' || (mode === 'auto' && isPortraitSource)) {
+    let ratioW = 16;
+    let ratioH = 9;
+    let isPortraitStage = false;
+
+    if (mode === 'portrait') {
+      ratioW = 9;
+      ratioH = 16;
+      isPortraitStage = true;
       canvas.width = 405;
       canvas.height = 720;
+    } else if (mode === 'landscape') {
+      ratioW = 16;
+      ratioH = 9;
+      isPortraitStage = false;
+      canvas.width = 960;
+      canvas.height = 540;
+    } else if (hasVideoDims) {
+      ratioW = video.videoWidth;
+      ratioH = video.videoHeight;
+      isPortraitStage = isPortraitSource;
+      if (isPortraitSource) {
+        canvas.width = 405;
+        canvas.height = Math.round((405 / ratioW) * ratioH);
+      } else {
+        canvas.width = 960;
+        canvas.height = Math.round((960 / ratioW) * ratioH);
+      }
     } else {
       canvas.width = 960;
       canvas.height = 540;
     }
+
+    stage.style.setProperty('--af-stage-ratio', `${ratioW} / ${ratioH}`);
+    stage.classList.toggle('is-portrait-stage', isPortraitStage);
   }
 
   function renderPreviewCanvas() {
@@ -1810,7 +1772,7 @@
     const hint = document.getElementById('afExportPreviewHint');
     if (!canvas || !video) return;
 
-    syncPreviewCanvasAspect();
+    syncPreviewStageLayout();
 
     const ep = state.currentEpisode;
     const mode = state.previewMode;
@@ -1818,11 +1780,15 @@
     if (mode === 'original') {
       canvas.style.display = 'none';
       video.style.display = 'block';
-      if (hint) hint.textContent = 'Original source episode preview (unbranded).';
+      video.muted = false;
+      video.play().catch(() => {
+        video.muted = true;
+        video.play().catch(() => {});
+      });
+      if (hint) hint.textContent = 'Original source episode playing full-frame (unbranded).';
       return;
     }
 
-    video.pause();
     video.style.display = 'none';
     canvas.style.display = 'block';
 
@@ -1831,6 +1797,7 @@
     const h = canvas.height;
 
     if (mode === 'intro') {
+      video.pause();
       state.previewAnimStart = performance.now();
       const tickIntro = (now) => {
         if (!state.isOpen || state.previewMode !== 'intro') return;
@@ -1844,6 +1811,7 @@
     }
 
     if (mode === 'outro') {
+      video.pause();
       state.previewAnimStart = performance.now();
       const tickOutro = (now) => {
         if (!state.isOpen || state.previewMode !== 'outro') return;
@@ -1856,20 +1824,23 @@
       return;
     }
 
-    ctx.fillStyle = '#050811';
-    ctx.fillRect(0, 0, w, h);
+    // 'branded' mode: auto-play real video frames under watermark + lower-third (NEVER series cover image)
+    video.muted = true;
+    video.play().catch(() => {});
 
-    const imgEl = document.getElementById('afExportEpThumb');
-    try {
+    const tickBrandedVideo = () => {
+      if (!state.isOpen || state.previewMode !== 'branded') return;
+      ctx.fillStyle = '#040812';
+      ctx.fillRect(0, 0, w, h);
+
       if (video.readyState >= 2 && video.videoWidth > 0) {
-        drawMediaFitted(ctx, video, video.videoWidth, video.videoHeight, w, h);
-      } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-        drawMediaFitted(ctx, imgEl, imgEl.naturalWidth, imgEl.naturalHeight, w, h);
+        drawMediaCoverFilled(ctx, video, video.videoWidth, video.videoHeight, w, h);
       }
-    } catch (_) {}
-
-    renderMainVideoOverlays(ctx, w, h, 1.5, ep);
-    if (hint) hint.textContent = 'Live preview showing AFRISTORY watermark & diagonal gold episode banner.';
+      renderMainVideoOverlays(ctx, w, h, 1.5, ep);
+      state.previewRafId = requestAnimationFrame(tickBrandedVideo);
+    };
+    state.previewRafId = requestAnimationFrame(tickBrandedVideo);
+    if (hint) hint.textContent = 'Live auto-playing preview showing AFRISTORY watermark & episode title banner.';
   }
 
   function populateEpisodeUI(episode, permissions) {
@@ -1901,11 +1872,10 @@
     }
     if (roleBadge) roleBadge.textContent = `${String(state.permissions.role || 'creator').toUpperCase()} ACCESS`;
 
+    // Series cover image appears ONLY in the top Series Details card, completely uncropped
     if (thumbEl) {
-      thumbEl.onload = () => renderPreviewCanvas();
       thumbEl.onerror = () => {
         thumbEl.removeAttribute('src');
-        renderPreviewCanvas();
       };
       const thumbSrc = episode.series?.coverImage || episode.thumbnailUrl || '';
       if (thumbSrc) thumbEl.src = thumbSrc;
@@ -1913,9 +1883,19 @@
 
     const previewMediaUrl = episode.previewUrl || episode.mediaUrl || episode.videoUrl || '';
     if (videoEl && previewMediaUrl) {
+      videoEl.removeAttribute('poster');
       videoEl.src = previewMediaUrl.split('#')[0];
+      videoEl.load();
+
+      videoEl.onloadedmetadata = () => {
+        syncPreviewStageLayout();
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+        renderPreviewCanvas();
+      };
+
       videoEl.onloadeddata = () => {
-        syncPreviewCanvasAspect();
+        syncPreviewStageLayout();
         renderPreviewCanvas();
         analyzeVideoHighlights(videoEl);
       };
@@ -2402,6 +2382,15 @@
     if (overlay) overlay.classList.remove('is-open');
     state.isOpen = false;
   }
+
+  // Re-sync stage layout immediately on portrait <-> landscape orientation change or resize
+  ['resize', 'orientationchange'].forEach((evt) => {
+    global.addEventListener(evt, () => {
+      if (state.isOpen) {
+        syncPreviewStageLayout();
+      }
+    });
+  });
 
   global.addEventListener('beforeunload', () => {
     stopPreviewLoop();
