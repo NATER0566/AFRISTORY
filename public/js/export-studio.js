@@ -1,9 +1,9 @@
 /* ==========================================================================
    AFRISTORY CREATOR & ADMIN EXPORT STUDIO — BROWSER-SIDE BRANDED MP4 ENGINE
-   Replicates AFRISTORY Cinematic Mockups (1000152591_5 & 1000152590_5)
+   • 2.5s Opening Animation | 10.0s Episode Title Banner | 5.5s Closing Screen
+   • Proportional 4-segment AI Hook Scene Cards (zero person distortion)
    • Full uncropped series cover image in top Series Details card ONLY
    • Zero empty black sidebars in portrait, landscape, smartphone, or laptop
-   • Auto-playing live video preview + WebCodecs H.264/AAC MP4 export
    ========================================================================== */
 
 (function (global) {
@@ -18,8 +18,8 @@
   const BRAND_DOMAIN = 'afristory.live';
 
   const INTRO_DURATION_SEC = 2.5;
-  const OUTRO_DURATION_SEC = 3.5;
-  const EPISODE_BADGE_SEC = 5.5;
+  const OUTRO_DURATION_SEC = 5.5;
+  const EPISODE_BADGE_SEC = 10.0;
   const TARGET_FPS = 30;
 
   const state = {
@@ -55,14 +55,14 @@
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261208')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261208`;
+      if (!existingLink.href.includes('v=20261209')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209`;
       }
       return;
     }
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `${EXPORT_CSS_HREF}?v=20261208`;
+    link.href = `${EXPORT_CSS_HREF}?v=20261209`;
     document.head.appendChild(link);
   }
 
@@ -328,7 +328,6 @@
     return { width: outW, height: outH, isPortrait };
   }
 
-  /* Fills the entire destination frame cleanly with zero black bars */
   function drawMediaCoverFilled(ctx, media, srcW, srcH, dstW, dstH) {
     if (!media || !srcW || !srcH) return;
     const coverScale = Math.max(dstW / srcW, dstH / srcH);
@@ -340,7 +339,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     5. CINEMATIC AFRISTORY CANVAS RENDERERS (Exact Match to 1000152590_5)
+     5. CINEMATIC AFRISTORY CANVAS RENDERERS
      ------------------------------------------------------------------------ */
   function drawGoldEmblemRing(ctx, cx, cy, radius, ringProgress = 1) {
     ctx.save();
@@ -386,7 +385,6 @@
     ctx.save();
     const shimmerShift = Math.sin(p * Math.PI) * (w * 0.04);
 
-    // Top-right sweeping golden arc
     const topGrad = ctx.createLinearGradient(w * 0.3, 0, w, h * 0.32);
     topGrad.addColorStop(0, 'rgba(245, 207, 91, 0)');
     topGrad.addColorStop(0.55, 'rgba(245, 207, 91, 0.6)');
@@ -401,7 +399,6 @@
     ctx.quadraticCurveTo(w * 0.72, h * 0.12, w + 12, h * 0.06);
     ctx.stroke();
 
-    // Bottom sweeping golden light ribbon
     const botGrad = ctx.createLinearGradient(0, h * 0.78, w, h);
     botGrad.addColorStop(0, 'rgba(255, 232, 158, 0.95)');
     botGrad.addColorStop(0.45, 'rgba(212, 160, 23, 0.72)');
@@ -421,14 +418,12 @@
     );
     ctx.stroke();
 
-    // Fine inner filament
     ctx.lineWidth = Math.max(1.5, Math.min(w, h) * 0.0045);
     ctx.beginPath();
     ctx.moveTo(-12, h * 0.87);
     ctx.bezierCurveTo(w * 0.32, h * 1.0, w * 0.72, h * 0.89, w + 12, h * 0.91);
     ctx.stroke();
 
-    // Golden stardust sparkles
     ctx.shadowBlur = 0;
     const stars = [
       [0.18, 0.16, 1.8], [0.82, 0.19, 2.2], [0.24, 0.29, 1.4],
@@ -687,7 +682,7 @@
     const unit = Math.min(w, h);
     const margin = Math.max(14, Math.round(unit * 0.038));
 
-    // A. Permanent Top-Right AFRISTORY Watermark Badge
+    // A. Permanent Top-Right AFRISTORY Watermark Badge (All Through Video)
     if (state.keepWatermark) {
       const wmFontSize = Math.max(12, Math.round(unit * 0.028));
       const pillH = Math.round(wmFontSize * 1.95);
@@ -714,7 +709,7 @@
       ctx.fillText(BRAND_NAME, pillX + pillH * 0.95, pillY + pillH * 0.52);
     }
 
-    // B. Diagonal Gold Ribbon Episode Lower-Third (Matches 1000152590_5)
+    // B. Diagonal Gold Ribbon Episode Lower-Third (0.0s to 10.0s, then fades out cleanly)
     if (episode && currentSec <= EPISODE_BADGE_SEC) {
       const enterT = Math.min(1, currentSec / 0.55);
       const exitT = currentSec > EPISODE_BADGE_SEC - 0.75
@@ -927,7 +922,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. AI HIGHLIGHT SCENE & PEAK MOMENT ANALYZER
+     6. PROPORTIONAL 4-SEGMENT AI HIGHLIGHT SCENE & PEAK MOMENT ANALYZER
      ------------------------------------------------------------------------ */
   async function analyzeVideoHighlights(videoEl) {
     const statusEl = document.getElementById('afExportAiStatus');
@@ -937,80 +932,112 @@
       return;
     }
 
+    const srcW = videoEl.videoWidth || 1080;
+    const srcH = videoEl.videoHeight || 1920;
+    const isPortraitVideo = srcH > srcW;
+
+    // Match sample canvas AND card aspect ratio to the real video proportions (zero stretching)
+    const sampleW = isPortraitVideo ? 162 : 256;
+    const sampleH = Math.max(90, Math.round((sampleW / srcW) * srcH));
+
+    if (gridEl) {
+      gridEl.style.setProperty('--af-ai-card-ratio', `${srcW} / ${srcH}`);
+      gridEl.classList.toggle('is-portrait-cards', isPortraitVideo);
+      gridEl.innerHTML = '';
+    }
+
     if (statusEl) statusEl.textContent = 'AI Scene Analyzer scanning dramatic motion & framing peaks...';
-    if (gridEl) gridEl.innerHTML = '';
 
     const sampleCanvas = document.createElement('canvas');
-    sampleCanvas.width = 160;
-    sampleCanvas.height = 100;
+    sampleCanvas.width = sampleW;
+    sampleCanvas.height = sampleH;
     const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
     const duration = videoEl.duration;
-    const sampleCount = Math.min(12, Math.max(6, Math.floor(duration / 4)));
-    const step = duration / (sampleCount + 1);
+    const usableStart = Math.min(0.4, duration * 0.04);
+    const usableEnd = Math.max(usableStart + 1.0, duration - 0.3);
+    const usableSpan = usableEnd - usableStart;
+
+    // Divide the episode into 4 distinct story zones so picks are spread out across the whole video
+    const zoneCount = 4;
+    const samplesPerZone = 3;
+    const zoneSpan = usableSpan / zoneCount;
+
     const wasPaused = videoEl.paused;
     const origTime = videoEl.currentTime;
     videoEl.pause();
 
-    const samples = [];
-    let prevData = null;
+    const topScenes = [];
+    let prevLumaArr = null;
 
     try {
-      for (let i = 1; i <= sampleCount; i++) {
-        const t = Math.min(duration - 0.2, i * step);
-        await seekVideoElement(videoEl, t);
-        sCtx.drawImage(videoEl, 0, 0, 160, 100);
-        const frame = sCtx.getImageData(0, 0, 160, 100).data;
+      for (let z = 0; z < zoneCount; z++) {
+        const zoneStart = usableStart + z * zoneSpan;
+        let bestInZone = null;
 
-        let lumaSum = 0;
-        let lumaSqSum = 0;
-        let motionSum = 0;
-        const pixels = 160 * 100;
+        for (let s = 0; s < samplesPerZone; s++) {
+          const offsetRatio = (s + 0.5) / samplesPerZone;
+          const t = Math.min(duration - 0.2, zoneStart + zoneSpan * offsetRatio);
+          await seekVideoElement(videoEl, t);
+          sCtx.drawImage(videoEl, 0, 0, sampleW, sampleH);
+          const frame = sCtx.getImageData(0, 0, sampleW, sampleH).data;
 
-        for (let p = 0; p < frame.length; p += 4) {
-          const luma = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
-          lumaSum += luma;
-          lumaSqSum += luma * luma;
-          if (prevData) {
-            motionSum += Math.abs(luma - prevData[p >> 2]);
+          let lumaSum = 0;
+          let lumaSqSum = 0;
+          let motionSum = 0;
+          const pixels = sampleW * sampleH;
+          const currentLumaArr = new Float32Array(pixels);
+
+          for (let p = 0; p < frame.length; p += 4) {
+            const idx = p >> 2;
+            const luma = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
+            currentLumaArr[idx] = luma;
+            lumaSum += luma;
+            lumaSqSum += luma * luma;
+            if (prevLumaArr) {
+              motionSum += Math.abs(luma - prevLumaArr[idx]);
+            }
+          }
+          prevLumaArr = currentLumaArr;
+
+          const meanLuma = lumaSum / pixels;
+          const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - meanLuma * meanLuma));
+          const motion = motionSum / pixels;
+          const brightnessPenalty = meanLuma < 18 || meanLuma > 240 ? 0.35 : 1;
+          const score = Math.round((contrast * 1.15 + motion * 1.6) * brightnessPenalty);
+
+          if (!bestInZone || score > bestInZone.score) {
+            bestInZone = {
+              timeSec: t,
+              score,
+              dataUrl: sampleCanvas.toDataURL('image/jpeg', 0.84)
+            };
           }
         }
 
-        const currentLumaArr = new Float32Array(pixels);
-        for (let p = 0; p < frame.length; p += 4) {
-          currentLumaArr[p >> 2] = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
+        if (bestInZone) {
+          topScenes.push(bestInZone);
         }
-        prevData = currentLumaArr;
-
-        const meanLuma = lumaSum / pixels;
-        const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - meanLuma * meanLuma));
-        const motion = motionSum / pixels;
-        const brightnessPenalty = meanLuma < 18 || meanLuma > 240 ? 0.35 : 1;
-        const score = Math.round((contrast * 1.15 + motion * 1.6) * brightnessPenalty);
-
-        samples.push({
-          timeSec: t,
-          score,
-          dataUrl: sampleCanvas.toDataURL('image/jpeg', 0.78)
-        });
       }
 
-      const topScenes = [...samples]
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 4)
-        .sort((a, b) => a.timeSec - b.timeSec);
-
       state.aiHighlights = topScenes;
-      state.selectedHighlightIdx = 0;
+
+      let bestOverallIdx = 0;
+      topScenes.forEach((sc, idx) => {
+        if (sc.score > (topScenes[bestOverallIdx]?.score ?? -1)) {
+          bestOverallIdx = idx;
+        }
+      });
+      state.selectedHighlightIdx = bestOverallIdx;
 
       if (statusEl && topScenes.length > 0) {
-        const best = [...topScenes].sort((a, b) => b.score - a.score)[0];
+        const best = topScenes[bestOverallIdx];
         statusEl.innerHTML = `<strong style="color:#f5cf5b;">AI Hook Detected at ${formatDuration(best.timeSec)}</strong> — Tap any scene below to jump &amp; preview framing:`;
       }
 
       if (gridEl) {
         gridEl.innerHTML = topScenes.map((scene, idx) => `
-          <button type="button" class="af-export-candidate-card ${idx === 0 ? 'is-selected' : ''}" data-ai-scene-idx="${idx}" title="Jump to ${formatDuration(scene.timeSec)}">
+          <button type="button" class="af-export-candidate-card ${idx === bestOverallIdx ? 'is-selected' : ''}" data-ai-scene-idx="${idx}" title="Jump to ${formatDuration(scene.timeSec)}">
             <img src="${scene.dataUrl}" alt="Scene ${formatDuration(scene.timeSec)}" />
             <span class="af-export-candidate-time">${formatDuration(scene.timeSec)}</span>
           </button>
@@ -1030,8 +1057,11 @@
         });
       }
 
-      await seekVideoElement(videoEl, topScenes[0]?.timeSec || origTime).catch(() => {});
-      if (!wasPaused) videoEl.play().catch(() => {});
+      await seekVideoElement(videoEl, topScenes[bestOverallIdx]?.timeSec || origTime).catch(() => {});
+      if (!wasPaused) {
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+      }
       renderPreviewCanvas();
     } catch (_) {
       if (statusEl) statusEl.textContent = 'AI Highlight Scanner ready.';
@@ -1380,7 +1410,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. UI MARKUP BUILDER (Exact Replicate of Mockup 1000152591_5)
+     9. UI MARKUP BUILDER
      ------------------------------------------------------------------------ */
   function buildStudioMarkup({ isInline = false, showCatalogSelector = true, catalogMode = 'creator' } = {}) {
     const isAdmin = catalogMode === 'admin';
@@ -1402,7 +1432,6 @@
             </div>
           </div>
 
-          <!-- Golden Cinema Clapperboard & Film Reel Art -->
           <div class="af-export-header-art" aria-hidden="true">
             <svg viewBox="0 0 190 102" fill="none" xmlns="http://www.w3.org/2000/svg">
               <defs>
@@ -1500,7 +1529,7 @@
             </div>
 
             <div class="af-export-preview-caption">
-              <span id="afExportPreviewHint">Live auto-playing preview showing AFRISTORY watermark &amp; episode title banner.</span>
+              <span id="afExportPreviewHint">Live auto-playing preview showing AFRISTORY watermark &amp; 10s episode title banner.</span>
               <span id="afExportRoleBadge" style="color:#f5cf5b;font-weight:700;">CREATOR ACCESS</span>
             </div>
 
@@ -1510,7 +1539,7 @@
             </div>
           </div>
 
-          <!-- 3. EXPORT OPTIONS CARD (Matches Mockup 1000152591_5) -->
+          <!-- 3. EXPORT OPTIONS CARD -->
           <div class="af-export-panel">
             <div class="af-export-options-header">
               <div class="af-export-options-title-group">
@@ -1544,7 +1573,7 @@
                   </div>
                   <div class="af-export-toggle-info">
                     <strong>Add Opening Animation</strong>
-                    <span>Show AFRISTORY brand intro</span>
+                    <span>Show AFRISTORY brand intro (2.5s)</span>
                   </div>
                 </div>
                 <label class="af-export-switch" aria-label="Add Opening Animation">
@@ -1562,7 +1591,7 @@
                   </div>
                   <div class="af-export-toggle-info">
                     <strong>Add Closing Screen</strong>
-                    <span>Encourage viewers to watch more</span>
+                    <span>Encourage viewers to watch more (5.5s)</span>
                   </div>
                 </div>
                 <label class="af-export-switch" aria-label="Add Closing Screen">
@@ -1718,7 +1747,6 @@
     }
   }
 
-  /* Dynamically sizes the preview stage to the exact video/orientation ratio so there are ZERO black bars */
   function syncPreviewStageLayout() {
     const stage = document.getElementById('afExportStage');
     const canvas = document.getElementById('afExportPreviewCanvas');
@@ -1820,11 +1848,10 @@
         state.previewRafId = requestAnimationFrame(tickOutro);
       };
       state.previewRafId = requestAnimationFrame(tickOutro);
-      if (hint) hint.textContent = 'Live animated 3.5s AFRISTORY savannah sunset closing screen.';
+      if (hint) hint.textContent = 'Live animated 5.5s AFRISTORY savannah sunset closing screen.';
       return;
     }
 
-    // 'branded' mode: auto-play real video frames under watermark + lower-third (NEVER series cover image)
     video.muted = true;
     video.play().catch(() => {});
 
@@ -1840,7 +1867,7 @@
       state.previewRafId = requestAnimationFrame(tickBrandedVideo);
     };
     state.previewRafId = requestAnimationFrame(tickBrandedVideo);
-    if (hint) hint.textContent = 'Live auto-playing preview showing AFRISTORY watermark & episode title banner.';
+    if (hint) hint.textContent = 'Live auto-playing preview showing AFRISTORY watermark & 10s episode title banner.';
   }
 
   function populateEpisodeUI(episode, permissions) {
@@ -1868,11 +1895,10 @@
     if (etaEl) etaEl.textContent = estimateExportTimeLabel(episode.duration);
     if (synopsisEl) {
       synopsisEl.textContent = episode.description || episode.synopsis || episode.series?.description ||
-        'Ready for branded MP4 export with AFRISTORY watermark, episode banner, and closing screen.';
+        'Ready for branded MP4 export with AFRISTORY watermark, 10s episode banner, and 5.5s closing screen.';
     }
     if (roleBadge) roleBadge.textContent = `${String(state.permissions.role || 'creator').toUpperCase()} ACCESS`;
 
-    // Series cover image appears ONLY in the top Series Details card, completely uncropped
     if (thumbEl) {
       thumbEl.onerror = () => {
         thumbEl.removeAttribute('src');
@@ -2383,7 +2409,6 @@
     state.isOpen = false;
   }
 
-  // Re-sync stage layout immediately on portrait <-> landscape orientation change or resize
   ['resize', 'orientationchange'].forEach((evt) => {
     global.addEventListener(evt, () => {
       if (state.isOpen) {
