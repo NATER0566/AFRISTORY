@@ -1,15 +1,7 @@
 /* ==========================================================================
    AFRISTORY CREATOR & ADMIN EXPORT STUDIO
-   Premium cinematic navy / gold interface
+   Exact Replicate of AFRISTORY Cinematic Navy & Gold Mockups
    File: public/css/export-studio.css
-
-   Design targets:
-   - Full-width, readable export workspace on mobile and desktop
-   - No page-level horizontal overflow or clipped form content
-   - Stable vertical scrolling in portrait and landscape
-   - Episode metadata, preview, hook selection, export settings,
-     progress, delivery actions and export history
-   - No third-party/social-media logos are added by this stylesheet
    ========================================================================== */
 
 :root {
@@ -23,32 +15,29 @@
   --af-exp-gold: #d6a928;
   --af-exp-gold-2: #f2c94c;
   --af-exp-gold-bright: #ffe58a;
-  --af-exp-gold-soft: rgba(242, 201, 76, .14);
-  --af-exp-gold-border: rgba(242, 201, 76, .48);
-  --af-exp-gold-border-soft: rgba(242, 201, 76, .25);
+  --af-exp-gold-soft: rgba(242, 201, 76, 0.14);
+  --af-exp-gold-border: rgba(242, 201, 76, 0.52);
+  --af-exp-gold-border-soft: rgba(242, 201, 76, 0.28);
 
   --af-exp-text: #f8fafc;
   --af-exp-text-2: #d2d9e5;
   --af-exp-muted: #9aa8bc;
 
   --af-exp-success: #34d399;
-  --af-exp-success-bg: rgba(16, 185, 129, .12);
+  --af-exp-success-bg: rgba(16, 185, 129, 0.14);
   --af-exp-danger: #fb7185;
-  --af-exp-danger-bg: rgba(244, 63, 94, .12);
-  --af-exp-warning: #fbbf24;
+  --af-exp-danger-bg: rgba(244, 63, 94, 0.14);
 
   --af-exp-radius-xl: 24px;
   --af-exp-radius-lg: 18px;
-  --af-exp-radius-md: 13px;
+  --af-exp-radius-md: 14px;
   --af-exp-radius-sm: 10px;
 
-  --af-exp-shadow: 0 24px 80px rgba(0, 0, 0, .72);
-  --af-exp-font: "DM Sans", "Inter", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, Arial, sans-serif;
+  --af-exp-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
+  --af-exp-font: "DM Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --af-exp-display-font: "Space Grotesk", "Inter", var(--af-exp-font);
 }
 
-/* Scope every sizing rule to the export interface. */
 .af-export-modal-overlay,
 .af-export-modal-overlay *,
 .af-export-modal-overlay *::before,
@@ -65,17 +54,8 @@
   min-width: 0;
 }
 
-.af-export-modal-overlay img,
-.af-export-modal-overlay video,
-.af-export-modal-overlay canvas,
-.af-export-studio-inline img,
-.af-export-studio-inline video,
-.af-export-studio-inline canvas {
-  max-width: 100%;
-}
-
 /* ==========================================================================
-   1. OVERLAY AND MAIN SHELL
+   1. OVERLAY & MAIN SHELL
    ========================================================================== */
 
 .af-export-modal-overlay {
@@ -88,15 +68,15 @@
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  padding: 18px;
+  padding: 16px;
   overflow: hidden;
-  background: rgba(2, 5, 12, .88);
+  background: rgba(2, 5, 12, 0.9);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity .22s ease, visibility .22s ease;
+  transition: opacity 0.22s ease, visibility 0.22s ease;
 }
 
 .af-export-modal-overlay.is-open {
@@ -109,9 +89,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(100%, 980px);
-  max-width: 980px;
-  max-height: min(94dvh, 1180px);
+  width: min(100%, 860px);
+  max-width: 860px;
+  max-height: min(94dvh, 1220px);
   margin: auto;
   overflow-x: hidden;
   overflow-y: auto;
@@ -121,14 +101,14 @@
   color: var(--af-exp-text);
   font-family: var(--af-exp-font);
   background:
-    radial-gradient(ellipse at 88% 0%, rgba(214, 169, 40, .12), transparent 35%),
+    radial-gradient(ellipse at 88% 0%, rgba(214, 169, 40, 0.14), transparent 36%),
     linear-gradient(180deg, #0b1427 0%, var(--af-exp-bg) 55%, #030711 100%);
-  border: 1px solid var(--af-exp-gold-border);
+  border: 1.5px solid var(--af-exp-gold-border);
   border-radius: var(--af-exp-radius-xl);
-  box-shadow: var(--af-exp-shadow), 0 0 0 1px rgba(255, 229, 138, .08) inset;
+  box-shadow: var(--af-exp-shadow), 0 0 0 1px rgba(255, 229, 138, 0.1) inset;
   isolation: isolate;
   scrollbar-width: thin;
-  scrollbar-color: var(--af-exp-gold) rgba(255, 255, 255, .05);
+  scrollbar-color: var(--af-exp-gold) rgba(255, 255, 255, 0.05);
 }
 
 .af-export-studio-shell::-webkit-scrollbar {
@@ -137,33 +117,33 @@
 
 .af-export-studio-shell::-webkit-scrollbar-track {
   margin: 12px 0;
-  background: rgba(255, 255, 255, .035);
+  background: rgba(255, 255, 255, 0.04);
   border-radius: 999px;
 }
 
 .af-export-studio-shell::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, var(--af-exp-gold-bright), var(--af-exp-gold));
-  border: 1px solid rgba(3, 6, 13, .55);
+  border: 1px solid rgba(3, 6, 13, 0.55);
   border-radius: 999px;
 }
 
 .af-export-studio-inline {
-  width: min(100%, 980px);
-  max-width: 980px;
+  width: min(100%, 860px);
+  max-width: 860px;
   margin: 0 auto;
   overflow: hidden;
   color: var(--af-exp-text);
   font-family: var(--af-exp-font);
   background:
-    radial-gradient(ellipse at 90% 0%, rgba(214, 169, 40, .1), transparent 38%),
+    radial-gradient(ellipse at 90% 0%, rgba(214, 169, 40, 0.12), transparent 38%),
     linear-gradient(180deg, #0b1427 0%, var(--af-exp-bg) 100%);
-  border: 1px solid var(--af-exp-gold-border);
+  border: 1.5px solid var(--af-exp-gold-border);
   border-radius: var(--af-exp-radius-xl);
-  box-shadow: 0 18px 55px rgba(0, 0, 0, .42);
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.45);
 }
 
 /* ==========================================================================
-   2. CINEMATIC HEADER
+   2. CINEMATIC HEADER BANNER (Matches Mockup Top Banner)
    ========================================================================== */
 
 .af-export-header {
@@ -176,13 +156,13 @@
   justify-content: space-between;
   gap: 14px;
   min-height: 112px;
-  padding: 22px 26px;
+  padding: 20px 24px;
   overflow: hidden;
   flex: 0 0 auto;
   background:
-    radial-gradient(ellipse at 78% 45%, rgba(242, 201, 76, .22), transparent 40%),
-    linear-gradient(115deg, #050914 0%, #101d35 58%, #21190b 100%);
-  border-bottom: 1px solid var(--af-exp-gold-border);
+    radial-gradient(ellipse at 78% 45%, rgba(242, 201, 76, 0.26), transparent 44%),
+    linear-gradient(115deg, #050914 0%, #0f1b33 56%, #261b0a 100%);
+  border-bottom: 1.5px solid var(--af-exp-gold-border);
 }
 
 .af-export-header::before {
@@ -191,38 +171,23 @@
   right: 0;
   bottom: 0;
   left: 0;
-  height: 1px;
+  height: 1.5px;
   content: "";
   background: linear-gradient(90deg, transparent, var(--af-exp-gold-bright), transparent);
-  opacity: .8;
-}
-
-.af-export-header::after {
-  position: absolute;
-  z-index: -1;
-  top: -85px;
-  right: 15%;
-  width: 230px;
-  height: 230px;
-  content: "";
-  border: 1px solid rgba(242, 201, 76, .12);
-  border-radius: 50%;
-  box-shadow: 0 0 0 18px rgba(242, 201, 76, .025),
-    0 0 0 38px rgba(242, 201, 76, .02);
-  pointer-events: none;
+  opacity: 0.9;
 }
 
 .af-export-header-art {
   position: absolute;
   z-index: 0;
-  right: 68px;
-  bottom: -7px;
+  right: 64px;
+  bottom: -4px;
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  width: 178px;
-  height: 96px;
-  opacity: .46;
+  width: 190px;
+  height: 102px;
+  opacity: 0.82;
   pointer-events: none;
 }
 
@@ -246,24 +211,23 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 58px;
-  height: 58px;
-  flex: 0 0 58px;
+  width: 60px;
+  height: 60px;
+  flex: 0 0 60px;
   color: var(--af-exp-gold-bright);
-  font-family: Georgia, serif;
-  font-size: 30px;
-  font-weight: 800;
-  background: radial-gradient(circle at 35% 28%, #17243b, #050914 75%);
-  border: 3px solid var(--af-exp-gold-2);
+  font-family: var(--af-exp-display-font);
+  font-size: 32px;
+  font-weight: 900;
+  background: radial-gradient(circle at 35% 28%, #162238, #050914 75%);
+  border: 3.5px solid var(--af-exp-gold-2);
   border-radius: 50%;
-  box-shadow: 0 0 22px rgba(242, 201, 76, .24),
-    inset 0 0 12px rgba(242, 201, 76, .12);
+  box-shadow: 0 0 24px rgba(242, 201, 76, 0.32), inset 0 0 12px rgba(242, 201, 76, 0.16);
 }
 
 .af-export-header-divider {
-  width: 1px;
-  height: 48px;
-  flex: 0 0 1px;
+  width: 1.5px;
+  height: 50px;
+  flex: 0 0 1.5px;
   background: linear-gradient(180deg, transparent, var(--af-exp-gold-2), transparent);
 }
 
@@ -283,36 +247,21 @@
   margin: 0;
   color: var(--af-exp-gold-bright);
   font-family: var(--af-exp-display-font);
-  font-size: clamp(1.2rem, 2.5vw, 1.75rem);
+  font-size: clamp(1.25rem, 2.7vw, 1.85rem);
   font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: .055em;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, .55);
-}
-
-.af-export-studio-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  color: var(--af-exp-gold-bright);
-  font-size: .62rem;
-  font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  background: rgba(3, 6, 13, .72);
-  border: 1px solid var(--af-exp-gold-border);
-  border-radius: 999px;
+  line-height: 1.1;
+  letter-spacing: 0.055em;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
 }
 
 .af-export-title-wrap p {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
   overflow: hidden;
-  color: #e8cb79;
-  font-size: .72rem;
+  color: #f3d678;
+  font-size: 0.74rem;
   font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: .11em;
+  line-height: 1.35;
+  letter-spacing: 0.09em;
   text-overflow: ellipsis;
   text-transform: uppercase;
 }
@@ -330,42 +279,41 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
-  padding: 8px 14px;
+  min-height: 40px;
+  padding: 7px 13px;
   color: var(--af-exp-gold-bright);
-  font-size: .78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  background: rgba(4, 9, 19, .78);
+  background: rgba(4, 9, 19, 0.82);
   border: 1px solid var(--af-exp-gold-border);
   border-radius: 999px;
-  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .af-export-sync-btn:hover {
   background: var(--af-exp-gold-soft);
   border-color: var(--af-exp-gold-bright);
-  transform: translateY(-1px);
 }
 
 .af-export-close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   padding: 0;
   color: #fff;
-  font-size: 25px;
+  font-size: 24px;
   line-height: 1;
   cursor: pointer;
-  background: rgba(4, 9, 19, .88);
-  border: 1px solid rgba(255, 255, 255, .38);
+  background: rgba(4, 9, 19, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.48);
   border-radius: 50%;
-  transition: color .18s ease, border-color .18s ease, background .18s ease;
+  transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
 .af-export-close-btn:hover {
@@ -375,31 +323,31 @@
 }
 
 /* ==========================================================================
-   3. ADMIN / CREATOR SELECTORS
+   3. SERIES & EPISODE CATALOG SELECTORS
    ========================================================================== */
 
 .af-export-admin-selector {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 13px;
-  padding: 17px 24px;
-  background: rgba(8, 15, 29, .88);
+  padding: 15px 22px;
+  background: rgba(8, 15, 29, 0.92);
   border-bottom: 1px solid var(--af-exp-gold-border-soft);
 }
 
 .af-export-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
 .af-export-field label {
   color: var(--af-exp-muted);
-  font-size: .69rem;
+  font-size: 0.68rem;
   font-weight: 800;
   line-height: 1.3;
-  letter-spacing: .09em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
@@ -408,27 +356,23 @@
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 10px 13px;
+  min-height: 42px;
+  padding: 9px 12px;
   color: var(--af-exp-text);
   font: inherit;
-  font-size: .88rem;
+  font-size: 0.86rem;
   font-weight: 600;
   background: var(--af-exp-input);
   border: 1px solid var(--af-exp-gold-border-soft);
   border-radius: 11px;
   outline: none;
-  transition: border-color .18s ease, box-shadow .18s ease;
-}
-
-.af-export-input::placeholder {
-  color: #75839a;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .af-export-input:focus,
 .af-export-select:focus {
   border-color: var(--af-exp-gold-bright);
-  box-shadow: 0 0 0 3px rgba(242, 201, 76, .13);
+  box-shadow: 0 0 0 3px rgba(242, 201, 76, 0.14);
 }
 
 .af-export-select option {
@@ -437,29 +381,29 @@
 }
 
 /* ==========================================================================
-   4. MAIN WORKSPACE AND SECTION PANELS
+   4. MAIN WORKSPACE & PANELS
    ========================================================================== */
 
 .af-export-grid {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   width: 100%;
   min-width: 0;
-  padding: 22px 24px 24px;
+  padding: 20px 22px 22px;
 }
 
 .af-export-panel {
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 14px;
   width: 100%;
   min-width: 0;
-  padding: 19px;
-  background: linear-gradient(155deg, rgba(13, 25, 48, .96), rgba(7, 13, 25, .98));
+  padding: 18px;
+  background: linear-gradient(155deg, rgba(13, 25, 48, 0.96), rgba(7, 13, 25, 0.98));
   border: 1px solid var(--af-exp-gold-border-soft);
   border-radius: var(--af-exp-radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .025);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .af-export-section-title {
@@ -471,85 +415,92 @@
   margin: 0;
   color: var(--af-exp-gold-bright);
   font-family: var(--af-exp-display-font);
-  font-size: .92rem;
+  font-size: 0.9rem;
   font-weight: 800;
   line-height: 1.3;
-  letter-spacing: .065em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 /* ==========================================================================
-   5. SERIES / EPISODE DETAILS CARD
+   5. SERIES DETAILS CARD — 100% UNCROPPED SERIES POSTER IMAGE
    ========================================================================== */
 
 .af-export-ep-card {
   display: grid;
-  grid-template-columns: minmax(112px, 190px) minmax(0, 1fr);
+  grid-template-columns: minmax(120px, 210px) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(14px, 2.4vw, 25px);
+  gap: clamp(14px, 2.4vw, 24px);
   width: 100%;
   min-width: 0;
-  padding: clamp(12px, 2vw, 20px);
+  padding: clamp(14px, 2vw, 20px);
   background: linear-gradient(145deg, #101d35 0%, #080f1e 100%);
   border: 1px solid var(--af-exp-gold-border-soft);
   border-radius: var(--af-exp-radius-lg);
 }
 
+/* Full uncropped container: never cuts off left, right, top, or bottom */
 .af-export-poster-wrap {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  min-height: 150px;
   overflow: hidden;
-  background: #030711;
+  background: #040812;
   border: 1.5px solid var(--af-exp-gold);
   border-radius: 14px;
-  box-shadow: 0 9px 26px rgba(0, 0, 0, .48);
+  box-shadow: 0 9px 26px rgba(0, 0, 0, 0.5);
 }
 
 .af-export-ep-thumb {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 22%;
-  background: #030711;
+  height: auto;
+  max-height: 290px;
+  object-fit: contain;
+  object-position: center;
+  background: #040812;
 }
 
 .af-export-poster-brand {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 2;
   max-width: calc(100% - 16px);
-  padding: 4px 7px;
+  padding: 4px 8px;
   overflow: hidden;
   color: var(--af-exp-gold-bright);
-  font-size: .57rem;
+  font-size: 0.58rem;
   font-weight: 800;
   line-height: 1.2;
-  letter-spacing: .06em;
+  letter-spacing: 0.06em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
-  background: rgba(3, 6, 13, .86);
-  border: 1px solid rgba(242, 201, 76, .42);
+  background: rgba(3, 6, 13, 0.88);
+  border: 1px solid rgba(242, 201, 76, 0.45);
   border-radius: 6px;
 }
 
 .af-export-poster-ep-badge {
   position: absolute;
-  right: 8px;
+  right: 10px;
   bottom: 9px;
-  left: 8px;
-  padding: 6px 7px;
+  left: 10px;
+  z-index: 2;
+  padding: 6px 8px;
   color: var(--af-exp-gold-bright);
-  font-size: .66rem;
+  font-size: 0.68rem;
   font-weight: 900;
   line-height: 1.2;
-  letter-spacing: .055em;
+  letter-spacing: 0.06em;
   text-align: center;
   text-transform: uppercase;
-  background: rgba(3, 6, 13, .9);
-  border: 1px solid var(--af-exp-gold-2);
+  background: rgba(3, 6, 13, 0.92);
+  border: 1.5px solid var(--af-exp-gold-2);
   border-radius: 999px;
 }
 
@@ -565,13 +516,13 @@
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 6px 12px;
+  padding: 6px 14px;
   overflow: hidden;
-  color: #111827;
-  font-size: .68rem;
+  color: #0b111e;
+  font-size: 0.7rem;
   font-weight: 900;
   line-height: 1.2;
-  letter-spacing: .06em;
+  letter-spacing: 0.06em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
@@ -583,27 +534,27 @@
   width: 100%;
   margin: 0;
   overflow-wrap: anywhere;
-  color: #fff;
+  color: #ffffff;
   font-family: var(--af-exp-display-font);
-  font-size: clamp(1.25rem, 3vw, 2.35rem);
+  font-size: clamp(1.3rem, 3vw, 2.25rem);
   font-weight: 800;
   line-height: 1.12;
-  letter-spacing: -.025em;
+  letter-spacing: -0.02em;
 }
 
 .af-export-ep-divider {
   width: 100%;
   height: 2px;
-  background: linear-gradient(90deg, var(--af-exp-gold-bright), rgba(214, 169, 40, .08));
+  background: linear-gradient(90deg, var(--af-exp-gold-bright), rgba(214, 169, 40, 0.1));
 }
 
 .af-export-ep-sub {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 15px;
+  gap: 8px 14px;
   color: var(--af-exp-text);
-  font-size: .88rem;
+  font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -619,11 +570,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 21px;
-  height: 21px;
-  flex: 0 0 21px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   color: #111827;
-  font-size: .68rem;
+  font-size: 0.7rem;
   font-weight: 900;
   background: var(--af-exp-gold-2);
   border-radius: 50%;
@@ -631,7 +582,7 @@
 
 .af-export-meta-sep {
   color: var(--af-exp-gold);
-  opacity: .75;
+  opacity: 0.8;
 }
 
 .af-export-ep-synopsis {
@@ -640,7 +591,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--af-exp-text-2);
-  font-size: .9rem;
+  font-size: 0.9rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -648,29 +599,29 @@
 }
 
 /* ==========================================================================
-   6. VIDEO PREVIEW AND PREVIEW TABS
+   6. FULL-BLEED VIDEO PREVIEW STAGE (ZERO BLACK SIDEBARS IN ANY ORIENTATION)
    ========================================================================== */
 
 .af-export-preview-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
 }
 
 .af-export-tab-btn {
-  min-height: 36px;
-  padding: 8px 13px;
+  min-height: 35px;
+  padding: 7px 13px;
   color: var(--af-exp-text-2);
   font: inherit;
-  font-size: .76rem;
+  font-size: 0.75rem;
   font-weight: 750;
   line-height: 1.2;
   cursor: pointer;
-  background: rgba(255, 255, 255, .045);
-  border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
-  transition: color .18s ease, background .18s ease, border-color .18s ease;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
 .af-export-tab-btn:hover,
@@ -680,22 +631,24 @@
   border-color: var(--af-exp-gold);
 }
 
+/* Stage dynamically locks to --af-stage-ratio so there is NEVER empty black space */
 .af-export-stage {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   width: 100%;
-  min-width: 0;
-  min-height: 190px;
-  max-height: 560px;
-  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  margin: 0 auto;
+  aspect-ratio: var(--af-stage-ratio, 16 / 9);
   overflow: hidden;
-  background:
-    radial-gradient(circle at center, rgba(20, 31, 51, .5), transparent 65%),
-    #02050b;
-  border: 1px solid var(--af-exp-gold-border-soft);
+  background: #040812;
+  border: 1.5px solid var(--af-exp-gold-border);
   border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* When portrait on wider screens, keep portrait stage sleek & full-bleed with zero black bars */
+.af-export-stage.is-portrait-stage {
+  width: min(100%, 420px);
 }
 
 .af-export-stage video,
@@ -703,15 +656,9 @@
   display: block;
   width: 100%;
   height: 100%;
-  max-width: 100%;
-  max-height: 560px;
-  object-fit: contain;
-  background: #02050b;
-}
-
-/* The preview must preserve the source frame; it must not crop the video. */
-.af-export-stage video {
+  object-fit: cover;
   object-position: center;
+  background: #040812;
 }
 
 .af-export-preview-caption {
@@ -721,7 +668,7 @@
   flex-wrap: wrap;
   gap: 7px 12px;
   color: var(--af-exp-muted);
-  font-size: .75rem;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
@@ -732,14 +679,14 @@
 .af-export-ai-box {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
   width: 100%;
   min-width: 0;
-  padding: 14px;
+  padding: 13px;
   color: var(--af-exp-text-2);
-  font-size: .8rem;
-  line-height: 1.5;
-  background: rgba(5, 11, 22, .82);
+  font-size: 0.79rem;
+  line-height: 1.45;
+  background: rgba(5, 11, 22, 0.86);
   border: 1px solid var(--af-exp-gold-border-soft);
   border-radius: var(--af-exp-radius-md);
 }
@@ -761,9 +708,9 @@
   aspect-ratio: 16 / 10;
   cursor: pointer;
   background: #02050b;
-  border: 1px solid rgba(255, 255, 255, .16);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
-  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
 
 .af-export-candidate-card:hover {
@@ -773,7 +720,7 @@
 
 .af-export-candidate-card.is-selected {
   border: 2px solid var(--af-exp-gold-bright);
-  box-shadow: 0 0 0 3px rgba(242, 201, 76, .16);
+  box-shadow: 0 0 0 3px rgba(242, 201, 76, 0.18);
 }
 
 .af-export-candidate-card img {
@@ -792,19 +739,19 @@
   padding: 3px 7px;
   overflow: hidden;
   color: var(--af-exp-gold-bright);
-  font-size: .65rem;
+  font-size: 0.65rem;
   font-weight: 800;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  background: rgba(2, 5, 11, .88);
-  border: 1px solid rgba(242, 201, 76, .45);
+  background: rgba(2, 5, 11, 0.88);
+  border: 1px solid rgba(242, 201, 76, 0.45);
   border-radius: 5px;
 }
 
 /* ==========================================================================
-   8. EXPORT OPTIONS AND SWITCHES
+   8. EXPORT OPTIONS & TOGGLES (Matches Mockup Export Options Card)
    ========================================================================== */
 
 .af-export-options-header {
@@ -827,11 +774,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
   color: var(--af-exp-gold-bright);
-  font-size: 25px;
   background: var(--af-exp-gold-soft);
   border: 1px solid var(--af-exp-gold-border-soft);
   border-radius: 11px;
@@ -841,7 +787,7 @@
   margin: 0;
   color: var(--af-exp-gold-bright);
   font-family: var(--af-exp-display-font);
-  font-size: 1.12rem;
+  font-size: 1.15rem;
   font-weight: 800;
   line-height: 1.2;
 }
@@ -849,7 +795,7 @@
 .af-export-options-title-group p {
   margin: 4px 0 0;
   color: var(--af-exp-text-2);
-  font-size: .78rem;
+  font-size: 0.79rem;
   line-height: 1.4;
 }
 
@@ -858,10 +804,10 @@
   align-items: center;
   gap: 9px;
   max-width: 100%;
-  padding: 8px 13px 8px 9px;
+  padding: 8px 14px 8px 9px;
   color: #fff;
-  background: rgba(4, 9, 19, .9);
-  border: 1px solid var(--af-exp-gold);
+  background: rgba(4, 9, 19, 0.92);
+  border: 1.5px solid var(--af-exp-gold);
   border-radius: 999px;
 }
 
@@ -869,11 +815,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 25px;
-  height: 25px;
-  flex: 0 0 25px;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
   color: #111827;
-  font-size: .8rem;
+  font-size: 0.85rem;
   font-weight: 900;
   background: var(--af-exp-gold-bright);
   border-radius: 50%;
@@ -889,13 +835,13 @@
 
 .af-export-rec-text strong {
   color: #fff;
-  font-size: .75rem;
+  font-size: 0.76rem;
   font-weight: 800;
 }
 
 .af-export-rec-text small {
   color: var(--af-exp-text-2);
-  font-size: .65rem;
+  font-size: 0.65rem;
 }
 
 .af-export-toggle-list {
@@ -913,14 +859,14 @@
   width: 100%;
   min-width: 0;
   padding: 14px 16px;
-  background: linear-gradient(100deg, rgba(7, 13, 25, .95), rgba(10, 18, 34, .92));
-  border: 1px solid rgba(255, 255, 255, .1);
+  background: linear-gradient(100deg, rgba(7, 13, 25, 0.96), rgba(10, 18, 34, 0.94));
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  transition: background .18s ease, border-color .18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .af-export-toggle-row:hover {
-  background: rgba(13, 25, 46, .96);
+  background: rgba(13, 25, 46, 0.96);
   border-color: var(--af-exp-gold-border-soft);
 }
 
@@ -936,13 +882,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   color: var(--af-exp-gold-bright);
-  font-size: 21px;
-  background: rgba(242, 201, 76, .1);
-  border-radius: 9px;
+  background: rgba(242, 201, 76, 0.12);
+  border-radius: 10px;
 }
 
 .af-export-toggle-info {
@@ -953,27 +898,25 @@
 .af-export-toggle-info strong {
   display: block;
   color: #fff;
-  font-size: .9rem;
+  font-size: 0.92rem;
   font-weight: 800;
   line-height: 1.3;
-  overflow-wrap: anywhere;
 }
 
 .af-export-toggle-info span {
   display: block;
   margin-top: 3px;
   color: var(--af-exp-muted);
-  font-size: .76rem;
+  font-size: 0.77rem;
   line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 
 .af-export-switch {
   position: relative;
   display: inline-block;
-  width: 54px;
-  height: 30px;
-  flex: 0 0 54px;
+  width: 56px;
+  height: 32px;
+  flex: 0 0 56px;
 }
 
 .af-export-switch input {
@@ -988,22 +931,22 @@
   inset: 0;
   cursor: pointer;
   background: #263247;
-  border: 1px solid rgba(255, 255, 255, .2);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  transition: background .2s ease, border-color .2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
 }
 
 .af-export-switch-slider::before {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   content: "";
   background: #d5dbe5;
   border-radius: 50%;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, .35);
-  transition: transform .2s ease, background .2s ease;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s ease, background 0.2s ease;
 }
 
 .af-export-switch input:checked + .af-export-switch-slider {
@@ -1012,17 +955,12 @@
 }
 
 .af-export-switch input:checked + .af-export-switch-slider::before {
-  background: #fff;
+  background: #ffffff;
   transform: translateX(24px);
 }
 
-.af-export-switch input:focus-visible + .af-export-switch-slider {
-  outline: 3px solid rgba(242, 201, 76, .35);
-  outline-offset: 3px;
-}
-
 /* ==========================================================================
-   9. EXPORT FORMAT / RESOLUTION SPECIFICATIONS
+   9. EXPORT RESOLUTION & ASPECT RATIO CONTROLS
    ========================================================================== */
 
 .af-export-specs-grid {
@@ -1034,34 +972,24 @@
 
 .af-export-spec-item {
   min-width: 0;
-  padding: 12px 14px;
-  background: rgba(255, 255, 255, .035);
-  border: 1px solid rgba(255, 255, 255, .09);
+  padding: 11px 13px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 11px;
 }
 
 .af-export-spec-label {
   display: block;
   color: var(--af-exp-muted);
-  font-size: .66rem;
+  font-size: 0.66rem;
   font-weight: 800;
   line-height: 1.3;
-  letter-spacing: .075em;
+  letter-spacing: 0.075em;
   text-transform: uppercase;
 }
 
-.af-export-spec-val {
-  display: block;
-  margin-top: 5px;
-  color: var(--af-exp-text);
-  font-size: .88rem;
-  font-weight: 800;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
 /* ==========================================================================
-   10. READY STATE AND PRIMARY ACTIONS
+   10. EXPORT READY BAR & PRIMARY / CLOSE BUTTONS (Matches Mockup Bottom)
    ========================================================================== */
 
 .af-export-ready-card {
@@ -1072,8 +1000,8 @@
   width: 100%;
   min-width: 0;
   padding: 16px 18px;
-  background: linear-gradient(110deg, rgba(13, 27, 48, .98), rgba(7, 14, 27, .98));
-  border: 1px solid var(--af-exp-gold-border);
+  background: linear-gradient(110deg, rgba(13, 27, 48, 0.98), rgba(7, 14, 27, 0.98));
+  border: 1.5px solid var(--af-exp-gold-border);
   border-radius: 15px;
 }
 
@@ -1093,11 +1021,11 @@
   height: 38px;
   flex: 0 0 38px;
   color: #052e16;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 900;
   background: radial-gradient(circle at 35% 28%, #bbf7d0, #22c55e);
   border-radius: 50%;
-  box-shadow: 0 0 15px rgba(34, 197, 94, .22);
+  box-shadow: 0 0 15px rgba(34, 197, 94, 0.25);
 }
 
 .af-export-ready-copy {
@@ -1107,7 +1035,7 @@
 .af-export-ready-copy strong {
   display: block;
   color: var(--af-exp-gold-bright);
-  font-size: .98rem;
+  font-size: 1rem;
   font-weight: 850;
   line-height: 1.3;
 }
@@ -1116,7 +1044,7 @@
   display: block;
   margin-top: 3px;
   color: var(--af-exp-text-2);
-  font-size: .77rem;
+  font-size: 0.78rem;
   line-height: 1.4;
 }
 
@@ -1142,7 +1070,7 @@
 .af-export-ready-eta small {
   display: block;
   color: var(--af-exp-text-2);
-  font-size: .68rem;
+  font-size: 0.69rem;
   line-height: 1.3;
 }
 
@@ -1150,7 +1078,7 @@
   display: block;
   margin-top: 2px;
   color: var(--af-exp-gold-bright);
-  font-size: .95rem;
+  font-size: 0.96rem;
   font-weight: 900;
   line-height: 1.3;
 }
@@ -1167,33 +1095,29 @@
   font-family: var(--af-exp-display-font);
   font-weight: 850;
   text-align: center;
-  transition: transform .16s ease, box-shadow .18s ease, background .18s ease;
+  transition: transform 0.16s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
 .af-export-primary-btn {
   min-height: 58px;
   padding: 14px 22px;
   color: #090d16;
-  font-size: 1.12rem;
-  letter-spacing: .015em;
+  font-size: 1.15rem;
+  letter-spacing: 0.015em;
   background: linear-gradient(180deg, #ffe27a 0%, #e0ae27 100%);
-  border: 1px solid #ffedaa;
+  border: 1.5px solid #ffedaa;
   border-radius: 15px;
-  box-shadow: 0 9px 25px rgba(214, 169, 40, .2);
+  box-shadow: 0 10px 26px rgba(214, 169, 40, 0.25);
 }
 
 .af-export-primary-btn:hover:not(:disabled) {
-  box-shadow: 0 12px 30px rgba(214, 169, 40, .32);
+  box-shadow: 0 14px 32px rgba(214, 169, 40, 0.36);
   transform: translateY(-2px);
-}
-
-.af-export-primary-btn:active:not(:disabled) {
-  transform: translateY(0);
 }
 
 .af-export-primary-btn:disabled {
   cursor: not-allowed;
-  opacity: .58;
+  opacity: 0.58;
   box-shadow: none;
 }
 
@@ -1201,9 +1125,9 @@
   min-height: 50px;
   padding: 12px 20px;
   color: var(--af-exp-text);
-  font-size: .98rem;
-  background: rgba(5, 10, 20, .92);
-  border: 1px solid var(--af-exp-gold);
+  font-size: 1rem;
+  background: rgba(5, 10, 20, 0.94);
+  border: 1.5px solid var(--af-exp-gold);
   border-radius: 999px;
 }
 
@@ -1213,7 +1137,7 @@
 }
 
 /* ==========================================================================
-   11. PROGRESS, STATUS, ERROR AND SUCCESS
+   11. PROGRESS, ALERTS & COMPLETED DELIVERY
    ========================================================================== */
 
 .af-export-progress-box {
@@ -1223,7 +1147,7 @@
   width: 100%;
   min-width: 0;
   padding: 16px;
-  background: rgba(3, 7, 15, .94);
+  background: rgba(3, 7, 15, 0.95);
   border: 1px solid var(--af-exp-gold-border);
   border-radius: var(--af-exp-radius-md);
 }
@@ -1239,16 +1163,15 @@
   flex-wrap: wrap;
   gap: 8px;
   color: var(--af-exp-gold-bright);
-  font-size: .86rem;
+  font-size: 0.86rem;
   font-weight: 800;
-  line-height: 1.35;
 }
 
 .af-export-bar-track {
   width: 100%;
   height: 9px;
   overflow: hidden;
-  background: rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, 0.1);
   border-radius: 999px;
 }
 
@@ -1257,7 +1180,7 @@
   height: 100%;
   background: linear-gradient(90deg, var(--af-exp-gold), var(--af-exp-gold-bright));
   border-radius: inherit;
-  transition: width .25s ease;
+  transition: width 0.25s ease;
 }
 
 .af-export-bar-fill.is-indeterminate {
@@ -1275,15 +1198,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
   color: var(--af-exp-muted);
-  font-size: .77rem;
-  line-height: 1.4;
-}
-
-.af-export-step-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  min-width: 0;
+  font-size: 0.77rem;
 }
 
 .af-export-step-item.is-active {
@@ -1301,7 +1216,7 @@
   gap: 9px;
   width: 100%;
   padding: 13px 15px;
-  font-size: .83rem;
+  font-size: 0.83rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
   border-radius: var(--af-exp-radius-md);
@@ -1314,13 +1229,13 @@
 .af-export-alert.is-error {
   color: #fecdd3;
   background: var(--af-exp-danger-bg);
-  border: 1px solid rgba(251, 113, 133, .42);
+  border: 1px solid rgba(251, 113, 133, 0.42);
 }
 
 .af-export-alert.is-success {
   color: #a7f3d0;
   background: var(--af-exp-success-bg);
-  border: 1px solid rgba(52, 211, 153, .4);
+  border: 1px solid rgba(52, 211, 153, 0.4);
 }
 
 .af-export-retry-btn {
@@ -1328,17 +1243,13 @@
   min-height: 36px;
   padding: 7px 12px;
   color: #fff;
-  font-size: .78rem;
+  font-size: 0.78rem;
   font-weight: 800;
   cursor: pointer;
-  background: rgba(255, 255, 255, .1);
-  border: 1px solid rgba(255, 255, 255, .22);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 8px;
 }
-
-/* ==========================================================================
-   12. COMPLETED EXPORT / DOWNLOAD AND SHARE
-   ========================================================================== */
 
 .af-export-delivery-box {
   display: none;
@@ -1347,22 +1258,13 @@
   width: 100%;
   min-width: 0;
   padding: 17px;
-  background: linear-gradient(145deg, rgba(7, 44, 42, .52), rgba(5, 18, 27, .94));
-  border: 1px solid rgba(52, 211, 153, .42);
+  background: linear-gradient(145deg, rgba(7, 44, 42, 0.55), rgba(5, 18, 27, 0.95));
+  border: 1px solid rgba(52, 211, 153, 0.45);
   border-radius: var(--af-exp-radius-md);
 }
 
 .af-export-delivery-box.is-visible {
   display: flex;
-}
-
-.af-export-delivery-box h3,
-.af-export-delivery-box h4 {
-  margin: 0;
-  color: #a7f3d0;
-  font-size: 1rem;
-  font-weight: 850;
-  line-height: 1.35;
 }
 
 .af-export-delivery-actions {
@@ -1380,15 +1282,13 @@
   min-width: 0;
   min-height: 48px;
   padding: 11px 13px;
-  font-size: .86rem;
+  font-size: 0.86rem;
   font-weight: 800;
-  line-height: 1.3;
   text-align: center;
-  overflow-wrap: anywhere;
   cursor: pointer;
   border: 1px solid var(--af-exp-gold);
   border-radius: 11px;
-  transition: filter .18s ease, transform .18s ease;
+  transition: filter 0.18s ease, transform 0.18s ease;
 }
 
 .af-export-action-btn:hover {
@@ -1410,19 +1310,18 @@
 .af-export-share-note {
   margin: 0;
   color: var(--af-exp-text-2);
-  font-size: .77rem;
+  font-size: 0.77rem;
   line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================
-   13. EXPORT HISTORY
+   12. EXPORT ACTIVITY HISTORY
    ========================================================================== */
 
 .af-export-history-wrap {
   width: 100%;
   min-width: 0;
-  padding: 0 24px 24px;
+  padding: 0 22px 22px;
 }
 
 .af-export-history-card {
@@ -1430,8 +1329,8 @@
   min-width: 0;
   padding: 16px;
   overflow-x: auto;
-  background: rgba(7, 13, 25, .92);
-  border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(7, 13, 25, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--af-exp-radius-lg);
   -webkit-overflow-scrolling: touch;
 }
@@ -1441,20 +1340,19 @@
   min-width: 560px;
   margin-top: 9px;
   border-collapse: collapse;
-  font-size: .8rem;
+  font-size: 0.8rem;
 }
 
 .af-export-table th {
   padding: 11px 12px;
   color: var(--af-exp-muted);
-  font-size: .68rem;
+  font-size: 0.68rem;
   font-weight: 850;
-  line-height: 1.3;
-  letter-spacing: .07em;
+  letter-spacing: 0.07em;
   text-align: left;
   text-transform: uppercase;
   white-space: nowrap;
-  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .af-export-table td {
@@ -1462,16 +1360,15 @@
   color: var(--af-exp-text);
   line-height: 1.4;
   vertical-align: middle;
-  border-bottom: 1px solid rgba(255, 255, 255, .055);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
 }
 
 .af-export-pill {
   display: inline-flex;
   align-items: center;
   padding: 4px 9px;
-  font-size: .66rem;
+  font-size: 0.66rem;
   font-weight: 850;
-  line-height: 1.2;
   text-transform: uppercase;
   white-space: nowrap;
   border-radius: 999px;
@@ -1493,34 +1390,7 @@
 }
 
 /* ==========================================================================
-   14. GENERAL CONTROL ACCESSIBILITY
-   ========================================================================== */
-
-.af-export-modal-overlay button,
-.af-export-studio-inline button {
-  -webkit-tap-highlight-color: transparent;
-}
-
-.af-export-modal-overlay button:focus-visible,
-.af-export-studio-inline button:focus-visible,
-.af-export-modal-overlay a:focus-visible,
-.af-export-studio-inline a:focus-visible {
-  outline: 3px solid rgba(255, 229, 138, .62);
-  outline-offset: 3px;
-}
-
-.af-export-modal-overlay button:disabled,
-.af-export-studio-inline button:disabled {
-  cursor: not-allowed;
-}
-
-.af-export-modal-overlay :where(p, span, strong, small, label, h2, h3),
-.af-export-studio-inline :where(p, span, strong, small, label, h2, h3) {
-  overflow-wrap: break-word;
-}
-
-/* ==========================================================================
-   15. TABLET
+   13. RESPONSIVE BREAKPOINTS (TABLET, PHONE PORTRAIT, LANDSCAPE)
    ========================================================================== */
 
 @media (max-width: 760px) {
@@ -1535,39 +1405,22 @@
   }
 
   .af-export-header {
-    min-height: 94px;
-    padding: 17px 18px;
+    min-height: 92px;
+    padding: 16px 18px;
   }
 
   .af-export-badge-icon {
-    width: 50px;
-    height: 50px;
-    flex-basis: 50px;
-    font-size: 26px;
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    font-size: 25px;
   }
 
   .af-export-header-art {
-    right: 55px;
+    right: 52px;
     width: 135px;
     height: 75px;
-    opacity: .28;
-  }
-
-  .af-export-admin-selector {
-    padding: 14px 17px;
-  }
-
-  .af-export-grid {
-    gap: 14px;
-    padding: 17px;
-  }
-
-  .af-export-panel {
-    padding: 15px;
-  }
-
-  .af-export-history-wrap {
-    padding: 0 17px 18px;
+    opacity: 0.42;
   }
 
   .af-export-candidates {
@@ -1575,11 +1428,7 @@
   }
 }
 
-/* ==========================================================================
-   16. PHONE PORTRAIT
-   ========================================================================== */
-
-@media (max-width: 520px) {
+@media (max-width: 540px) {
   .af-export-modal-overlay {
     align-items: stretch;
     justify-content: stretch;
@@ -1598,17 +1447,9 @@
     scrollbar-gutter: auto;
   }
 
-  .af-export-studio-inline {
-    border-right: 0;
-    border-left: 0;
-    border-radius: 0;
-  }
-
   .af-export-header {
-    position: sticky;
-    top: 0;
     gap: 8px;
-    min-height: 78px;
+    min-height: 76px;
     padding: 12px 13px;
   }
 
@@ -1617,73 +1458,40 @@
   }
 
   .af-export-badge-icon {
-    width: 39px;
-    height: 39px;
-    flex-basis: 39px;
-    border-width: 2px;
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+    border-width: 2.5px;
     font-size: 21px;
   }
 
   .af-export-header-divider {
-    height: 35px;
+    height: 36px;
   }
 
   .af-export-title-wrap h2 {
-    font-size: 1.03rem;
-    letter-spacing: .035em;
+    font-size: 1.06rem;
+    letter-spacing: 0.04em;
   }
 
   .af-export-title-wrap p {
     margin-top: 4px;
-    font-size: .55rem;
-    letter-spacing: .055em;
+    font-size: 0.56rem;
+    letter-spacing: 0.055em;
     white-space: normal;
-  }
-
-  .af-export-studio-tag {
-    padding: 3px 6px;
-    font-size: .52rem;
-  }
-
-  .af-export-header-actions {
-    gap: 6px;
-  }
-
-  .af-export-sync-btn {
-    min-height: 36px;
-    padding: 6px 9px;
-    font-size: .66rem;
-    white-space: normal;
-  }
-
-  .af-export-close-btn {
-    width: 35px;
-    height: 35px;
-    flex-basis: 35px;
-    font-size: 21px;
   }
 
   .af-export-header-art {
-    right: 43px;
-    width: 88px;
-    height: 58px;
-    opacity: .16;
+    right: 42px;
+    width: 96px;
+    height: 60px;
+    opacity: 0.34;
   }
 
   .af-export-admin-selector {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     padding: 12px 13px;
-  }
-
-  .af-export-field {
-    gap: 5px;
-  }
-
-  .af-export-input,
-  .af-export-select {
-    min-height: 42px;
-    font-size: .84rem;
   }
 
   .af-export-grid {
@@ -1693,215 +1501,56 @@
 
   .af-export-panel {
     gap: 12px;
-    padding: 12px;
-    border-radius: 14px;
-  }
-
-  .af-export-section-title {
-    font-size: .82rem;
+    padding: 13px;
+    border-radius: 15px;
   }
 
   .af-export-ep-card {
-    grid-template-columns: minmax(86px, 30%) minmax(0, 1fr);
-    align-items: start;
-    gap: 11px;
-    padding: 10px;
-    border-radius: 14px;
+    grid-template-columns: minmax(94px, 34%) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 11px;
   }
 
-  .af-export-poster-wrap {
-    border-radius: 10px;
+  .af-export-ep-thumb {
+    max-height: 220px;
   }
 
   .af-export-poster-brand {
     top: 5px;
     right: 5px;
-    max-width: calc(100% - 10px);
     padding: 3px 5px;
-    font-size: .48rem;
+    font-size: 0.48rem;
   }
 
   .af-export-poster-ep-badge {
-    right: 5px;
-    bottom: 5px;
-    left: 5px;
-    padding: 4px 3px;
-    font-size: .53rem;
-  }
-
-  .af-export-ep-meta {
-    gap: 7px;
-  }
-
-  .af-export-ep-series {
-    padding: 4px 8px;
-    font-size: .56rem;
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    padding: 4px 4px;
+    font-size: 0.54rem;
   }
 
   .af-export-ep-title {
-    font-size: clamp(1rem, 5vw, 1.35rem);
-    line-height: 1.13;
+    font-size: clamp(1.05rem, 5vw, 1.4rem);
   }
 
-  .af-export-ep-sub {
-    gap: 6px 9px;
-    font-size: .73rem;
+  /* On portrait smartphones, both portrait and landscape stages fill 100% width with zero black bars */
+  .af-export-stage,
+  .af-export-stage.is-portrait-stage {
+    width: 100%;
   }
 
-  .af-export-meta-icon {
-    width: 17px;
-    height: 17px;
-    flex-basis: 17px;
-    font-size: .55rem;
-  }
-
-  .af-export-ep-synopsis {
-    font-size: .74rem;
-    line-height: 1.43;
-    -webkit-line-clamp: 4;
-  }
-
-  .af-export-stage {
-    min-height: 150px;
-    max-height: 330px;
-    border-radius: 10px;
-  }
-
-  .af-export-stage video,
-  .af-export-stage canvas {
-    max-height: 328px;
-  }
-
-  .af-export-preview-tabs {
-    gap: 6px;
-  }
-
-  .af-export-tab-btn {
-    min-height: 33px;
-    padding: 7px 10px;
-    font-size: .69rem;
-  }
-
-  .af-export-ai-box {
-    padding: 10px;
-    font-size: .75rem;
-  }
-
-  .af-export-candidates {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .af-export-options-header {
-    align-items: flex-start;
-  }
-
-  .af-export-options-title-group {
-    gap: 8px;
-  }
-
-  .af-export-options-gear {
-    width: 31px;
-    height: 31px;
-    flex-basis: 31px;
-    font-size: 20px;
-  }
-
-  .af-export-options-title-group h3 {
-    font-size: .98rem;
-  }
-
-  .af-export-options-title-group p {
-    font-size: .7rem;
-  }
-
-  .af-export-recommended-pill {
-    padding: 6px 9px 6px 7px;
-  }
-
-  .af-export-rec-check {
-    width: 21px;
-    height: 21px;
-    flex-basis: 21px;
-  }
-
-  .af-export-rec-text strong {
-    font-size: .66rem;
-  }
-
-  .af-export-rec-text small {
-    font-size: .57rem;
-  }
-
-  .af-export-toggle-row {
-    gap: 9px;
-    padding: 11px 10px;
-    border-radius: 11px;
-  }
-
-  .af-export-toggle-left {
-    gap: 9px;
-  }
-
-  .af-export-opt-icon {
-    width: 28px;
-    height: 28px;
-    flex-basis: 28px;
-    font-size: 18px;
-  }
-
-  .af-export-toggle-info strong {
-    font-size: .78rem;
-  }
-
-  .af-export-toggle-info span {
-    font-size: .67rem;
-  }
-
-  .af-export-switch {
-    width: 47px;
-    height: 27px;
-    flex-basis: 47px;
-  }
-
-  .af-export-switch-slider::before {
-    width: 19px;
-    height: 19px;
-  }
-
-  .af-export-switch input:checked + .af-export-switch-slider::before {
-    transform: translateX(20px);
-  }
-
-  .af-export-specs-grid {
+  .af-export-specs-grid,
+  .af-export-delivery-actions,
+  .af-export-steps-list {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .af-export-spec-item {
-    padding: 10px 11px;
   }
 
   .af-export-ready-card {
-    align-items: flex-start;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 12px;
-  }
-
-  .af-export-ready-check {
-    width: 31px;
-    height: 31px;
-    flex-basis: 31px;
-    font-size: 16px;
-  }
-
-  .af-export-ready-copy strong {
-    font-size: .85rem;
-  }
-
-  .af-export-ready-copy span {
-    font-size: .69rem;
+    padding: 13px;
   }
 
   .af-export-ready-divider {
@@ -1910,144 +1559,28 @@
 
   .af-export-ready-eta {
     width: 100%;
-    padding-left: 43px;
-  }
-
-  .af-export-primary-btn {
-    min-height: 52px;
-    padding: 12px 15px;
-    font-size: 1rem;
-    border-radius: 12px;
-  }
-
-  .af-export-secondary-close-btn {
-    min-height: 46px;
-    font-size: .9rem;
-  }
-
-  .af-export-steps-list {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 7px;
-  }
-
-  .af-export-delivery-actions {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .af-export-action-btn {
-    min-height: 47px;
+    padding-left: 50px;
   }
 
   .af-export-history-wrap {
     padding: 0 13px 16px;
   }
-
-  .af-export-history-card {
-    padding: 11px;
-  }
 }
 
-/* ==========================================================================
-   17. VERY NARROW PHONES
-   ========================================================================== */
-
-@media (max-width: 360px) {
-  .af-export-header {
-    padding-right: 9px;
-    padding-left: 9px;
-  }
-
-  .af-export-brand-group {
-    gap: 7px;
-  }
-
-  .af-export-badge-icon {
-    width: 34px;
-    height: 34px;
-    flex-basis: 34px;
-    font-size: 18px;
-  }
-
-  .af-export-header-divider {
-    height: 30px;
-  }
-
-  .af-export-title-wrap h2 {
-    font-size: .91rem;
-  }
-
-  .af-export-title-wrap p {
-    font-size: .49rem;
-  }
-
-  .af-export-sync-btn {
-    max-width: 56px;
-    padding: 5px 6px;
-    font-size: .59rem;
-  }
-
-  .af-export-close-btn {
-    width: 31px;
-    height: 31px;
-    flex-basis: 31px;
-  }
-
-  .af-export-grid {
-    padding: 10px;
-  }
-
-  .af-export-ep-card {
-    grid-template-columns: 78px minmax(0, 1fr);
-    gap: 9px;
-    padding: 8px;
-  }
-
-  .af-export-ep-title {
-    font-size: .96rem;
-  }
-
-  .af-export-ep-sub {
-    font-size: .68rem;
-  }
-
-  .af-export-ep-synopsis {
-    font-size: .69rem;
-  }
-
-  .af-export-toggle-row {
-    padding: 9px 8px;
-  }
-
-  .af-export-toggle-left {
-    gap: 7px;
-  }
-
-  .af-export-toggle-info strong {
-    font-size: .72rem;
-  }
-
-  .af-export-toggle-info span {
-    font-size: .62rem;
-  }
-}
-
-/* ==========================================================================
-   18. LANDSCAPE PHONE / SHORT VIEWPORT
-   ========================================================================== */
-
+/* Landscape smartphone / short viewport: stage fills cleanly with zero black sidebars */
 @media (orientation: landscape) and (max-height: 600px) {
   .af-export-modal-overlay {
     align-items: stretch;
-    padding: 5px;
+    padding: 6px;
   }
 
   .af-export-studio-shell {
-    width: min(100%, 1100px);
-    max-width: 1100px;
-    height: calc(100dvh - 10px);
-    max-height: calc(100dvh - 10px);
+    width: min(100%, 1040px);
+    max-width: 1040px;
+    height: calc(100dvh - 12px);
+    max-height: calc(100dvh - 12px);
     margin: 0 auto;
-    border-radius: 13px;
+    border-radius: 14px;
   }
 
   .af-export-header {
@@ -2056,58 +1589,12 @@
     padding: 9px 14px;
   }
 
-  .af-export-badge-icon {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
-    font-size: 20px;
+  .af-export-stage.is-portrait-stage {
+    width: auto;
+    height: min(68dvh, 340px);
   }
 
-  .af-export-title-wrap h2 {
-    font-size: 1.05rem;
-  }
-
-  .af-export-title-wrap p {
-    margin-top: 3px;
-    font-size: .56rem;
-  }
-
-  .af-export-grid {
-    gap: 11px;
-    padding: 12px 15px;
-  }
-
-  .af-export-panel {
-    padding: 12px;
-  }
-
-  .af-export-stage {
-    min-height: 135px;
-    max-height: 260px;
-  }
-
-  .af-export-stage video,
-  .af-export-stage canvas {
-    max-height: 258px;
-  }
-
-  .af-export-history-wrap {
-    padding: 0 15px 15px;
-  }
-}
-
-/* ==========================================================================
-   19. REDUCED MOTION
-   ========================================================================== */
-
-@media (prefers-reduced-motion: reduce) {
-  .af-export-modal-overlay,
-  .af-export-modal-overlay *,
-  .af-export-studio-inline,
-  .af-export-studio-inline * {
-    scroll-behavior: auto !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+  .af-export-stage:not(.is-portrait-stage) {
+    width: min(100%, 620px);
   }
 }
