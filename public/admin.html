@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AfriStory | Admin Portal</title>
-    <!-- SweetAlert2 for popups -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <!-- SweetAlert2 (deferred so initial paint is unblocked) -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
     <link rel="stylesheet" href="/css/export-studio.css">
     <style>
         /* AFRISTORY DARK THEME */
@@ -72,6 +72,35 @@
         
         h2 { margin-top: 0; font-size: 26px; color: #fff; margin-bottom: 24px; font-weight: 700; font-family: 'Space Grotesk', sans-serif; }
         h3.section-subhead { margin: 0; padding: 16px 20px; font-size: 15px; color: #fff; border-bottom: 1px solid var(--border); background: #161616; }
+
+        /* Admin Low-Data Status Pill */
+        .admin-toolbar-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .admin-data-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: rgba(46, 204, 113, 0.12);
+            border: 1px solid rgba(46, 204, 113, 0.42);
+            color: #a7f3d0;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .admin-data-pill:hover {
+            border-color: var(--primary);
+            color: var(--primary-bright);
+            background: rgba(212, 160, 23, 0.14);
+        }
 
         /* Dashboard Cards */
         .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-bottom: 30px; }
@@ -285,12 +314,15 @@
     </div>
 
     <!-- Main Content Area -->
-    <div class="main-content">
+    <div class="main-content" data-low-data-container="true">
         
         <!-- ================= DASHBOARD TAB ================= -->
         <div id="dashboard" class="view-section active">
             <h2>Platform Overview</h2>
-            <div style="display:flex;justify-content:flex-end;margin-bottom:16px;">
+            <div class="admin-toolbar-row">
+                <button id="admin-data-mode-pill" class="admin-data-pill" type="button" title="Click to switch Data Saver profile">
+                    <span id="admin-data-mode-text">Ultra Saver (240p) • 0.00 MB</span>
+                </button>
                 <button id="refresh-live-data" class="btn btn-primary" type="button">Refresh Live Data</button>
             </div>
             <div class="card-grid" id="stats-grid">
@@ -476,7 +508,7 @@
         <!-- ================= FEATURED VIDEO ANNOUNCEMENTS TAB ================= -->
         <div id="video-announcements" class="view-section">
             <h2>Manage Video Announcements</h2>
-            <p style="color: #999; margin-bottom: 20px;">These videos play automatically in the "Featured Announcements" player on the homepage.</p>
+            <p style="color: #999; margin-bottom: 20px;">These videos play on demand in the "Featured Announcements" player on the homepage (0 KB auto-download until clicked).</p>
             
             <form id="video-slide-form" class="admin-form">
                 <h3 style="margin-top:0; color:#fff;">Add New Video Announcement</h3>
@@ -597,7 +629,13 @@
 
     </div>
 
-    <!-- UI Toggle & Admin Export Studio Script -->
+    <!-- ================= CORE ULTRA LOW-DATA ENGINE ================= -->
+    <script src="/js/core/data-controller.js"></script>
+    <script src="/js/core/request-manager.js"></script>
+    <script src="/js/core/cache-manager.js"></script>
+    <script src="/js/core/data-monitor.js"></script>
+
+    <!-- UI Toggle, Low-Data Guards & Admin Export Studio Script -->
     <script>
         function toggleSidebar() {
             const sidebar = document.getElementById('admin-sidebar');
@@ -614,6 +652,13 @@
             if (window.innerWidth <= 800) {
                 document.getElementById('admin-sidebar')?.classList.remove('open');
             }
+        }
+
+        // Register Service Worker for 0 KB repeat asset visits
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            }, { once: true });
         }
 
         (function () {
@@ -640,6 +685,39 @@
                 return token ? { Authorization: 'Bearer ' + token } : {};
             }
 
+            async function requestAdminJson(url, options) {
+                if (window.AfroRequestManager && typeof window.AfroRequestManager.fetchJson === 'function') {
+                    return window.AfroRequestManager.fetchJson(url, {
+                        credentials: 'include',
+                        headers: getAuthHeaders(),
+                        category: 'api',
+                        ...options
+                    });
+                }
+                const res = await fetch(url, {
+                    credentials: 'include',
+                    headers: getAuthHeaders(),
+                    ...options
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.message || 'Request failed');
+                return data;
+            }
+
+            // Enforce preload="none" & lazy loading on any admin table/preview media
+            function guardAdminMedia(root) {
+                if (!root || !root.querySelectorAll) return;
+                root.querySelectorAll('video').forEach((v) => {
+                    if (v.getAttribute('preload') !== 'none') v.setAttribute('preload', 'none');
+                    v.preload = 'none';
+                    v.playsInline = true;
+                });
+                root.querySelectorAll('img').forEach((img) => {
+                    if (!img.hasAttribute('loading')) img.setAttribute('loading', 'lazy');
+                    if (!img.hasAttribute('decoding')) img.setAttribute('decoding', 'async');
+                });
+            }
+
             function getExportStudioInstance() {
                 return window.AfristoryExportStudio || window.AfriStoryExportStudio || null;
             }
@@ -662,7 +740,7 @@
                 }
             }
 
-            async function loadAdminExportCatalog() {
+            async function loadAdminExportCatalog(forceRefresh) {
                 const seriesSelect = document.getElementById('admin-export-series-select');
                 const episodeSelect = document.getElementById('admin-export-episode-select');
                 const launchBtn = document.getElementById('admin-launch-export-btn');
@@ -674,12 +752,11 @@
                 launchBtn.disabled = true;
 
                 try {
-                    const res = await fetch('/api/export/admin/catalog', {
-                        credentials: 'include',
-                        headers: getAuthHeaders()
+                    const data = await requestAdminJson('/api/export/admin/catalog', {
+                        dedupeKey: 'admin-export-catalog',
+                        skipCache: Boolean(forceRefresh)
                     });
-                    const data = await res.json();
-                    if (!res.ok || !data.success) {
+                    if (!data || !data.success) {
                         seriesSelect.innerHTML = '<option value="">Unable to load catalog</option>';
                         return;
                     }
@@ -700,17 +777,16 @@
                 }
             }
 
-            async function loadAdminExportHistory() {
+            async function loadAdminExportHistory(forceRefresh) {
                 const tbody = document.getElementById('admin-export-history-tbody');
                 if (!tbody) return;
 
                 try {
-                    const res = await fetch('/api/export/history', {
-                        credentials: 'include',
-                        headers: getAuthHeaders()
+                    const data = await requestAdminJson('/api/export/history', {
+                        dedupeKey: 'admin-export-history',
+                        skipCache: Boolean(forceRefresh)
                     });
-                    const data = await res.json();
-                    if (!res.ok || !data.success) {
+                    if (!data || !data.success) {
                         tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">Unable to load export audit history.</div></td></tr>';
                         return;
                     }
@@ -743,12 +819,59 @@
                 }
             }
 
-            window.loadAdminExportStudio = function () {
-                loadAdminExportCatalog();
-                loadAdminExportHistory();
+            window.loadAdminExportStudio = function (forceRefresh) {
+                loadAdminExportCatalog(forceRefresh);
+                loadAdminExportHistory(forceRefresh);
             };
 
+            const PROFILE_LABELS = {
+                ultra: 'Ultra Saver (240p)',
+                balanced: 'Balanced (480p)',
+                high: 'High Quality (720p)'
+            };
+            const PROFILE_ORDER = ['ultra', 'balanced', 'high'];
+
+            function updateAdminDataPill() {
+                const textEl = document.getElementById('admin-data-mode-text');
+                if (!textEl) return;
+                const profile = (window.AfroDataController && typeof window.AfroDataController.getProfile === 'function')
+                    ? window.AfroDataController.getProfile()
+                    : (localStorage.getItem('afro_data_profile') || 'ultra');
+                const stats = (window.AfroDataMonitor && typeof window.AfroDataMonitor.getStats === 'function')
+                    ? window.AfroDataMonitor.getStats()
+                    : { totalBytes: 0 };
+                const mb = ((stats.totalBytes || 0) / (1024 * 1024)).toFixed(2);
+                textEl.textContent = `${PROFILE_LABELS[profile] || PROFILE_LABELS.ultra} • ${mb} MB`;
+            }
+
             document.addEventListener('DOMContentLoaded', () => {
+                guardAdminMedia(document.body);
+                new MutationObserver((mutations) => {
+                    for (const m of mutations) {
+                        for (const node of m.addedNodes) {
+                            if (node.nodeType === 1) guardAdminMedia(node);
+                        }
+                    }
+                }).observe(document.body, { childList: true, subtree: true });
+
+                const dataPill = document.getElementById('admin-data-mode-pill');
+                dataPill?.addEventListener('click', () => {
+                    const current = (window.AfroDataController && typeof window.AfroDataController.getProfile === 'function')
+                        ? window.AfroDataController.getProfile()
+                        : (localStorage.getItem('afro_data_profile') || 'ultra');
+                    const next = PROFILE_ORDER[(PROFILE_ORDER.indexOf(current) + 1) % PROFILE_ORDER.length];
+                    if (window.AfroDataController && typeof window.AfroDataController.setProfile === 'function') {
+                        window.AfroDataController.setProfile(next);
+                    } else {
+                        try { localStorage.setItem('afro_data_profile', next); } catch (_) {}
+                    }
+                    updateAdminDataPill();
+                });
+
+                window.addEventListener('afro:data-profile-changed', updateAdminDataPill);
+                window.addEventListener('afro:data-usage-updated', updateAdminDataPill);
+                updateAdminDataPill();
+
                 const seriesSelect = document.getElementById('admin-export-series-select');
                 const episodeSelect = document.getElementById('admin-export-episode-select');
                 const launchBtn = document.getElementById('admin-launch-export-btn');
@@ -789,7 +912,7 @@
                 });
 
                 refreshBtn?.addEventListener('click', () => {
-                    window.loadAdminExportStudio();
+                    window.loadAdminExportStudio(true);
                 });
 
                 // Ensure every episode row in #episodes-tbody has an Export button aligned with Export Studio
