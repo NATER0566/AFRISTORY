@@ -30,16 +30,33 @@ const deepSeriesPopulate = {
 };
 
 function extractHookStart(episode, explicitHookStart = undefined) {
+  let hook = 0;
   if (explicitHookStart !== undefined && explicitHookStart !== null && explicitHookStart !== '') {
     const parsed = Math.max(0, Math.floor(Number(explicitHookStart) || 0));
-    if (parsed > 0) return parsed;
+    if (parsed > 0) hook = parsed;
+  } else if (episode && Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
+    hook = Math.floor(Number(episode.hookStart));
+  } else {
+    const rawUrl = episode?.mediaUrl || '';
+    const match = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
+    if (match) hook = Math.floor(Number(match[1]) || 0);
   }
-  if (episode && Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
-    return Math.floor(Number(episode.hookStart));
+
+  const duration = Number(episode?.duration || 0);
+  if (duration > 0 && hook >= duration - 2) {
+    return 0;
   }
-  const rawUrl = episode?.mediaUrl || '';
-  const match = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
-  return match ? Math.floor(Number(match[1]) || 0) : 0;
+  return hook;
+}
+
+function isSeriesOwnerOrAdmin(user, seriesObj) {
+  if (!user) return false;
+  if (String(user.role || '').toUpperCase() === 'ADMIN' || user.isAdmin === true) return true;
+  const ownerId =
+    seriesObj?.creatorId?.userId?._id?.toString() ||
+    seriesObj?.creatorId?.userId?.toString() ||
+    '';
+  return Boolean(ownerId && ownerId === user._id.toString());
 }
 
 function optimizeImageForProfile(url, dataProfile = 'ultra', variant = 'card') {
@@ -49,12 +66,13 @@ function optimizeImageForProfile(url, dataProfile = 'ultra', variant = 'card') {
 }
 
 function buildAdaptiveVideoDelivery(rawMediaUrl, dataProfile = 'ultra') {
-  const cleanUrl = String(rawMediaUrl || '').split('#')[0];
+  const cleanUrl = String(rawMediaUrl || '').split('#')[0].trim();
   if (!cleanUrl || !cleanUrl.includes('res.cloudinary.com') || !cleanUrl.includes('/video/upload/')) {
     return {
       hlsUrl: /\.m3u8(\?|$)/i.test(cleanUrl) ? cleanUrl : '',
       profileStreamUrl: cleanUrl,
       previewUrl240: cleanUrl,
+      originalUrl: cleanUrl,
     };
   }
 
@@ -64,15 +82,16 @@ function buildAdaptiveVideoDelivery(rawMediaUrl, dataProfile = 'ultra') {
 
   const profileTransform =
     dataProfile === 'high'
-      ? 'c_limit,h_720,br_1300k,q_auto,f_mp4'
+      ? 'c_limit,h_720,q_auto,f_mp4'
       : dataProfile === 'balanced'
-        ? 'c_limit,h_480,br_750k,q_auto:good,f_mp4'
-        : 'c_limit,h_240,br_250k,q_auto:eco,f_mp4';
+        ? 'c_limit,h_480,q_auto:good,f_mp4'
+        : 'c_limit,h_240,q_auto:eco,f_mp4';
 
   return {
     hlsUrl: `${prefix}/video/upload/sp_auto/${noExt}.m3u8`,
     profileStreamUrl: `${prefix}/video/upload/${profileTransform}/${noExt}.mp4`,
-    previewUrl240: `${prefix}/video/upload/c_limit,h_240,br_250k,q_auto:eco,f_mp4/${noExt}.mp4`,
+    previewUrl240: `${prefix}/video/upload/c_limit,h_240,q_auto:eco,f_mp4/${noExt}.mp4`,
+    originalUrl: cleanUrl,
   };
 }
 
@@ -117,13 +136,22 @@ function buildEpisodeUnlockState({ episode, isUnlocked, balances }) {
 }
 
 export default async function episodeRoutes(fastify) {
-  // Authoritative media boundary route: redirects to profile-capped stream if unlocked, or 240p hook slice if locked
+  // Authoritative media boundary route: redirects to profile-capped stream if unlocked, or hook preview if locked
   fastify.get('/:episodeId/media', async (request, reply) => {
     try {
       const { episodeId } = request.params;
+      if (!mongoose.Types.ObjectId.isValid(episodeId)) {
+        return sendError(reply, 'Episode not found', 404);
+      }
+
       const dataProfile = request.dataProfile || 'ultra';
       const episode = await Episode.findById(episodeId)
-        .select('_id isFree mediaUrl hookStart')
+        .select('_id isFree mediaUrl hookStart duration seriesId')
+        .populate({
+          path: 'seriesId',
+          select: '_id creatorId',
+          populate: { path: 'creatorId', select: 'userId' },
+        })
         .lean();
       if (!episode) return sendError(reply, 'Episode not found', 404);
 
@@ -133,8 +161,9 @@ export default async function episodeRoutes(fastify) {
         const isAuthenticated = await verifyAuth(request, reply, false).catch(() => false);
         if (isAuthenticated && request.user) {
           if (
-            request.user.subscriptionExpiresAt &&
-            new Date(request.user.subscriptionExpiresAt) > new Date()
+            isSeriesOwnerOrAdmin(request.user, episode.seriesId) ||
+            (request.user.subscriptionExpiresAt &&
+              new Date(request.user.subscriptionExpiresAt) > new Date())
           ) {
             hasAccess = true;
           } else {
@@ -151,33 +180,33 @@ export default async function episodeRoutes(fastify) {
         }
       }
 
-      const cleanUrl = String(episode.mediaUrl || '').split('#')[0];
+      const cleanUrl = String(episode.mediaUrl || '').split('#')[0].trim();
+      if (!cleanUrl) {
+        return sendError(reply, 'Episode video file is missing', 404);
+      }
 
       if (hasAccess) {
         const delivery = buildAdaptiveVideoDelivery(cleanUrl, dataProfile);
         return reply.redirect(delivery.profileStreamUrl || cleanUrl);
       }
 
-      let previewUrl = cleanUrl;
-      if (previewUrl && previewUrl.includes('cloudinary.com')) {
+      if (cleanUrl.includes('cloudinary.com') && cleanUrl.includes('/video/upload/')) {
         const hookStart = extractHookStart(episode);
         const sliceTransform = hookStart > 0 ? `so_${hookStart},eo_${hookStart + 20}` : 'eo_30';
         const qualityCap =
           dataProfile === 'high'
-            ? 'c_limit,h_480,br_750k,q_auto:good'
-            : 'c_limit,h_240,br_250k,q_auto:eco';
+            ? 'c_limit,h_480,q_auto:good,f_mp4'
+            : 'c_limit,h_240,q_auto:eco,f_mp4';
 
+        let previewUrl = cleanUrl;
         if (!previewUrl.includes('/eo_') && !previewUrl.includes('/so_')) {
-          previewUrl = previewUrl.replace('/upload/', `/upload/${sliceTransform},${qualityCap}/`);
+          previewUrl = previewUrl.replace('/video/upload/', `/video/upload/${sliceTransform},${qualityCap}/`);
         }
         return reply.redirect(previewUrl);
       }
 
-      return sendError(
-        reply,
-        'Premium content requires authorization. Preview unavailable for this media type.',
-        403
-      );
+      // Non-Cloudinary URLs (local /uploads, S3, R2, direct MP4): redirect directly so player can play the 5s hook preview
+      return reply.redirect(cleanUrl);
     } catch (error) {
       fastify.log.error(error);
       return sendError(reply, 'Failed to authorize media stream', 500);
@@ -192,7 +221,6 @@ export default async function episodeRoutes(fastify) {
 
       const dataProfile = request.dataProfile || 'ultra';
       const { genre, culturalCategory, language, sort = 'trending', limit = 12, page = 1 } = request.query || {};
-      // Section 8: Enforce pagination limit <= 20 items per request
       const cappedLimit = Math.min(Math.max(1, Number(limit) || 12), 20);
       const currentPage = Math.max(1, Number(page) || 1);
       const skip = (currentPage - 1) * cappedLimit;
@@ -264,7 +292,9 @@ export default async function episodeRoutes(fastify) {
 
       const processedEpisodes = episodes.map((episode) => {
         let hasAccess = Boolean(episode.isFree);
-        if (hasActiveSubscription) hasAccess = true;
+        if (hasActiveSubscription || isSeriesOwnerOrAdmin(request.user, episode.seriesId)) {
+          hasAccess = true;
+        }
         if (request.user && userUnlocks.includes(episode._id.toString())) hasAccess = true;
 
         if (episode.seriesId) {
@@ -288,7 +318,8 @@ export default async function episodeRoutes(fastify) {
         const hookStart = extractHookStart(episode);
 
         const delivery = buildAdaptiveVideoDelivery(episode.mediaUrl, dataProfile);
-        let safeMediaUrl = delivery.profileStreamUrl || String(episode.mediaUrl || '').split('#')[0];
+        const rawCleanUrl = delivery.originalUrl;
+        let safeMediaUrl = delivery.profileStreamUrl || rawCleanUrl;
         if (!hasAccess && safeMediaUrl) {
           safeMediaUrl = `/api/episodes/${episode._id}/media`;
         }
@@ -299,6 +330,8 @@ export default async function episodeRoutes(fastify) {
             ? optimizeImageForProfile(episode.thumbnailUrl, dataProfile, 'card')
             : episode.thumbnailUrl,
           mediaUrl: safeMediaUrl,
+          videoUrl: hasAccess ? (delivery.profileStreamUrl || rawCleanUrl) : safeMediaUrl,
+          originalMediaUrl: rawCleanUrl,
           hlsUrl: hasAccess ? delivery.hlsUrl : '',
           previewUrl240: delivery.previewUrl240,
           hookStart,
@@ -329,6 +362,10 @@ export default async function episodeRoutes(fastify) {
     try {
       const dataProfile = request.dataProfile || 'ultra';
       const { episodeId } = request.params;
+      if (!mongoose.Types.ObjectId.isValid(episodeId)) {
+        return sendError(reply, 'Episode not found', 404);
+      }
+
       const episode = await Episode.findById(episodeId)
         .select(EPISODE_FEED_FIELDS)
         .populate(deepSeriesPopulate)
@@ -352,7 +389,9 @@ export default async function episodeRoutes(fastify) {
           request.user.subscriptionExpiresAt &&
           new Date(request.user.subscriptionExpiresAt) > new Date()
       );
-      if (hasActiveSubscription) hasAccess = true;
+      if (hasActiveSubscription || isSeriesOwnerOrAdmin(request.user, episode.seriesId)) {
+        hasAccess = true;
+      }
 
       if (request.user) {
         const creatorIdStr = episode.seriesId?.creatorId?._id?.toString();
@@ -402,7 +441,8 @@ export default async function episodeRoutes(fastify) {
       const balances = getViewerWalletBalances(wallet, request.user);
       const hookStart = extractHookStart(episode);
       const delivery = buildAdaptiveVideoDelivery(episode.mediaUrl, dataProfile);
-      let safeMediaUrl = delivery.profileStreamUrl || String(episode.mediaUrl || '').split('#')[0];
+      const rawCleanUrl = delivery.originalUrl;
+      let safeMediaUrl = delivery.profileStreamUrl || rawCleanUrl;
       if (!hasAccess && safeMediaUrl) {
         safeMediaUrl = `/api/episodes/${episode._id}/media`;
       }
@@ -413,6 +453,8 @@ export default async function episodeRoutes(fastify) {
           ? optimizeImageForProfile(episode.thumbnailUrl, dataProfile, 'poster')
           : episode.thumbnailUrl,
         mediaUrl: safeMediaUrl,
+        videoUrl: hasAccess ? (delivery.profileStreamUrl || rawCleanUrl) : safeMediaUrl,
+        originalMediaUrl: rawCleanUrl,
         hlsUrl: hasAccess ? delivery.hlsUrl : '',
         previewUrl240: delivery.previewUrl240,
         hookStart,
@@ -487,7 +529,7 @@ export default async function episodeRoutes(fastify) {
       }
 
       const normalizedCost = coinCost !== undefined ? Math.max(1, Math.floor(Number(coinCost) || 10)) : 10;
-      const resolvedHookStart = extractHookStart({ mediaUrl }, hookStart);
+      const resolvedHookStart = extractHookStart({ mediaUrl, duration }, hookStart);
       const nextEpisodeNumber =
         episodeNumber ||
         ((await Episode.findOne({ seriesId }).sort({ episodeNumber: -1 }).select('episodeNumber').lean())?.episodeNumber || 0) + 1;
@@ -583,15 +625,18 @@ export default async function episodeRoutes(fastify) {
         }
         episode.mediaUrl = mediaUrl;
       }
-      if (hookStart !== undefined || mediaUrl) {
-        episode.hookStart = extractHookStart({ mediaUrl: mediaUrl || episode.mediaUrl }, hookStart);
+      if (duration !== undefined) episode.duration = duration;
+      if (hookStart !== undefined || mediaUrl || duration !== undefined) {
+        episode.hookStart = extractHookStart(
+          { mediaUrl: mediaUrl || episode.mediaUrl, duration: duration !== undefined ? duration : episode.duration },
+          hookStart
+        );
       }
       if (thumbnailUrl !== undefined) episode.thumbnailUrl = thumbnailUrl;
       if (genre !== undefined) episode.genre = genre;
       if (culturalCategory !== undefined) episode.culturalCategory = culturalCategory;
       if (language !== undefined) episode.language = language;
       if (tags !== undefined) episode.tags = Array.isArray(tags) ? tags : [];
-      if (duration !== undefined) episode.duration = duration;
       if (isFree === true) return sendError(reply, 'Free episodes are no longer supported', 400);
       if (isFree !== undefined) episode.isFree = false;
       if (coinCost !== undefined) {
