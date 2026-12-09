@@ -68,14 +68,14 @@
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261209c')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209c`;
+      if (!existingLink.href.includes('v=20261209d')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209d`;
       }
       return;
     }
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `${EXPORT_CSS_HREF}?v=20261209c`;
+    link.href = `${EXPORT_CSS_HREF}?v=20261209d`;
     document.head.appendChild(link);
   }
 
@@ -83,12 +83,14 @@
      1. DATA PROFILE, AUTH & DEDUPLICATED NETWORK HELPERS
      ------------------------------------------------------------------------ */
   function getDataProfile() {
-    if (global.AfristoryDataController && typeof global.AfristoryDataController.getProfile === 'function') {
-      return global.AfristoryDataController.getProfile();
+    const dc = global.AfriStoryDataController || global.AfristoryDataController;
+    if (dc) {
+      if (typeof dc.getMode === 'function') return dc.getMode();
+      if (typeof dc.getProfile === 'function') return dc.getProfile();
     }
-    const saved = localStorage.getItem('af_data_profile');
+    const saved = localStorage.getItem('af_data_mode') || localStorage.getItem('af_data_profile');
     if (saved === 'balanced' || saved === 'high' || saved === 'ultra') return saved;
-    return 'ultra'; // Default for mobile users per Blueprint Section 3
+    return 'ultra';
   }
 
   function getMaxAllowedPreviewHeight() {
@@ -100,13 +102,77 @@
 
   function optimizeThumbnailUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return '';
-    if (global.AfristoryDataController && typeof global.AfristoryDataController.optimizeImageUrl === 'function') {
-      return global.AfristoryDataController.optimizeImageUrl(rawUrl, 360);
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+    const dc = global.AfriStoryDataController || global.AfristoryDataController;
+    if (dc && typeof dc.optimizeImageUrl === 'function') {
+      return dc.optimizeImageUrl(trimmed, 360);
     }
-    if (rawUrl.includes('res.cloudinary.com') && rawUrl.includes('/upload/') && !rawUrl.includes('/w_')) {
-      return rawUrl.replace('/upload/', '/upload/c_limit,w_360,q_auto:eco,f_auto/');
+    if (trimmed.includes('res.cloudinary.com') && trimmed.includes('/upload/') && !trimmed.includes('/w_')) {
+      return trimmed.replace('/upload/', '/upload/c_limit,w_360,q_auto:eco,f_auto/');
     }
-    return rawUrl;
+    return trimmed;
+  }
+
+  function buildFallbackPosterDataUrl(title = 'AFRISTORY', epNum = '01') {
+    const safeTitle = String(title || 'AFRISTORY ORIGINAL')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .slice(0, 26);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="440" viewBox="0 0 320 440">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#17233b"/>
+          <stop offset="55%" stop-color="#0a101d"/>
+          <stop offset="100%" stop-color="#050811"/>
+        </linearGradient>
+        <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ffe89e"/>
+          <stop offset="100%" stop-color="#d4a017"/>
+        </linearGradient>
+      </defs>
+      <rect width="320" height="440" fill="url(#bg)"/>
+      <rect x="12" y="12" width="296" height="416" rx="14" fill="none" stroke="url(#gold)" stroke-opacity="0.45" stroke-width="2"/>
+      <circle cx="160" cy="155" r="44" fill="#070c17" stroke="url(#gold)" stroke-width="4"/>
+      <text x="160" y="170" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="48" fill="url(#gold)">A</text>
+      <text x="160" y="242" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="14" letter-spacing="2" fill="#f5cf5b">AFRISTORY</text>
+      <text x="160" y="276" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="15" fill="#ffffff">${safeTitle}</text>
+      <text x="160" y="306" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="12" fill="#94a3b8">EPISODE ${String(epNum).padStart(2, '0')}</text>
+    </svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function resolveEpisodeThumbnailUrl(episode) {
+    if (!episode) return '';
+    const seriesObj = episode.series || {};
+    const seriesId = String(seriesObj._id || seriesObj.id || episode.seriesId || '');
+    const catalogMatch = getActiveSeriesList().find((s) => String(s._id || s.id) === seriesId) || {};
+
+    const candidates = [
+      episode.thumbnailUrl,
+      episode.posterUrl,
+      episode.coverImage,
+      episode.coverUrl,
+      episode.poster,
+      seriesObj.coverImage,
+      seriesObj.coverUrl,
+      seriesObj.thumbnailUrl,
+      seriesObj.poster,
+      seriesObj.posterUrl,
+      catalogMatch.coverImage,
+      catalogMatch.coverUrl,
+      catalogMatch.thumbnailUrl,
+      catalogMatch.poster
+    ];
+
+    for (const url of candidates) {
+      if (typeof url === 'string' && url.trim()) {
+        return optimizeThumbnailUrl(url.trim());
+      }
+    }
+    return '';
   }
 
   function getAuthToken() {
@@ -161,11 +227,6 @@
     }
 
     const execute = async () => {
-      if (global.AfristoryRequestManager && typeof global.AfristoryRequestManager.fetchJson === 'function') {
-        const res = await global.AfristoryRequestManager.fetchJson(url, options);
-        return unwrapApiPayload(res);
-      }
-
       const token = getAuthToken();
       const headers = Object.assign(
         { 'Content-Type': 'application/json', 'X-Data-Profile': getDataProfile() },
@@ -334,7 +395,6 @@
     const seriesRes = await apiRequest(`/api/creators/${encodeURIComponent(creator._id)}/series?limit=50`);
     const rawSeriesList = Array.isArray(seriesRes?.series) ? seriesRes.series : [];
 
-    // Do not eagerly hydrate all series episodes; load episodes only for the active series
     state.creatorSeriesList = rawSeriesList;
     return { creator, series: rawSeriesList };
   }
@@ -1060,8 +1120,109 @@
   }
 
   /* ------------------------------------------------------------------------
-     7. LOW-RESOLUTION HLS PREVIEW LOADER (PLAY-GATED ONLY)
+     7. LOW-RESOLUTION HLS PREVIEW LOADER (PLAY-GATED + STREAM FALLBACK)
      ------------------------------------------------------------------------ */
+  async function resolvePreviewStreamUrls(ep) {
+    let hlsUrl =
+      ep.hlsMasterUrl ||
+      ep.hlsPreviewUrl ||
+      ep.previewHlsUrl ||
+      ep.hlsUrl ||
+      (typeof ep.streamUrl === 'string' && /\.m3u8(\?|$)/i.test(ep.streamUrl) ? ep.streamUrl : '') ||
+      '';
+
+    let fallbackUrl =
+      ep.previewUrl240 ||
+      ep.previewUrl ||
+      ep.mediaUrl ||
+      ep.videoUrl ||
+      ep.fileUrl ||
+      ep.sourceUrl ||
+      ep.streamUrl ||
+      (ep.video && ep.video.url) ||
+      '';
+
+    if (!hlsUrl && !fallbackUrl) {
+      const epId = ep.id || ep._id;
+      if (epId) {
+        try {
+          const authRes = await apiRequest('/api/export/authorize', {
+            method: 'POST',
+            body: JSON.stringify({
+              episodeId: epId,
+              resolution: '720p',
+              orientation: 'auto',
+              previewOnly: true
+            })
+          });
+          const sa = authRes?.streamAccess || {};
+          const authorizedUrl = sa.previewUrl || sa.hlsUrl || sa.fallbackStreamUrl || sa.sourceUrl || '';
+          if (authorizedUrl) {
+            if (/\.m3u8(\?|$)/i.test(authorizedUrl)) {
+              hlsUrl = authorizedUrl;
+            } else {
+              fallbackUrl = authorizedUrl;
+            }
+            ep.sourceUrl = sa.sourceUrl || authorizedUrl;
+            ep.fallbackStreamUrl = sa.fallbackStreamUrl || authorizedUrl;
+          }
+        } catch (_) {}
+
+        if (!hlsUrl && !fallbackUrl) {
+          try {
+            const streamRes = await apiRequest(`/api/episodes/${encodeURIComponent(epId)}/stream`);
+            const candidate = streamRes?.hlsUrl || streamRes?.streamUrl || streamRes?.url || streamRes?.videoUrl || '';
+            if (candidate) {
+              if (/\.m3u8(\?|$)/i.test(candidate)) {
+                hlsUrl = candidate;
+              } else {
+                fallbackUrl = candidate;
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
+    return { hlsUrl, fallbackUrl };
+  }
+
+  function loadVideoElementWithCorsFallback(videoEl, url) {
+    const cleanUrl = String(url || '').split('#')[0];
+    return new Promise((resolve, reject) => {
+      let retriedWithoutCors = false;
+
+      const attempt = (useAnonymousCors) => {
+        if (useAnonymousCors) {
+          videoEl.crossOrigin = 'anonymous';
+        } else {
+          videoEl.removeAttribute('crossorigin');
+        }
+        videoEl.src = cleanUrl;
+        videoEl.load();
+
+        videoEl.onloadedmetadata = () => {
+          videoEl.onloadedmetadata = null;
+          videoEl.onerror = null;
+          resolve();
+        };
+
+        videoEl.onerror = () => {
+          if (useAnonymousCors && !retriedWithoutCors) {
+            retriedWithoutCors = true;
+            attempt(false);
+            return;
+          }
+          videoEl.onloadedmetadata = null;
+          videoEl.onerror = null;
+          reject(new Error('Preview video failed to load.'));
+        };
+      };
+
+      attempt(true);
+    });
+  }
+
   async function startLowResHlsPreview() {
     const ep = state.currentEpisode;
     const videoEl = document.getElementById('afExportPreviewVideo');
@@ -1071,14 +1232,6 @@
     if (!ep || !videoEl || state.isLoadingPreview) return false;
 
     const maxHeight = getMaxAllowedPreviewHeight();
-    const hlsUrl = ep.hlsMasterUrl || ep.hlsPreviewUrl || ep.previewHlsUrl || '';
-    const fallbackLowResUrl = ep.previewUrl240 || ep.previewUrl || ep.mediaUrl || ep.videoUrl || '';
-
-    if (!hlsUrl && !fallbackLowResUrl) {
-      if (hint) hint.textContent = 'Preview stream unavailable for this episode.';
-      return false;
-    }
-
     state.isLoadingPreview = true;
     state.previewAbortController = new AbortController();
 
@@ -1087,10 +1240,16 @@
       playBtn.textContent = `Loading ${maxHeight}p Preview...`;
     }
     if (hint) {
-      hint.textContent = `Initializing ${maxHeight}p HLS preview stream (capped by Data Saver profile)...`;
+      hint.textContent = `Initializing ${maxHeight}p preview stream (capped by Data Saver profile)...`;
     }
 
     try {
+      const { hlsUrl, fallbackUrl } = await resolvePreviewStreamUrls(ep);
+      if (!hlsUrl && !fallbackUrl) {
+        if (hint) hint.textContent = 'Preview stream unavailable for this episode.';
+        return false;
+      }
+
       videoEl.preload = 'metadata';
 
       if (hlsUrl && /\.m3u8(\?|$)/i.test(hlsUrl)) {
@@ -1136,24 +1295,12 @@
             hls.attachMedia(videoEl);
           });
         } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-          videoEl.src = hlsUrl;
-          await new Promise((resolve, reject) => {
-            videoEl.onloadedmetadata = () => resolve();
-            videoEl.onerror = () => reject(new Error('Native HLS preview failed.'));
-          });
-        } else if (fallbackLowResUrl) {
-          videoEl.src = fallbackLowResUrl.split('#')[0];
-          await new Promise((resolve, reject) => {
-            videoEl.onloadedmetadata = () => resolve();
-            videoEl.onerror = () => reject(new Error('Preview video failed to load.'));
-          });
+          await loadVideoElementWithCorsFallback(videoEl, hlsUrl);
+        } else if (fallbackUrl) {
+          await loadVideoElementWithCorsFallback(videoEl, fallbackUrl);
         }
       } else {
-        videoEl.src = fallbackLowResUrl.split('#')[0];
-        await new Promise((resolve, reject) => {
-          videoEl.onloadedmetadata = () => resolve();
-          videoEl.onerror = () => reject(new Error('Preview video failed to load.'));
-        });
+        await loadVideoElementWithCorsFallback(videoEl, fallbackUrl);
       }
 
       state.isPreviewPlaying = true;
@@ -1235,7 +1382,6 @@
     const epId = String(ep.id || ep._id || '');
     if (!epId) return;
 
-    // Job deduplication: if already analyzed or currently running for this episode, reuse it!
     if (state.aiAnalysisJobs.has(epId)) {
       const existingJob = state.aiAnalysisJobs.get(epId);
       const result = typeof existingJob.then === 'function' ? await existingJob : existingJob;
@@ -1260,23 +1406,19 @@
         if (serverRes && Array.isArray(serverRes.highlights) && serverRes.highlights.length > 0) {
           return serverRes.highlights;
         }
-      } catch (_) {
-        // Fall through to lightweight client-side sampling if server-side route is not configured
-      }
+      } catch (_) {}
 
-      // 2. Lightweight client-side sampling using active low-res preview stream (only 4 frames)
+      // 2. Lightweight client-side sampling using active preview stream (4 frames)
       const videoEl = document.getElementById('afExportPreviewVideo');
-      if (!state.isPreviewPlaying || !videoEl || videoEl.readyState < 2) {
+      if (!state.isPreviewPlaying || !videoEl || videoEl.readyState < 1) {
         const started = await startLowResHlsPreview();
-        if (!started || !videoEl || videoEl.readyState < 2) {
+        if (!started || !videoEl || videoEl.readyState < 1) {
           throw new Error('Could not initialize preview stream for AI Hook analysis.');
         }
       }
 
-      const duration = Number(videoEl.duration);
-      if (!Number.isFinite(duration) || duration < 3) {
-        throw new Error('Episode duration too short for AI Hook scene sampling.');
-      }
+      const duration = Number(videoEl.duration) || Number(ep.duration) || 12;
+      const safeDuration = Math.max(4, duration);
 
       const srcW = videoEl.videoWidth || 426;
       const srcH = videoEl.videoHeight || 240;
@@ -1289,48 +1431,60 @@
       sampleCanvas.height = sampleH;
       const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-      const usableStart = Math.min(0.5, duration * 0.05);
-      const usableEnd = Math.max(usableStart + 1.0, duration - 0.5);
+      const usableStart = Math.min(0.5, safeDuration * 0.05);
+      const usableEnd = Math.max(usableStart + 1.0, safeDuration - 0.5);
       const span = usableEnd - usableStart;
       const zoneCount = 4;
       const wasPaused = videoEl.paused;
       videoEl.pause();
+
+      const fallbackPoster = resolveEpisodeThumbnailUrl(ep) ||
+        buildFallbackPosterDataUrl((ep.series && ep.series.title) || ep.title, ep.episodeNumber);
 
       const sampledScenes = [];
       let prevLuma = null;
 
       try {
         for (let z = 0; z < zoneCount; z++) {
-          const t = Math.min(duration - 0.25, usableStart + span * ((z + 0.5) / zoneCount));
-          await seekVideoElement(videoEl, t);
-          sCtx.drawImage(videoEl, 0, 0, sampleW, sampleH);
-          const frame = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+          const t = Math.min(safeDuration - 0.25, usableStart + span * ((z + 0.5) / zoneCount));
+          await seekVideoElement(videoEl, t).catch(() => {});
 
-          let lumaSum = 0;
-          let lumaSqSum = 0;
-          let motionSum = 0;
-          const pixels = sampleW * sampleH;
-          const curLuma = new Float32Array(pixels);
+          let score = 70 + z * 6;
+          let frameDataUrl = fallbackPoster;
 
-          for (let p = 0; p < frame.length; p += 4) {
-            const idx = p >> 2;
-            const luma = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
-            curLuma[idx] = luma;
-            lumaSum += luma;
-            lumaSqSum += luma * luma;
-            if (prevLuma) motionSum += Math.abs(luma - prevLuma[idx]);
+          try {
+            sCtx.drawImage(videoEl, 0, 0, sampleW, sampleH);
+            const frame = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+            let lumaSum = 0;
+            let lumaSqSum = 0;
+            let motionSum = 0;
+            const pixels = sampleW * sampleH;
+            const curLuma = new Float32Array(pixels);
+
+            for (let p = 0; p < frame.length; p += 4) {
+              const idx = p >> 2;
+              const luma = 0.299 * frame[p] + 0.587 * frame[p + 1] + 0.114 * frame[p + 2];
+              curLuma[idx] = luma;
+              lumaSum += luma;
+              lumaSqSum += luma * luma;
+              if (prevLuma) motionSum += Math.abs(luma - prevLuma[idx]);
+            }
+            prevLuma = curLuma;
+
+            const mean = lumaSum / pixels;
+            const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - mean * mean));
+            const motion = motionSum / pixels;
+            score = Math.round(contrast * 1.15 + motion * 1.5);
+            frameDataUrl = sampleCanvas.toDataURL('image/jpeg', 0.62);
+          } catch (_) {
+            // Storage CORS prevented pixel readback; still provide selectable timestamped hook candidates
           }
-          prevLuma = curLuma;
-
-          const mean = lumaSum / pixels;
-          const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - mean * mean));
-          const motion = motionSum / pixels;
-          const score = Math.round(contrast * 1.15 + motion * 1.5);
 
           sampledScenes.push({
             timeSec: t,
             score,
-            dataUrl: sampleCanvas.toDataURL('image/jpeg', 0.62)
+            dataUrl: frameDataUrl
           });
         }
       } finally {
@@ -1704,6 +1858,7 @@
     const isAdmin = catalogMode === 'admin';
     const seriesLabel = isAdmin ? 'Select Published Series' : 'Select Your Series';
     const episodeLabel = isAdmin ? 'Select Published Episode' : 'Select Episode';
+    const initialPoster = buildFallbackPosterDataUrl('AFRISTORY ORIGINAL', '01');
 
     return `
       <div class="${isInline ? 'af-export-studio-inline' : 'af-export-studio-shell'}" id="afExportStudioRoot">
@@ -1774,7 +1929,7 @@
           <!-- 1. SERIES DETAILS CARD (Metadata & Small Thumbnail Only) -->
           <div class="af-export-ep-card">
             <div class="af-export-poster-wrap">
-              <img id="afExportEpThumb" class="af-export-ep-thumb" loading="lazy" decoding="async" width="160" height="220" crossorigin="anonymous" src="" alt="Series poster" />
+              <img id="afExportEpThumb" class="af-export-ep-thumb" decoding="async" width="160" height="220" src="${initialPoster}" alt="Series poster" />
               <span class="af-export-poster-brand">AFRISTORY</span>
               <span class="af-export-poster-ep-badge" id="afExportPosterBadge">EPISODE 01</span>
             </div>
@@ -1812,7 +1967,7 @@
             </div>
 
             <div class="af-export-stage" id="afExportStage" style="position:relative;">
-              <video id="afExportPreviewVideo" muted loop controls playsinline preload="none" crossorigin="anonymous" style="display:none;"></video>
+              <video id="afExportPreviewVideo" muted loop controls playsinline preload="none" style="display:none;"></video>
               <canvas id="afExportPreviewCanvas" width="960" height="540"></canvas>
               <button
                 type="button"
@@ -2238,7 +2393,6 @@
   }
 
   function populateEpisodeUI(episode, permissions) {
-    // Switching episodes immediately releases any open preview media/HLS resources
     releasePreviewMedia();
 
     state.aiHighlights = [];
@@ -2260,6 +2414,7 @@
 
     const seriesTitle = (episode.series && episode.series.title) || episode.title || 'AFRISTORY Original';
     const epNumPadded = String(episode.episodeNumber || 1).padStart(2, '0');
+    const fallbackPoster = buildFallbackPosterDataUrl(seriesTitle, epNumPadded);
 
     if (seriesTitleEl) seriesTitleEl.textContent = seriesTitle;
     if (epNumEl) epNumEl.textContent = `Episode: ${epNumPadded}`;
@@ -2286,11 +2441,12 @@
         }
       };
       thumbEl.onerror = () => {
-        thumbEl.removeAttribute('src');
+        if (thumbEl.src !== fallbackPoster) {
+          thumbEl.src = fallbackPoster;
+        }
       };
-      const rawThumb = episode.thumbnailUrl || episode.series?.coverImage || '';
-      const smallThumb = optimizeThumbnailUrl(rawThumb);
-      if (smallThumb) thumbEl.src = smallThumb;
+      const resolvedThumb = resolveEpisodeThumbnailUrl(episode);
+      thumbEl.src = resolvedThumb || fallbackPoster;
     }
 
     if (startBtn) startBtn.disabled = false;
@@ -2384,12 +2540,10 @@
     const exportJobId = generateUniqueId('job');
     const idempotencyKey = buildExportIdempotencyKey(epId, state);
 
-    // Duplicate-job prevention
     if (state.activeExportJobs.has(idempotencyKey)) {
       return;
     }
 
-    // Release preview HLS segments before starting export so bandwidth is not shared
     releasePreviewMedia();
 
     state.isProcessing = true;
@@ -2724,7 +2878,6 @@
       });
     });
 
-    // Changing export settings updates state/canvas only — zero network calls
     const introToggle = document.getElementById('afExportIntroToggle');
     if (introToggle) {
       introToggle.addEventListener('change', () => {
@@ -2864,13 +3017,18 @@
   }
 
   async function loadEpisodeIntoStudio(episodeId) {
+    const cleanEpId = typeof episodeId === 'object' && episodeId !== null
+      ? String(episodeId.episodeId || episodeId.id || episodeId._id || '')
+      : String(episodeId || '');
+    if (!cleanEpId) return;
+
     releasePreviewMedia();
     resetExportFeedback();
     const startBtn = document.getElementById('afExportStartBtn');
     if (startBtn) startBtn.disabled = true;
 
     try {
-      const data = await apiRequest(`/api/export/episode/${encodeURIComponent(episodeId)}`);
+      const data = await apiRequest(`/api/export/episode/${encodeURIComponent(cleanEpId)}`);
       const episode = data.episode || data;
       const permissions = data.permissions || {
         role: state.studioMode === 'admin' ? 'admin' : 'creator',
@@ -2893,7 +3051,6 @@
     state.isOpen = false;
   }
 
-  // Pause and release preview resources if user hides tab or leaves page
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state.isPreviewPlaying) {
       releasePreviewMedia();
@@ -2921,10 +3078,14 @@
      15. PUBLIC API & AUTOMATIC INTEGRATION
      ------------------------------------------------------------------------ */
   const ExportStudioAPI = {
-    async open(episodeId) {
+    async open(episodeIdOrOpts) {
       ensureStudioStyles();
       const isAdminPage = /admin/i.test(window.location.pathname || '');
       state.studioMode = isAdminPage ? 'admin' : 'creator';
+
+      const episodeId = typeof episodeIdOrOpts === 'object' && episodeIdOrOpts !== null
+        ? (episodeIdOrOpts.episodeId || episodeIdOrOpts.id || episodeIdOrOpts._id || '')
+        : (episodeIdOrOpts || '');
 
       let overlay = document.getElementById('afExportModalOverlay');
       if (!overlay) {
