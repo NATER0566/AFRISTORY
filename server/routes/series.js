@@ -14,13 +14,13 @@ const SERIES_LIST_FIELDS =
   '_id title description coverImage thumbnailUrl poster banner genre primaryGenre secondaryGenres culture language status isCompleted completed isFeatured isPremiumExclusive totalEpisodes totalViews rating creatorId createdAt';
 
 const SERIES_EPISODE_LIST_FIELDS =
-  '_id seriesId episodeNumber title description mediaUrl thumbnailUrl hookStart genre culturalCategory language tags duration isFree coinCost adUnlockable isPublished totalViews uniqueViewers likeCount likes rating ratingCount createdAt';
+  '_id seriesId episodeNumber title description mediaUrl videoUrl hlsUrl hls240Url lowResUrl thumbnailUrl hookStart genre culturalCategory language tags duration isFree coinCost adUnlockable isPublished totalViews uniqueViewers likeCount likes rating ratingCount createdAt';
 
 function extractHookStart(episode) {
   if (episode && Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
     return Math.floor(Number(episode.hookStart));
   }
-  const rawUrl = episode?.mediaUrl || '';
+  const rawUrl = episode?.mediaUrl || episode?.videoUrl || '';
   const match = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
   return match ? Math.floor(Number(match[1]) || 0) : 0;
 }
@@ -35,6 +35,7 @@ function optimizeMediaImage(url, dataProfile = 'ultra', variant = 'card') {
 function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView = false } = {}) {
   const obj = typeof seriesDoc.toObject === 'function' ? seriesDoc.toObject() : { ...seriesDoc };
   const completed = Boolean(obj.isCompleted || obj.completed || obj.status === 'COMPLETED');
+  const rawCoverImage = obj.coverImage || obj.thumbnailUrl || obj.poster || '';
 
   if (obj.coverImage) {
     const imgSet = buildProfileImageUrls(obj.coverImage, dataProfile);
@@ -49,6 +50,7 @@ function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView =
 
   return {
     ...obj,
+    rawCoverImage,
     isCompleted: completed,
     completed,
     rating: formatDecimal(obj.rating),
@@ -58,44 +60,59 @@ function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView =
 export default async function seriesRoutes(fastify, opts) {
   fastify.get('/discover/all', async (request, reply) => {
     try {
+      reply.header('Cache-Control', 'no-cache, must-revalidate');
+
       if (request.cookies?.token || request.headers?.authorization) {
         await verifyAuth(request, reply, false).catch(() => false);
       }
 
       const dataProfile = request.dataProfile || 'ultra';
       const { page = 1, limit = 12, genre, culturalCategory, culture, language, status, sort = 'newest' } = request.query;
-      // Section 8: Enforce pagination limit <= 20 items per request
       const cappedLimit = Math.min(Math.max(1, Number(limit) || 12), 20);
       const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
-      const query = { isPublished: true, status: { $ne: 'DRAFT' } };
+      const publishedSeriesIds = await Episode.distinct('seriesId', { isPublished: true }).catch(() => []);
+
+      const andConditions = [
+        {
+          $or: [
+            { isPublished: true },
+            ...(publishedSeriesIds.length > 0 ? [{ _id: { $in: publishedSeriesIds } }] : []),
+          ],
+        },
+        { status: { $nin: ['DELETED', 'ARCHIVED'] } },
+      ];
 
       const hasActiveSubscription =
         request.user?.subscriptionExpiresAt && new Date(request.user.subscriptionExpiresAt) > new Date();
       if (!hasActiveSubscription) {
-        query.isPremiumExclusive = { $ne: true };
+        andConditions.push({ isPremiumExclusive: { $ne: true } });
       }
 
       if (genre) {
-        query.$or = [
-          { primaryGenre: genre },
-          { secondaryGenres: genre },
-          { genre },
-        ];
+        andConditions.push({
+          $or: [
+            { primaryGenre: genre },
+            { secondaryGenres: genre },
+            { genre },
+          ],
+        });
       }
 
       const selectedCulture = culturalCategory || culture;
       if (selectedCulture) {
-        query.culture = selectedCulture;
+        andConditions.push({ culture: selectedCulture });
       }
 
       if (language) {
-        query.language = language;
+        andConditions.push({ language });
       }
 
       if (status && ['ONGOING', 'COMPLETED'].includes(String(status).toUpperCase())) {
-        query.status = String(status).toUpperCase();
+        andConditions.push({ status: String(status).toUpperCase() });
       }
+
+      const query = { $and: andConditions };
 
       let sortBy = { isFeatured: -1, createdAt: -1 };
       if (sort === 'trending') {
@@ -150,7 +167,12 @@ export default async function seriesRoutes(fastify, opts) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      if (!series.isPublished) {
+      const episodeCount = await Episode.countDocuments({
+        seriesId,
+        isPublished: true,
+      });
+
+      if (!series.isPublished && episodeCount === 0) {
         const ownerUserId = series.creatorId?.userId?.toString();
         const requesterId = request.user?._id?.toString();
         const isAdmin = String(request.user?.role || '').toUpperCase() === 'ADMIN';
@@ -162,11 +184,6 @@ export default async function seriesRoutes(fastify, opts) {
       if (series.isPremiumExclusive && (!request.user || new Date(request.user.subscriptionExpiresAt) <= new Date())) {
         return sendError(reply, 'Premium subscription required', 403);
       }
-
-      const episodeCount = await Episode.countDocuments({
-        seriesId,
-        isPublished: true,
-      });
 
       sendSuccess(reply, {
         ...normalizeSeriesPayload(series, dataProfile, { detailView: true }),
@@ -211,6 +228,7 @@ export default async function seriesRoutes(fastify, opts) {
       const normalizedCulture = Array.isArray(culture)
         ? culture
         : (culturalCategory ? [String(culturalCategory).trim()] : []);
+      const publishFlag = isPublished !== undefined ? Boolean(isPublished) : String(status || '').toUpperCase() !== 'DRAFT';
 
       const series = new Series({
         creatorId: creator._id,
@@ -226,7 +244,7 @@ export default async function seriesRoutes(fastify, opts) {
         isCompleted: doneFlag,
         completed: doneFlag,
         completedAt: doneFlag ? new Date() : null,
-        isPublished: isPublished === true,
+        isPublished: publishFlag,
         isPremiumExclusive: isPremiumExclusive === true,
       });
 
@@ -357,7 +375,6 @@ export default async function seriesRoutes(fastify, opts) {
       }
 
       const { page = 1, limit = 15 } = request.query;
-      // Section 8: Enforce pagination limit <= 20 items per request
       const cappedLimit = Math.min(Math.max(1, Number(limit) || 15), 20);
       const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
@@ -375,6 +392,7 @@ export default async function seriesRoutes(fastify, opts) {
         seriesDoc.isCompleted = doneFlag;
         seriesDoc.completed = doneFlag;
         if (seriesDoc.coverImage) {
+          seriesDoc.rawCoverImage = seriesDoc.coverImage;
           seriesDoc.coverImage = optimizeMediaImage(seriesDoc.coverImage, dataProfile, 'card');
         }
 
@@ -441,10 +459,10 @@ export default async function seriesRoutes(fastify, opts) {
           if (request.user && userUnlocks.includes(ep._id.toString())) hasAccess = true;
 
           const hookStart = extractHookStart(ep);
-          let safeMediaUrl = String(ep.mediaUrl || '').split('#')[0];
-          if (!hasAccess && safeMediaUrl) {
-            safeMediaUrl = `/api/episodes/${ep._id}/media`;
-          }
+          const cleanDirectUrl = String(ep.mediaUrl || ep.videoUrl || '').split('#')[0];
+          const safeMediaUrl = (!hasAccess && cleanDirectUrl)
+            ? `/api/episodes/${ep._id}/media`
+            : cleanDirectUrl;
 
           const optimizedThumb = ep.thumbnailUrl
             ? optimizeMediaImage(ep.thumbnailUrl, dataProfile, 'card')
@@ -455,6 +473,10 @@ export default async function seriesRoutes(fastify, opts) {
             thumbnailUrl: optimizedThumb,
             seriesId: seriesDoc || ep.seriesId,
             mediaUrl: safeMediaUrl,
+            videoUrl: hasAccess ? String(ep.videoUrl || cleanDirectUrl).split('#')[0] : safeMediaUrl,
+            hlsUrl: hasAccess ? String(ep.hlsUrl || '').split('#')[0] : '',
+            hls240Url: hasAccess ? String(ep.hls240Url || '').split('#')[0] : '',
+            lowResUrl: hasAccess ? String(ep.lowResUrl || '').split('#')[0] : '',
             hookStart,
             hasAccess,
             isLiked: userLikes.includes(ep._id.toString()),
