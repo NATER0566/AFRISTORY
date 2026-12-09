@@ -9,8 +9,10 @@ dotenv.config();
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import Fastify from 'fastify';
+import fastifyCompress from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
 import fastifyCors from '@fastify/cors';
+import fastifyEtag from '@fastify/etag';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 
@@ -51,11 +53,25 @@ const allowedOrigins = process.env.FRONTEND_URL
   ? process.env.FRONTEND_URL.split(',').map((origin) => origin.trim())
   : ['http://localhost:3000', 'https://afristory.live', 'https://www.afristory.live'];
 
-// Register plugins
+// 1. Brotli & Gzip compression (Section 8: compress JSON, HTML, JS, CSS, SVG, M3U8)
+await fastify.register(fastifyCompress, {
+  global: true,
+  threshold: 512,
+  encodings: ['br', 'gzip', 'deflate'],
+  inflateIfDeflated: true,
+});
+
+// 2. Automatic ETag generation & 304 Not Modified responses (Section 8)
+await fastify.register(fastifyEtag, {
+  weak: true,
+});
+
+// 3. Cookies, CORS & Multipart
 await fastify.register(fastifyCookie);
 await fastify.register(fastifyCors, {
   origin: allowedOrigins,
   credentials: true,
+  exposedHeaders: ['X-Response-Bytes', 'X-Data-Profile-Applied', 'ETag'],
 });
 await fastify.register(fastifyMultipart, {
   limits: {
@@ -63,10 +79,91 @@ await fastify.register(fastifyMultipart, {
   },
 });
 
-// Serve static files from /public
+// 4. Static asset serving with strict Cache-Control rules (Section 8 & 9)
 await fastify.register(fastifyStatic, {
   root: join(__dirname, '..', 'public'),
   prefix: '/',
+  etag: true,
+  lastModified: true,
+  setHeaders(res, filePath) {
+    const normalized = filePath.replace(/\\/g, '/').toLowerCase();
+
+    // Service Worker must always revalidate so cache rules stay up to date
+    if (normalized.endsWith('/sw.js')) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Service-Worker-Allowed', '/');
+      return;
+    }
+
+    // HTML shells revalidate quickly so updates deploy cleanly
+    if (normalized.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+      return;
+    }
+
+    // Immutable long-term browser cache for JS, CSS, Fonts, and optimized images
+    if (/\.(js|css|woff2?|ttf|otf|avif|webp|jpe?g|png|svg|ico)$/.test(normalized)) {
+      res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
+    }
+  },
+});
+
+// 5. Global Data-Saver & Cache-Control response hook (Section 8 & 12)
+const SENSITIVE_NO_STORE_PREFIXES = [
+  '/api/auth',
+  '/api/wallet',
+  '/api/payment',
+  '/api/vip',
+  '/api/rewards',
+  '/api/admin',
+  '/api/export',
+];
+
+const PUBLIC_CACHEABLE_PREFIXES = [
+  '/api/series',
+  '/api/episodes',
+  '/api/search',
+  '/api/creators',
+];
+
+fastify.addHook('onRequest', async (request) => {
+  const rawProfile = String(request.headers['x-data-profile'] || '').toLowerCase();
+  const saveDataHeader = String(request.headers['save-data'] || request.headers['x-data-saver'] || '');
+  request.dataProfile = ['ultra', 'balanced', 'high'].includes(rawProfile)
+    ? rawProfile
+    : saveDataHeader === '1' || saveDataHeader.toLowerCase() === 'on'
+      ? 'ultra'
+      : 'ultra';
+});
+
+fastify.addHook('onSend', async (request, reply, payload) => {
+  const urlPath = (request.url || '').split('?')[0].toLowerCase();
+
+  // Never cache private auth, wallet, payment, admin, or export routes
+  if (SENSITIVE_NO_STORE_PREFIXES.some((prefix) => urlPath.startsWith(prefix))) {
+    if (!reply.hasHeader('Cache-Control')) {
+      reply.header('Cache-Control', 'no-store, private');
+    }
+  } else if (
+    request.method === 'GET' &&
+    reply.statusCode === 200 &&
+    PUBLIC_CACHEABLE_PREFIXES.some((prefix) => urlPath.startsWith(prefix)) &&
+    !request.headers.authorization
+  ) {
+    if (!reply.hasHeader('Cache-Control')) {
+      reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    }
+  }
+
+  // Expose applied data profile & payload byte metrics for Data Monitor
+  reply.header('X-Data-Profile-Applied', request.dataProfile || 'ultra');
+  if (typeof payload === 'string') {
+    reply.header('X-Response-Bytes', Buffer.byteLength(payload, 'utf8'));
+  } else if (Buffer.isBuffer(payload)) {
+    reply.header('X-Response-Bytes', payload.length);
+  }
+
+  return payload;
 });
 
 // Health check route
