@@ -4,8 +4,12 @@ import path from 'path';
 import fs from 'fs';
 import jwt from 'jsonwebtoken';
 import ExportLog from '../models/ExportLog.js';
+import { extractServerAiHookFrames } from '../services/media-transcoder.js';
+import { buildProfileImageUrls } from '../services/image-optimization.js';
 
 const ACTIVE_EXPORT_TTL_MS = 10 * 60 * 1000; // 10 minutes auto-expiry for interrupted browser sessions
+const AI_HOOK_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes server cache for extracted AI Hook frames
+const aiHookFrameCache = new Map(); // episodeId -> { highlights, expiresAt }
 
 async function getModel(name, relativePath) {
   if (mongoose.models[name]) return mongoose.models[name];
@@ -79,12 +83,49 @@ function resolveEpisodeVideoUrl(episode) {
   );
 }
 
-function resolveEpisodeThumbnail(episode, series) {
-  return (
+function buildLowResPreviewUrls(rawVideoUrl, fallbackStreamUrl) {
+  if (!rawVideoUrl || typeof rawVideoUrl !== 'string') {
+    return {
+      hlsMasterUrl: '',
+      previewUrl240: fallbackStreamUrl,
+    };
+  }
+
+  if (/\.m3u8(\?|$)/i.test(rawVideoUrl)) {
+    return {
+      hlsMasterUrl: rawVideoUrl,
+      previewUrl240: fallbackStreamUrl,
+    };
+  }
+
+  // Derive Cloudinary low-bitrate 240p MP4 & adaptive HLS manifest automatically
+  if (rawVideoUrl.includes('res.cloudinary.com') && rawVideoUrl.includes('/video/upload/')) {
+    const [prefix, suffix] = rawVideoUrl.split('/video/upload/');
+    const cleanSuffix = suffix.replace(/^(c_[^/]+,)?(h_\d+,)?(br_[^/]+,)?(q_[^/]+,)?(f_[^/]+)?\/?/, '');
+    const noExtSuffix = cleanSuffix.replace(/\.[a-z0-9]+(\?.*)?$/i, '');
+
+    return {
+      hlsMasterUrl: `${prefix}/video/upload/sp_auto/${noExtSuffix}.m3u8`,
+      previewUrl240: `${prefix}/video/upload/c_limit,h_240,br_250k,q_auto:eco,f_mp4/${noExtSuffix}.mp4`,
+    };
+  }
+
+  return {
+    hlsMasterUrl: '',
+    previewUrl240: fallbackStreamUrl,
+  };
+}
+
+function resolveEpisodeThumbnail(episode, series, dataProfile = 'ultra') {
+  const raw =
     (episode && (episode.thumbnailUrl || episode.thumbnail || episode.poster || episode.coverImage)) ||
     (series && (series.thumbnailUrl || series.coverImage || series.poster || series.banner)) ||
-    '/images/default-thumb.jpg'
-  );
+    '/images/default-thumb.jpg';
+
+  if (raw.startsWith('http') && raw.includes('res.cloudinary.com')) {
+    return buildProfileImageUrls(raw, dataProfile).card || raw;
+  }
+  return raw;
 }
 
 function resolveCreatorId(episode, series) {
@@ -103,7 +144,9 @@ async function resolveCreatorIdentityIds(userId) {
   if (Creator && mongoose.Types.ObjectId.isValid(userId)) {
     creatorDoc = await Creator.findOne({
       $or: [{ userId }, { user: userId }, { ownerId: userId }],
-    }).lean();
+    })
+      .select('_id brandName stageName userId')
+      .lean();
     if (creatorDoc && creatorDoc._id) {
       validIds.add(String(creatorDoc._id));
     }
@@ -174,7 +217,10 @@ async function authenticateExporter(request, reply) {
     return null;
   }
 
-  const user = await User.findById(userId).lean();
+  const user = await User.findById(userId)
+    .select('_id name fullName username email role userType isAdmin isCreator creatorStatus isBanned isSuspended')
+    .lean();
+
   if (!user || user.isBanned === true || user.isSuspended === true) {
     reply.code(401).send({
       success: false,
@@ -208,7 +254,7 @@ async function authenticateExporter(request, reply) {
   return request.exportAuth;
 }
 
-async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
+async function loadAndAuthorizeEpisode(episodeId, auth, reply, dataProfile = 'ultra') {
   if (!episodeId || !mongoose.Types.ObjectId.isValid(episodeId)) {
     reply.code(400).send({
       success: false,
@@ -253,7 +299,9 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
   let series = null;
   const seriesRefId = extractId(episode.seriesId || episode.series);
   if (Series && seriesRefId && mongoose.Types.ObjectId.isValid(seriesRefId)) {
-    series = await Series.findById(seriesRefId).lean();
+    series = await Series.findById(seriesRefId)
+      .select('_id title coverImage thumbnailUrl poster banner description synopsis creatorId creator userId authorId creatorName isPublished published status isDeleted deleted deletedAt')
+      .lean();
     if (series && isRecordDeleted(series)) {
       reply.code(404).send({
         success: false,
@@ -317,14 +365,14 @@ async function loadAndAuthorizeEpisode(episodeId, auth, reply) {
     creatorId: ownerCreatorId,
     creatorName,
     videoUrl,
-    thumbnailUrl: resolveEpisodeThumbnail(episode, series),
+    thumbnailUrl: resolveEpisodeThumbnail(episode, series, dataProfile),
   };
 }
 
 export default async function exportRoutes(fastify) {
   /**
    * GET /api/export/creator/catalog
-   * Returns all series & published episodes owned by the authenticated creator.
+   * Returns lightweight metadata for all series & published episodes owned by the authenticated creator.
    */
   fastify.get('/creator/catalog', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
@@ -337,6 +385,7 @@ export default async function exportRoutes(fastify) {
       return reply.send({ success: true, creator: null, series: [] });
     }
 
+    const dataProfile = request.dataProfile || 'ultra';
     const { validIds, creatorDoc } = await resolveCreatorIdentityIds(auth.userId);
     const objectIds = [...validIds]
       .filter((id) => mongoose.Types.ObjectId.isValid(id))
@@ -351,6 +400,7 @@ export default async function exportRoutes(fastify) {
         { authorId: { $in: ownerCandidates } },
       ],
     })
+      .select('_id title coverImage thumbnailUrl poster banner description synopsis isDeleted deleted deletedAt status createdAt')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -363,6 +413,7 @@ export default async function exportRoutes(fastify) {
         { series: { $in: seriesIds } },
       ],
     })
+      .select('_id seriesId series title episodeNumber number order duration durationSeconds thumbnailUrl thumbnail poster coverImage isPublished published status isDeleted deleted deletedAt createdAt')
       .sort({ episodeNumber: 1, number: 1, createdAt: 1 })
       .lean();
 
@@ -377,15 +428,15 @@ export default async function exportRoutes(fastify) {
         title: ep.title || `Episode ${ep.episodeNumber || ep.number || 1}`,
         episodeNumber: Number(ep.episodeNumber || ep.number || 1),
         duration: Number(ep.duration || ep.durationSeconds || 0),
-        thumbnailUrl: resolveEpisodeThumbnail(ep, null),
+        thumbnailUrl: resolveEpisodeThumbnail(ep, null, dataProfile),
       });
     }
 
     const catalog = activeSeries.map((s) => ({
       id: String(s._id),
       title: s.title || 'Untitled Series',
-      coverImage: resolveEpisodeThumbnail(null, s),
-      description: s.description || s.synopsis || '',
+      coverImage: resolveEpisodeThumbnail(null, s, dataProfile),
+      description: String(s.description || s.synopsis || '').slice(0, 260),
       episodes: episodesBySeries.get(String(s._id)) || [],
     }));
 
@@ -401,15 +452,18 @@ export default async function exportRoutes(fastify) {
 
   /**
    * GET /api/export/episode/:episodeId
+   * Metadata + thumbnail + low-res preview URLs only (0 bytes of video transferred).
    */
   fastify.get('/episode/:episodeId', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
-    const record = await loadAndAuthorizeEpisode(request.params.episodeId, auth, reply);
+    const dataProfile = request.dataProfile || 'ultra';
+    const record = await loadAndAuthorizeEpisode(request.params.episodeId, auth, reply, dataProfile);
     if (!record) return;
 
     const safeStreamUrl = `/api/export/stream/${encodeURIComponent(String(record.episode._id))}`;
+    const previewUrls = buildLowResPreviewUrls(record.videoUrl, safeStreamUrl);
 
     return reply.send({
       success: true,
@@ -422,14 +476,18 @@ export default async function exportRoutes(fastify) {
         title: record.episode.title || `Episode ${record.episodeNumber}`,
         episodeNumber: record.episodeNumber,
         duration: Number(record.episode.duration || record.episode.durationSeconds || 0),
-        description: record.episode.description || record.episode.synopsis || '',
+        description: String(record.episode.description || record.episode.synopsis || '').slice(0, 320),
         thumbnailUrl: record.thumbnailUrl,
-        previewUrl: safeStreamUrl,
+        previewUrl: previewUrls.previewUrl240,
+        previewUrl240: previewUrls.previewUrl240,
+        hlsMasterUrl: previewUrls.hlsMasterUrl,
         series: {
           id: record.seriesId,
           title: record.seriesTitle,
-          coverImage: record.series ? resolveEpisodeThumbnail(null, record.series) : record.thumbnailUrl,
-          description: (record.series && (record.series.description || record.series.synopsis)) || '',
+          coverImage: record.series
+            ? resolveEpisodeThumbnail(null, record.series, dataProfile)
+            : record.thumbnailUrl,
+          description: String((record.series && (record.series.description || record.series.synopsis)) || '').slice(0, 260),
         },
         creator: {
           id: record.creatorId,
@@ -440,14 +498,88 @@ export default async function exportRoutes(fastify) {
   });
 
   /**
+   * POST /api/export/episode/:episodeId/ai-hook
+   * Server-side keyframe extraction for Export Studio AI Hook (0 MB video download on mobile).
+   */
+  fastify.post('/episode/:episodeId/ai-hook', async (request, reply) => {
+    const auth = await authenticateExporter(request, reply);
+    if (!auth) return;
+
+    const record = await loadAndAuthorizeEpisode(
+      request.params.episodeId,
+      auth,
+      reply,
+      request.dataProfile || 'ultra'
+    );
+    if (!record) return;
+
+    const epId = String(record.episode._id);
+    const cached = aiHookFrameCache.get(epId);
+    if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.highlights)) {
+      return reply.send({
+        success: true,
+        cached: true,
+        episodeId: epId,
+        highlights: cached.highlights,
+      });
+    }
+
+    let sourceInput = record.videoUrl;
+    if (!/^https?:\/\//i.test(sourceInput)) {
+      const cleanRel = sourceInput.replace(/^\/+/, '');
+      const candidatePaths = [
+        path.resolve(process.cwd(), cleanRel),
+        path.resolve(process.cwd(), 'public', cleanRel),
+      ];
+      const existingFile = candidatePaths.find((p) => {
+        try {
+          return fs.existsSync(p) && fs.statSync(p).isFile();
+        } catch (_) {
+          return false;
+        }
+      });
+      if (!existingFile) {
+        return reply.code(404).send({
+          success: false,
+          code: 'SOURCE_FILE_NOT_FOUND',
+          message: 'Source video file could not be located for AI Hook extraction.',
+        });
+      }
+      sourceInput = existingFile;
+    }
+
+    const durationSec = Number(record.episode.duration || record.episode.durationSeconds || 60);
+    const maxFrames = Math.min(6, Math.max(2, Number(request.body?.maxFrames) || 4));
+
+    const highlights = await extractServerAiHookFrames(sourceInput, durationSec, maxFrames);
+    aiHookFrameCache.set(epId, {
+      highlights,
+      expiresAt: Date.now() + AI_HOOK_CACHE_TTL_MS,
+    });
+
+    return reply.send({
+      success: true,
+      cached: false,
+      episodeId: epId,
+      highlights,
+    });
+  });
+
+  /**
    * POST /api/export/authorize
+   * Idempotent authorization for explicit EXPORT execution.
    */
   fastify.post('/authorize', async (request, reply) => {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
     const body = request.body || {};
-    const record = await loadAndAuthorizeEpisode(body.episodeId, auth, reply);
+    const record = await loadAndAuthorizeEpisode(
+      body.episodeId,
+      auth,
+      reply,
+      request.dataProfile || 'ultra'
+    );
     if (!record) return;
 
     const resolution = body.resolution === '1080p' ? '1080p' : '720p';
@@ -455,6 +587,9 @@ export default async function exportRoutes(fastify) {
       ? body.orientation
       : 'auto';
     const includeIntro = body.includeIntro !== undefined ? Boolean(body.includeIntro) : true;
+    const idempotencyKey = String(
+      request.headers['idempotency-key'] || body.idempotencyKey || body.exportJobId || ''
+    ).trim();
 
     const cutoff = new Date(Date.now() - ACTIVE_EXPORT_TTL_MS);
     const activeSession = await ExportLog.findOne({
@@ -463,7 +598,34 @@ export default async function exportRoutes(fastify) {
       createdAt: { $gte: cutoff },
     }).lean();
 
+    const proxyStreamUrl = `/api/export/stream/${encodeURIComponent(String(record.episode._id))}`;
+    const isDirectHttp = /^https?:\/\//i.test(record.videoUrl);
+
     if (activeSession) {
+      // If same episode/config was retried idempotently, return the active session instead of failing
+      if (
+        idempotencyKey &&
+        String(activeSession.episodeId) === String(record.episode._id) &&
+        activeSession.resolution === resolution
+      ) {
+        return reply.send({
+          success: true,
+          deduplicated: true,
+          exportSessionId: String(activeSession._id),
+          config: {
+            resolution,
+            orientation,
+            includeIntro,
+            mandatoryBranding: true,
+            domain: 'afristory.live',
+          },
+          streamAccess: {
+            sourceUrl: isDirectHttp ? record.videoUrl : proxyStreamUrl,
+            fallbackStreamUrl: proxyStreamUrl,
+          },
+        });
+      }
+
       return reply.code(429).send({
         success: false,
         code: 'EXPORT_IN_PROGRESS',
@@ -485,9 +647,6 @@ export default async function exportRoutes(fastify) {
       orientation,
       includeIntro,
     });
-
-    const proxyStreamUrl = `/api/export/stream/${encodeURIComponent(String(record.episode._id))}`;
-    const isDirectHttp = /^https?:\/\//i.test(record.videoUrl);
 
     return reply.send({
       success: true,
@@ -514,7 +673,12 @@ export default async function exportRoutes(fastify) {
     const auth = await authenticateExporter(request, reply);
     if (!auth) return;
 
-    const record = await loadAndAuthorizeEpisode(request.params.episodeId, auth, reply);
+    const record = await loadAndAuthorizeEpisode(
+      request.params.episodeId,
+      auth,
+      reply,
+      request.dataProfile || 'ultra'
+    );
     if (!record) return;
 
     const rawUrl = record.videoUrl;
@@ -653,6 +817,7 @@ export default async function exportRoutes(fastify) {
 
     const filter = auth.isAdmin ? {} : { userId: auth.userId };
     const logs = await ExportLog.find(filter)
+      .select('_id episodeId episodeTitle episodeNumber seriesTitle userName userRole status resolution failureReason createdAt')
       .sort({ createdAt: -1 })
       .limit(30)
       .lean();
@@ -697,7 +862,10 @@ export default async function exportRoutes(fastify) {
       return reply.send({ success: true, series: [] });
     }
 
-    const allSeries = await Series.find({}).sort({ createdAt: -1 }).lean();
+    const allSeries = await Series.find({})
+      .select('_id title isPublished published status isDeleted deleted deletedAt createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
     const publishedSeries = allSeries.filter((s) => isRecordPublished(s));
     const seriesIds = publishedSeries.map((s) => s._id);
 
@@ -707,6 +875,7 @@ export default async function exportRoutes(fastify) {
         { series: { $in: seriesIds } },
       ],
     })
+      .select('_id seriesId series title episodeNumber number isPublished published status isDeleted deleted deletedAt createdAt')
       .sort({ episodeNumber: 1, number: 1, createdAt: 1 })
       .lean();
 
