@@ -16,6 +16,31 @@ const SERIES_LIST_FIELDS =
 const SERIES_EPISODE_LIST_FIELDS =
   '_id seriesId episodeNumber title description mediaUrl videoUrl hlsUrl hls240Url lowResUrl thumbnailUrl hookStart genre culturalCategory language tags duration isFree coinCost adUnlockable isPublished totalViews uniqueViewers likeCount likes rating ratingCount createdAt';
 
+function escapeRegex(value = '') {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildTokenRegex(value = '') {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  return {
+    $regex: `(?:^|,\\s*)${escapeRegex(trimmed)}(?:\\s*,|$)`,
+    $options: 'i',
+  };
+}
+
+function parseCultureList(culture, culturalCategory) {
+  if (Array.isArray(culture)) {
+    return culture.map((c) => String(c || '').trim()).filter(Boolean);
+  }
+  const raw = culture || culturalCategory || '';
+  if (!raw) return [];
+  return String(raw)
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
 function extractHookStart(episode) {
   if (episode && Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
     return Math.floor(Number(episode.hookStart));
@@ -89,23 +114,51 @@ export default async function seriesRoutes(fastify, opts) {
         andConditions.push({ isPremiumExclusive: { $ne: true } });
       }
 
-      if (genre) {
+      const genreRegex = buildTokenRegex(genre);
+      if (genreRegex) {
+        const episodeGenreSeriesIds = await Episode.distinct('seriesId', {
+          isPublished: true,
+          genre: genreRegex,
+        }).catch(() => []);
+
         andConditions.push({
           $or: [
-            { primaryGenre: genre },
-            { secondaryGenres: genre },
-            { genre },
+            { primaryGenre: genreRegex },
+            { secondaryGenres: genreRegex },
+            { genre: genreRegex },
+            ...(episodeGenreSeriesIds.length > 0 ? [{ _id: { $in: episodeGenreSeriesIds } }] : []),
           ],
         });
       }
 
-      const selectedCulture = culturalCategory || culture;
-      if (selectedCulture) {
-        andConditions.push({ culture: selectedCulture });
+      const cultureRegex = buildTokenRegex(culturalCategory || culture);
+      if (cultureRegex) {
+        const episodeCultureSeriesIds = await Episode.distinct('seriesId', {
+          isPublished: true,
+          culturalCategory: cultureRegex,
+        }).catch(() => []);
+
+        andConditions.push({
+          $or: [
+            { culture: cultureRegex },
+            ...(episodeCultureSeriesIds.length > 0 ? [{ _id: { $in: episodeCultureSeriesIds } }] : []),
+          ],
+        });
       }
 
-      if (language) {
-        andConditions.push({ language });
+      const languageRegex = buildTokenRegex(language);
+      if (languageRegex) {
+        const episodeLanguageSeriesIds = await Episode.distinct('seriesId', {
+          isPublished: true,
+          language: languageRegex,
+        }).catch(() => []);
+
+        andConditions.push({
+          $or: [
+            { language: languageRegex },
+            ...(episodeLanguageSeriesIds.length > 0 ? [{ _id: { $in: episodeLanguageSeriesIds } }] : []),
+          ],
+        });
       }
 
       if (status && ['ONGOING', 'COMPLETED'].includes(String(status).toUpperCase())) {
@@ -225,9 +278,7 @@ export default async function seriesRoutes(fastify, opts) {
       if (!creator) return sendError(reply, 'Creator profile not found', 404);
 
       const doneFlag = Boolean(isCompleted || completed || String(status || '').toUpperCase() === 'COMPLETED');
-      const normalizedCulture = Array.isArray(culture)
-        ? culture
-        : (culturalCategory ? [String(culturalCategory).trim()] : []);
+      const normalizedCulture = parseCultureList(culture, culturalCategory);
       const publishFlag = isPublished !== undefined ? Boolean(isPublished) : String(status || '').toUpperCase() !== 'DRAFT';
 
       const series = new Series({
@@ -297,10 +348,8 @@ export default async function seriesRoutes(fastify, opts) {
       if (coverImage) series.coverImage = coverImage;
       if (Array.isArray(tags)) series.tags = tags;
       if (genre !== undefined) series.genre = genre;
-      if (Array.isArray(culture)) {
-        series.culture = culture;
-      } else if (culturalCategory) {
-        series.culture = [String(culturalCategory).trim()];
+      if (culture !== undefined || culturalCategory !== undefined) {
+        series.culture = parseCultureList(culture, culturalCategory);
       }
       if (language) series.language = language;
       if (isPublished !== undefined) series.isPublished = Boolean(isPublished);
