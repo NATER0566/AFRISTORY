@@ -8,6 +8,13 @@ import Like from '../models/Like.js';
 import { verifyAuth, verifyCreator } from '../middleware/auth.js';
 import { sendSuccess, sendError } from '../utils/response.js';
 import { paginate, formatDecimal } from '../utils/helpers.js';
+import { buildProfileImageUrls } from '../services/image-optimization.js';
+
+const SERIES_LIST_FIELDS =
+  '_id title description coverImage thumbnailUrl poster banner genre primaryGenre secondaryGenres culture language status isCompleted completed isFeatured isPremiumExclusive totalEpisodes totalViews rating creatorId createdAt';
+
+const SERIES_EPISODE_LIST_FIELDS =
+  '_id seriesId episodeNumber title description mediaUrl thumbnailUrl hookStart genre culturalCategory language tags duration isFree coinCost adUnlockable isPublished totalViews uniqueViewers likeCount likes rating ratingCount createdAt';
 
 function extractHookStart(episode) {
   if (episode && Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
@@ -18,9 +25,28 @@ function extractHookStart(episode) {
   return match ? Math.floor(Number(match[1]) || 0) : 0;
 }
 
-function normalizeSeriesPayload(seriesDoc) {
+function optimizeMediaImage(url, dataProfile = 'ultra', variant = 'card') {
+  if (!url || typeof url !== 'string') return url;
+  if (!url.includes('res.cloudinary.com')) return url;
+  const urls = buildProfileImageUrls(url, dataProfile);
+  return urls[variant] || urls.card || url;
+}
+
+function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView = false } = {}) {
   const obj = typeof seriesDoc.toObject === 'function' ? seriesDoc.toObject() : { ...seriesDoc };
   const completed = Boolean(obj.isCompleted || obj.completed || obj.status === 'COMPLETED');
+
+  if (obj.coverImage) {
+    const imgSet = buildProfileImageUrls(obj.coverImage, dataProfile);
+    obj.coverImage = detailView ? (imgSet.poster || obj.coverImage) : (imgSet.card || obj.coverImage);
+    if (imgSet.thumb) obj.thumbnailUrl = imgSet.thumb;
+    if (imgSet.srcset) obj.coverImageSrcset = imgSet.srcset;
+  }
+
+  if (obj.creatorId && typeof obj.creatorId === 'object' && obj.creatorId.profileImage) {
+    obj.creatorId.profileImage = optimizeMediaImage(obj.creatorId.profileImage, dataProfile, 'thumb');
+  }
+
   return {
     ...obj,
     isCompleted: completed,
@@ -32,11 +58,15 @@ function normalizeSeriesPayload(seriesDoc) {
 export default async function seriesRoutes(fastify, opts) {
   fastify.get('/discover/all', async (request, reply) => {
     try {
-      if (request.cookies?.token) {
+      if (request.cookies?.token || request.headers?.authorization) {
         await verifyAuth(request, reply, false).catch(() => false);
       }
-      const { page = 1, limit = 10, genre, culturalCategory, culture, language, status, sort = 'newest' } = request.query;
-      const { skip, limit: l, page: p } = paginate(page, limit);
+
+      const dataProfile = request.dataProfile || 'ultra';
+      const { page = 1, limit = 12, genre, culturalCategory, culture, language, status, sort = 'newest' } = request.query;
+      // Section 8: Enforce pagination limit <= 20 items per request
+      const cappedLimit = Math.min(Math.max(1, Number(limit) || 12), 20);
+      const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
       const query = { isPublished: true, status: { $ne: 'DRAFT' } };
 
@@ -76,15 +106,17 @@ export default async function seriesRoutes(fastify, opts) {
 
       const [series, total] = await Promise.all([
         Series.find(query)
+          .select(SERIES_LIST_FIELDS)
           .populate('creatorId', 'brandName profileImage')
           .sort(sortBy)
           .skip(skip)
-          .limit(l),
+          .limit(l)
+          .lean(),
         Series.countDocuments(query),
       ]);
 
       sendSuccess(reply, {
-        series: series.map(normalizeSeriesPayload),
+        series: series.map((s) => normalizeSeriesPayload(s, dataProfile, { detailView: false })),
         pagination: {
           page: p,
           limit: l,
@@ -100,18 +132,19 @@ export default async function seriesRoutes(fastify, opts) {
 
   fastify.get('/:seriesId', async (request, reply) => {
     try {
-      if (request.cookies?.token) {
+      if (request.cookies?.token || request.headers?.authorization) {
         await verifyAuth(request, reply, false).catch(() => false);
       }
+      const dataProfile = request.dataProfile || 'ultra';
       const { seriesId } = request.params;
       if (!mongoose.Types.ObjectId.isValid(seriesId)) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const series = await Series.findById(seriesId).populate(
-        'creatorId',
-        'brandName profileImage userId'
-      );
+      const series = await Series.findById(seriesId)
+        .select(SERIES_LIST_FIELDS + ' isPublished creator')
+        .populate('creatorId', 'brandName profileImage userId')
+        .lean();
 
       if (!series) {
         return sendError(reply, 'Series not found', 404);
@@ -136,7 +169,7 @@ export default async function seriesRoutes(fastify, opts) {
       });
 
       sendSuccess(reply, {
-        ...normalizeSeriesPayload(series),
+        ...normalizeSeriesPayload(series, dataProfile, { detailView: true }),
         episodeCount,
       });
     } catch (error) {
@@ -171,7 +204,7 @@ export default async function seriesRoutes(fastify, opts) {
         return sendError(reply, 'Title and cover image are required', 400);
       }
 
-      const creator = await Creator.findOne({ userId: request.user._id });
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id').lean();
       if (!creator) return sendError(reply, 'Creator profile not found', 404);
 
       const doneFlag = Boolean(isCompleted || completed || String(status || '').toUpperCase() === 'COMPLETED');
@@ -198,7 +231,7 @@ export default async function seriesRoutes(fastify, opts) {
       });
 
       await series.save();
-      sendSuccess(reply, normalizeSeriesPayload(series), 'Series created successfully', 201);
+      sendSuccess(reply, normalizeSeriesPayload(series, request.dataProfile || 'ultra'), 'Series created successfully', 201);
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to create series', 500, error.message);
@@ -235,7 +268,7 @@ export default async function seriesRoutes(fastify, opts) {
       const series = await Series.findById(seriesId);
       if (!series) return sendError(reply, 'Series not found', 404);
 
-      const creator = await Creator.findOne({ userId: request.user._id });
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id').lean();
       const isAdmin = String(request.user.role || '').toUpperCase() === 'ADMIN';
       if (!isAdmin && (!creator || series.creatorId.toString() !== creator._id.toString())) {
         return sendError(reply, 'Forbidden - not series creator', 403);
@@ -271,7 +304,7 @@ export default async function seriesRoutes(fastify, opts) {
       }
 
       await series.save();
-      sendSuccess(reply, normalizeSeriesPayload(series), 'Series updated successfully');
+      sendSuccess(reply, normalizeSeriesPayload(series, request.dataProfile || 'ultra'), 'Series updated successfully');
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to update series', 500, error.message);
@@ -294,10 +327,10 @@ export default async function seriesRoutes(fastify, opts) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const series = await Series.findById(seriesId);
+      const series = await Series.findById(seriesId).select('_id creatorId').lean();
       if (!series) return sendError(reply, 'Series not found', 404);
 
-      const creator = await Creator.findOne({ userId: request.user._id });
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id').lean();
       const isAdmin = String(request.user.role || '').toUpperCase() === 'ADMIN';
       if (!isAdmin && (!creator || series.creatorId.toString() !== creator._id.toString())) {
         return sendError(reply, 'Forbidden - not series creator', 403);
@@ -314,18 +347,22 @@ export default async function seriesRoutes(fastify, opts) {
 
   fastify.get('/:seriesId/episodes', async (request, reply) => {
     try {
-      if (request.cookies?.token) {
+      if (request.cookies?.token || request.headers?.authorization) {
         await verifyAuth(request, reply, false).catch(() => false);
       }
+      const dataProfile = request.dataProfile || 'ultra';
       const { seriesId } = request.params;
       if (!mongoose.Types.ObjectId.isValid(seriesId)) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const { page = 1, limit = 100 } = request.query;
-      const { skip, limit: l, page: p } = paginate(page, limit);
+      const { page = 1, limit = 15 } = request.query;
+      // Section 8: Enforce pagination limit <= 20 items per request
+      const cappedLimit = Math.min(Math.max(1, Number(limit) || 15), 20);
+      const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
       const seriesDoc = await Series.findById(seriesId)
+        .select('_id title coverImage status isCompleted completed creatorId')
         .populate({
           path: 'creatorId',
           select: 'brandName profileImage userId',
@@ -337,16 +374,23 @@ export default async function seriesRoutes(fastify, opts) {
         const doneFlag = Boolean(seriesDoc.isCompleted || seriesDoc.completed || seriesDoc.status === 'COMPLETED');
         seriesDoc.isCompleted = doneFlag;
         seriesDoc.completed = doneFlag;
+        if (seriesDoc.coverImage) {
+          seriesDoc.coverImage = optimizeMediaImage(seriesDoc.coverImage, dataProfile, 'card');
+        }
 
         if (seriesDoc.creatorId) {
           const user = seriesDoc.creatorId.userId;
-          seriesDoc.creatorId.profileImage =
+          const rawAvatar =
             seriesDoc.creatorId.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
+          seriesDoc.creatorId.profileImage = rawAvatar
+            ? optimizeMediaImage(rawAvatar, dataProfile, 'thumb')
+            : null;
         }
       }
 
       const [episodes, total] = await Promise.all([
         Episode.find({ seriesId, isPublished: true })
+          .select(SERIES_EPISODE_LIST_FIELDS)
           .sort({ episodeNumber: 1, createdAt: 1 })
           .skip(skip)
           .limit(l)
@@ -362,30 +406,36 @@ export default async function seriesRoutes(fastify, opts) {
       let isFollowingCreator = false;
 
       if (request.user) {
-        const episodeIds = episodes.map(ep => ep._id);
+        const episodeIds = episodes.map((ep) => ep._id);
         const [unlocks, likes, followCheck] = await Promise.all([
           Unlock.find({
             userId: request.user._id,
             episodeId: { $in: episodeIds },
             isActive: true,
             $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-          }).lean(),
+          })
+            .select('episodeId')
+            .lean(),
           Like.find({
             userId: request.user._id,
             episodeId: { $in: episodeIds },
-          }).lean(),
+          })
+            .select('episodeId')
+            .lean(),
           seriesDoc?.creatorId?._id
-            ? Follow.findOne({ followerId: request.user._id, creatorId: seriesDoc.creatorId._id }).lean()
+            ? Follow.findOne({ followerId: request.user._id, creatorId: seriesDoc.creatorId._id })
+                .select('_id')
+                .lean()
             : Promise.resolve(null),
         ]);
 
-        userUnlocks = unlocks.map(u => u.episodeId.toString());
-        userLikes = likes.map(l => l.episodeId.toString());
+        userUnlocks = unlocks.map((u) => u.episodeId.toString());
+        userLikes = likes.map((l) => l.episodeId.toString());
         isFollowingCreator = !!followCheck;
       }
 
       sendSuccess(reply, {
-        episodes: episodes.map(ep => {
+        episodes: episodes.map((ep) => {
           let hasAccess = ep.isFree;
           if (hasActiveSubscription) hasAccess = true;
           if (request.user && userUnlocks.includes(ep._id.toString())) hasAccess = true;
@@ -396,8 +446,13 @@ export default async function seriesRoutes(fastify, opts) {
             safeMediaUrl = `/api/episodes/${ep._id}/media`;
           }
 
+          const optimizedThumb = ep.thumbnailUrl
+            ? optimizeMediaImage(ep.thumbnailUrl, dataProfile, 'card')
+            : ep.thumbnailUrl;
+
           return {
             ...ep,
+            thumbnailUrl: optimizedThumb,
             seriesId: seriesDoc || ep.seriesId,
             mediaUrl: safeMediaUrl,
             hookStart,
