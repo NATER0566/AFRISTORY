@@ -17,9 +17,37 @@ const formatNaira = value => value === null || value === undefined
     ? 'Not tracked'
     : `₦${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const numberValue = value => Number(value || 0).toLocaleString();
+
 let usersPage = 1;
 let usersTotalPages = 1;
+let userSearchTimer = null;
 let contentSearchTimer = null;
+let lastHealthCheckAt = 0;
+
+function getOptimizedThumbUrl(rawUrl, width = 160) {
+    if (!rawUrl) return '';
+    const dc = window.AfriStoryDataController;
+    if (dc && typeof dc.getOptimizedImageUrl === 'function') {
+        return dc.getOptimizedImageUrl(rawUrl, { width });
+    }
+    return rawUrl;
+}
+
+function guardAdminMedia(container) {
+    if (!container) return;
+    const dc = window.AfriStoryDataController;
+    if (dc && typeof dc.guardMediaElement === 'function') {
+        dc.guardMediaElement(container);
+    }
+}
+
+function invalidatePublicCaches(prefixes = ['series', 'episodes', 'discover', 'trending', 'creator']) {
+    const cm = window.AfriStoryCacheManager;
+    if (!cm || typeof cm.invalidateByPrefix !== 'function') return;
+    prefixes.forEach(prefix => {
+        cm.invalidateByPrefix(prefix).catch(() => {});
+    });
+}
 
 function getAuthHeaders(includeJson = true) {
     const headers = includeJson ? { 'Content-Type': 'application/json' } : {};
@@ -54,23 +82,33 @@ function formatLedgerAmountCell(entry) {
 }
 
 // ============================================================================
-// CORE API WRAPPER
+// CORE API WRAPPER (DEDUPLICATED & LOW-DATA AWARE)
 // ============================================================================
 async function adminApi(endpoint, method = 'GET', body = null) {
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const url = `${API_BASE}${endpoint}`;
     const options = {
-        method,
+        method: upperMethod,
         credentials: 'include',
         headers: getAuthHeaders(true)
     };
 
     if (body) {
         options.body = JSON.stringify(body);
-    } else if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+    } else if (upperMethod === 'POST' || upperMethod === 'PUT' || upperMethod === 'PATCH') {
         options.body = '{}';
     }
 
     try {
-        const response = await fetch(`${API_BASE}${endpoint}`, options);
+        const rm = window.AfriStoryRequestManager;
+        const response = (rm && typeof rm.fetch === 'function')
+            ? await rm.fetch(url, {
+                ...options,
+                dedupe: upperMethod === 'GET',
+                dedupeKey: upperMethod === 'GET' ? `admin:${url}` : undefined,
+                timeoutMs: 20000
+            })
+            : await fetch(url, options);
 
         if (response.status === 401 || response.status === 403) {
             window.location.replace('/');
@@ -93,7 +131,8 @@ async function adminApi(endpoint, method = 'GET', body = null) {
 
         return (result.data !== undefined && result.data !== null) ? result.data : { success: true };
     } catch (error) {
-        console.error(`Admin API Error [${method} ${endpoint}]:`, error);
+        if (error?.name === 'AbortError') return null;
+        console.error(`Admin API Error [${upperMethod} ${endpoint}]:`, error);
         if (window.Swal) {
             Swal.fire({ title: 'Error', text: error.message, icon: 'error', ...swalConfig });
         }
@@ -410,7 +449,7 @@ async function loadReconciliationPreview() {
 async function loadReconciliationHistory() {
     const tbody = $('#reconciliation-history-tbody');
     if (!tbody) return;
-    const data = await adminApi('/reconciliation/history?limit=50');
+    const data = await adminApi('/reconciliation/history?limit=20');
     if (!data || !Array.isArray(data.batches) || !data.batches.length) {
         tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No reconciliation batches found.</td></tr>';
         return;
@@ -437,7 +476,7 @@ window.loadUsers = async function() {
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Loading users...</td></tr>';
 
-    const params = new URLSearchParams({ page: String(usersPage), limit: '25' });
+    const params = new URLSearchParams({ page: String(usersPage), limit: '20' });
     const search = $('#user-search')?.value?.trim();
     const role = $('#user-role-filter')?.value;
     if (search) params.set('search', search);
@@ -490,7 +529,7 @@ window.loadCreators = async function() {
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Loading creators...</td></tr>';
 
-    const data = await adminApi('/creators?verified=false');
+    const data = await adminApi('/creators?verified=false&limit=20');
     if (!data || !data.creators || !data.creators.length) {
         tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No pending creator applications.</td></tr>';
         return;
@@ -522,13 +561,14 @@ window.loadSlides = async function() {
     }
     tbody.innerHTML = data.map(slide => `
         <tr>
-            <td><img src="${slide.mediaUrl}" style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444;"></td>
+            <td><img src="${escapeHtml(getOptimizedThumbUrl(slide.mediaUrl, 160))}" loading="lazy" decoding="async" style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444;"></td>
             <td><strong style="color:#fff;">${escapeHtml(slide.title)}</strong><br><small style="color:#aaa;">${escapeHtml(slide.description || '')}</small></td>
-            <td><a href="${slide.targetUrl || '#'}" target="_blank" style="color:#d4a017; text-decoration:none;">${escapeHtml(slide.buttonText || 'Link')}</a></td>
+            <td><a href="${escapeHtml(slide.targetUrl || '#')}" target="_blank" style="color:#d4a017; text-decoration:none;">${escapeHtml(slide.buttonText || 'Link')}</a></td>
             <td class="center-col"><span class="badge badge-active">Live</span></td>
             <td><button class="btn btn-danger" data-action="delete-banner" data-id="${slide._id}" data-type="image">Delete</button></td>
         </tr>
     `).join('');
+    guardAdminMedia(tbody);
 };
 
 window.loadVideoAnnouncements = async function() {
@@ -543,13 +583,14 @@ window.loadVideoAnnouncements = async function() {
     }
     tbody.innerHTML = data.map(slide => `
         <tr>
-            <td><video src="${slide.mediaUrl}" style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444;" muted></video></td>
+            <td><video src="${escapeHtml(slide.mediaUrl)}" preload="none" playsinline style="width: 80px; height: 45px; object-fit: cover; border-radius: 4px; border: 1px solid #444; background:#0d0d0d;" muted></video></td>
             <td><span class="badge badge-pending">${escapeHtml(slide.badgeText || 'UPDATE')}</span></td>
             <td><strong style="color:#fff;">${escapeHtml(slide.title)}</strong><br><small style="color:#aaa;">${escapeHtml(slide.description || '')}</small></td>
             <td class="center-col"><span class="badge badge-active">Live</span></td>
             <td><button class="btn btn-danger" data-action="delete-banner" data-id="${slide._id}" data-type="video">Delete</button></td>
         </tr>
     `).join('');
+    guardAdminMedia(tbody);
 };
 
 window.loadReports = async function() {
@@ -557,7 +598,7 @@ window.loadReports = async function() {
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Loading reports...</td></tr>';
 
-    const data = await adminApi('/reports?status=PENDING');
+    const data = await adminApi('/reports?status=PENDING&limit=20');
     if (!data || !data.reports || !data.reports.length) {
         tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No pending reports.</td></tr>';
         return;
@@ -581,7 +622,7 @@ window.loadPayouts = async function() {
     if (!tbody) return;
     tbody.innerHTML = '<tr><td colspan="5" class="empty-state">Loading withdrawal requests...</td></tr>';
 
-    const data = await adminApi('/payouts?status=PENDING');
+    const data = await adminApi('/payouts?status=PENDING&limit=20');
     if (!data || !data.payouts || !data.payouts.length) {
         tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No pending payouts.</td></tr>';
         return;
@@ -634,7 +675,7 @@ window.loadContent = async function() {
     const episodesBody = $('#episodes-tbody');
     if (!seriesBody || !episodesBody) return;
     const search = $('#content-search')?.value?.trim();
-    const params = new URLSearchParams({ limit: '50' });
+    const params = new URLSearchParams({ limit: '20' });
     if (search) params.set('search', search);
     const data = await adminApi(`/content?${params}`);
     if (!data) return;
@@ -668,7 +709,7 @@ window.loadContent = async function() {
 window.loadLedger = async function() {
     const tbody = $('#ledger-tbody');
     if (!tbody) return;
-    const entries = await adminApi('/ledger');
+    const entries = await adminApi('/ledger?limit=20');
     if (!Array.isArray(entries) || !entries.length) {
         tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No ledger transactions found.</td></tr>';
         return;
@@ -692,7 +733,11 @@ window.loadLedger = async function() {
     }).join('');
 };
 
-window.loadHealth = async function() {
+window.loadHealth = async function(force = false) {
+    const now = Date.now();
+    if (!force && (now - lastHealthCheckAt) < 5000) return;
+    lastHealthCheckAt = now;
+
     const overviewHealth = $('#health-summary');
     const ledgerHealth = $('#ledger-health');
     const health = await adminApi('/health');
@@ -731,7 +776,10 @@ document.addEventListener('click', async event => {
             const res = await adminApi(`/users/${verifyUserCreatorBtn.dataset.id}`, 'PATCH', {
                 isVerifiedCreator: verifyUserCreatorBtn.dataset.verified === 'true'
             });
-            if (res) await loadUsers();
+            if (res) {
+                invalidatePublicCaches(['creator']);
+                await loadUsers();
+            }
         }
 
         // Approve Creator
@@ -749,6 +797,7 @@ document.addEventListener('click', async event => {
             if (!isConfirmed) return;
             const res = await adminApi(`/creators/${id}/verify`, 'PUT');
             if (res) {
+                invalidatePublicCaches(['creator']);
                 Swal.fire({ title: 'Approved!', text: 'Creator can now upload content.', icon: 'success', ...swalConfig });
                 loadCreators();
                 loadDashboardStats();
@@ -771,6 +820,7 @@ document.addEventListener('click', async event => {
             if (!result.isConfirmed || !result.value) return;
             const res = await adminApi(`/creators/${id}/reject`, 'PUT', { reason: result.value });
             if (res) {
+                invalidatePublicCaches(['creator']);
                 Swal.fire({ title: 'Rejected', text: 'Creator has been removed from the queue.', icon: 'success', ...swalConfig });
                 loadCreators();
             }
@@ -792,6 +842,7 @@ document.addEventListener('click', async event => {
             if (!isConfirmed) return;
             const res = await adminApi(`/banners/${id}`, 'DELETE');
             if (res) {
+                invalidatePublicCaches(['discover']);
                 Swal.fire({ title: 'Deleted', text: 'Banner removed.', icon: 'success', ...swalConfig });
                 type === 'image' ? loadSlides() : loadVideoAnnouncements();
             }
@@ -814,6 +865,7 @@ document.addEventListener('click', async event => {
             const status = action === 'dismiss' ? 'DISMISSED' : 'RESOLVED';
             const res = await adminApi(`/reports/${id}/resolve`, 'PUT', { status, actionTaken: action });
             if (res) {
+                invalidatePublicCaches(['series', 'episodes', 'discover', 'trending']);
                 Swal.fire({ title: 'Resolved', text: 'Report processed successfully.', icon: 'success', ...swalConfig });
                 loadReports();
                 loadDashboardStats();
@@ -870,7 +922,10 @@ document.addEventListener('click', async event => {
             const field = seriesPublishBtn ? 'isPublished' : 'isFeatured';
             const value = button.dataset[seriesPublishBtn ? 'published' : 'featured'] === 'true';
             const res = await adminApi(`/series/${button.dataset.id}`, 'PATCH', { [field]: value });
-            if (res) await loadContent();
+            if (res) {
+                invalidatePublicCaches(['series', 'discover', 'trending']);
+                await loadContent();
+            }
         }
 
         const episodePublishBtn = event.target.closest('[data-action="toggle-episode-publish"]');
@@ -878,7 +933,10 @@ document.addEventListener('click', async event => {
             const res = await adminApi(`/episodes/${episodePublishBtn.dataset.id}`, 'PATCH', {
                 isPublished: episodePublishBtn.dataset.published === 'true'
             });
-            if (res) await loadContent();
+            if (res) {
+                invalidatePublicCaches(['episodes', 'series', 'discover', 'trending']);
+                await loadContent();
+            }
         }
 
         const deleteEpisodeBtn = event.target.closest('[data-action="delete-episode"]');
@@ -893,7 +951,10 @@ document.addEventListener('click', async event => {
             });
             if (!confirmation.isConfirmed) return;
             const res = await adminApi(`/episodes/${deleteEpisodeBtn.dataset.id}`, 'DELETE');
-            if (res) await loadContent();
+            if (res) {
+                invalidatePublicCaches(['episodes', 'series', 'discover', 'trending']);
+                await loadContent();
+            }
         }
     } catch (e) {
         console.error('Click Handler Error:', e);
@@ -946,6 +1007,7 @@ document.addEventListener('submit', async event => {
             });
 
             if (res) {
+                invalidatePublicCaches(['discover']);
                 Swal.fire({ title: 'Success', text: 'Image banner added to homepage', icon: 'success', ...swalConfig });
                 form.reset();
                 loadSlides();
@@ -988,6 +1050,7 @@ document.addEventListener('submit', async event => {
             });
 
             if (res) {
+                invalidatePublicCaches(['discover']);
                 Swal.fire({ title: 'Success', text: 'Video announcement added', icon: 'success', ...swalConfig });
                 form.reset();
                 loadVideoAnnouncements();
@@ -1005,6 +1068,9 @@ document.addEventListener('submit', async event => {
 // BOOT
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
+    window.AfriStoryDataController?.init?.();
+    window.AfriStoryDataMonitor?.init?.();
+
     try {
         const response = await fetch('/api/auth/me', {
             credentials: 'include',
@@ -1025,14 +1091,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (loader) loader.style.display = 'none';
     await loadDashboardStats();
     $('#refresh-live-data')?.addEventListener('click', async () => {
-        await Promise.all([loadDashboardStats(), loadLedger(), loadHealth(), loadReconciliation()]);
+        await Promise.all([loadDashboardStats(), loadLedger(), loadReconciliation()]);
     });
     $('#save-financial-config')?.addEventListener('click', saveFinancialConfig);
     $('#ad-revenue-reconcile-form')?.addEventListener('submit', reconcileAdRevenue);
     $('#preview-reconciliation')?.addEventListener('click', loadReconciliationPreview);
     $('#user-search')?.addEventListener('input', () => {
-        usersPage = 1;
-        loadUsers();
+        clearTimeout(userSearchTimer);
+        userSearchTimer = setTimeout(() => {
+            usersPage = 1;
+            loadUsers();
+        }, 300);
     });
     $('#user-role-filter')?.addEventListener('change', () => {
         usersPage = 1;
@@ -1048,6 +1117,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     $('#content-search')?.addEventListener('input', () => {
         clearTimeout(contentSearchTimer);
-        contentSearchTimer = setTimeout(loadContent, 250);
+        contentSearchTimer = setTimeout(loadContent, 300);
     });
 });
