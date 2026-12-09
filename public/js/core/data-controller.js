@@ -3,7 +3,7 @@
    File: public/js/core/data-controller.js
    • Profiles: ULTRA DATA SAVER (240p default), BALANCED (360p-480p), HIGH (720p)
    • Respects navigator.connection.saveData & effectiveType + manual override
-   • Enforces preload="none", blocks autoplay, pauses hidden media & destroys HLS
+   • Enforces preload="none" on background media, allows metadata on active player
    • Optimizes responsive image URLs & lazy loading across all mobile feeds
    ========================================================================== */
 
@@ -66,6 +66,20 @@
   const managedIntervals = new Map();
   let mediaObserver = null;
   let visibilityIntersectionObserver = null;
+  let lastUserGestureAt = 0;
+
+  ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((evt) => {
+    document.addEventListener(evt, () => {
+      lastUserGestureAt = Date.now();
+    }, { capture: true, passive: true });
+  });
+
+  function hasUserActivation() {
+    if (navigator.userActivation && (navigator.userActivation.isActive || navigator.userActivation.hasBeenActive)) {
+      return true;
+    }
+    return lastUserGestureAt > 0 && (Date.now() - lastUserGestureAt) < 15000;
+  }
 
   /* ------------------------------------------------------------------------
      1. NETWORK & PROFILE DETECTION
@@ -99,7 +113,6 @@
       return 'ultra';
     }
     if (isMobileDevice()) {
-      // Blueprint Section 3: ULTRA DATA SAVER is default for mobile users
       return 'ultra';
     }
     return 'balanced';
@@ -112,7 +125,6 @@
       return saved;
     }
     if (saved && PROFILES[saved]) {
-      // Still honor OS/browser saveData if user hasn't manually forced another profile
       const conn = getConnectionInfo();
       if (conn.saveData) return 'ultra';
       return saved;
@@ -134,18 +146,16 @@
 
     document.documentElement.setAttribute('data-af-data-profile', profileId);
 
-    // Enforce quality cap immediately on any active HLS players
     const cfg = PROFILES[profileId];
     activeHlsInstances.forEach((hls) => {
       applyHlsQualityCap(hls, cfg);
     });
 
-    // Re-evaluate managed background intervals
     syncManagedIntervals();
 
-    // Persist preference in IndexedDB cache if available
-    if (global.AfristoryCacheManager && typeof global.AfristoryCacheManager.setPreference === 'function') {
-      global.AfristoryCacheManager.setPreference('dataProfile', {
+    const cacheMgr = global.AfristoryCacheManager || global.AfriStoryCacheManager;
+    if (cacheMgr && typeof cacheMgr.setPreference === 'function') {
+      cacheMgr.setPreference('dataProfile', {
         profileId,
         manual,
         updatedAt: Date.now()
@@ -153,6 +163,9 @@
     }
 
     window.dispatchEvent(new CustomEvent('afristory:data-profile-changed', {
+      detail: { profile: cfg, manual }
+    }));
+    window.dispatchEvent(new CustomEvent('afristory:data-mode-changed', {
       detail: { profile: cfg, manual }
     }));
 
@@ -166,12 +179,23 @@
   }
 
   /* ------------------------------------------------------------------------
-     2. IMAGE RESOLUTION & RESPONSIVE SRCSET OPTIMIZER (SECTION 3 & 7)
+     2. IMAGE RESOLUTION & RESPONSIVE SRCSET OPTIMIZER
      ------------------------------------------------------------------------ */
   function getTargetImageWidth(requestedWidth) {
     const cfg = getProfileConfig();
     const req = Number(requestedWidth) || cfg.cardImageWidth;
     return Math.min(req, cfg.cardImageWidth);
+  }
+
+  function stripCloudinaryTransformSegment(restPath) {
+    const slashIdx = restPath.indexOf('/');
+    if (slashIdx === -1) return restPath;
+    const firstSeg = restPath.slice(0, slashIdx);
+    if (/^v\d+$/.test(firstSeg)) return restPath;
+    if (/(^|,)(c_|w_|h_|g_|q_|f_|ar_|dpr_|e_|so_|eo_|sp_|br_)/.test(firstSeg)) {
+      return restPath.slice(slashIdx + 1);
+    }
+    return restPath;
   }
 
   function optimizeImageUrl(rawUrl, requestedWidth) {
@@ -181,18 +205,14 @@
     const cfg = getProfileConfig();
     const targetW = getTargetImageWidth(requestedWidth);
 
-    // Cloudinary transformation injection
-    if (rawUrl.includes('res.cloudinary.com') && rawUrl.includes('/upload/')) {
-      const parts = rawUrl.split('/upload/');
+    if (rawUrl.includes('res.cloudinary.com') && rawUrl.includes('/image/upload/')) {
+      const parts = rawUrl.split('/image/upload/');
       if (parts.length === 2) {
-        const rest = parts[1];
-        // Strip existing width/quality transforms if present
-        const cleanedRest = rest.replace(/^(c_[^/]+,)?(w_\d+,)?(q_[^/]+,)?(f_[^/]+)?\/?/, '');
-        return `${parts[0]}/upload/c_limit,w_${targetW},${cfg.cloudinaryQuality}/${cleanedRest}`;
+        const cleanedRest = stripCloudinaryTransformSegment(parts[1]);
+        return `${parts[0]}/image/upload/c_limit,w_${targetW},${cfg.cloudinaryQuality}/${cleanedRest}`;
       }
     }
 
-    // Local/API optimized image endpoint hint
     if (rawUrl.startsWith('/') && /\.(jpe?g|png|webp|avif)(\?|$)/i.test(rawUrl)) {
       const sep = rawUrl.includes('?') ? '&' : '?';
       if (!rawUrl.includes('w=')) {
@@ -204,7 +224,7 @@
   }
 
   function buildResponsiveSrcset(rawUrl) {
-    if (!rawUrl || !rawUrl.includes('res.cloudinary.com') || !rawUrl.includes('/upload/')) {
+    if (!rawUrl || !rawUrl.includes('res.cloudinary.com') || !rawUrl.includes('/image/upload/')) {
       return '';
     }
     const cfg = getProfileConfig();
@@ -249,30 +269,37 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. GLOBAL MEDIA GUARD: PRELOAD="NONE", NO AUTOPLAY & HLS QUALITY CAP
+     3. GLOBAL MEDIA GUARD: PRELOAD CONTROL & HLS QUALITY CAP
      ------------------------------------------------------------------------ */
+  function isActiveWatchPlayer(mediaEl) {
+    if (!mediaEl) return false;
+    return Boolean(
+      mediaEl.dataset.allowMetadata === '1' ||
+      mediaEl.closest('#tiktok-feed, #watch-section, .feed-video-card, .watch-player')
+    );
+  }
+
   function enforceMediaElementRules(mediaEl) {
     if (!mediaEl || (mediaEl.tagName !== 'VIDEO' && mediaEl.tagName !== 'AUDIO')) return;
 
-    // Rule: Set all video and audio elements to preload="none"
-    if (mediaEl.getAttribute('preload') !== 'none') {
-      mediaEl.setAttribute('preload', 'none');
-      mediaEl.preload = 'none';
+    const isWatchPlayer = isActiveWatchPlayer(mediaEl);
+    const desiredPreload = isWatchPlayer ? 'metadata' : 'none';
+    if (mediaEl.getAttribute('preload') !== desiredPreload) {
+      mediaEl.setAttribute('preload', desiredPreload);
+      mediaEl.preload = desiredPreload;
     }
 
-    // Rule: Disable automatic video and audio playback unless user explicitly interacted
     if (mediaEl.hasAttribute('autoplay')) {
       mediaEl.removeAttribute('autoplay');
       mediaEl.autoplay = false;
     }
 
-    if (!mediaEl.dataset.afUserInitiated && !mediaEl.paused) {
+    if (!mediaEl.dataset.afUserInitiated && !hasUserActivation() && !mediaEl.paused) {
       try {
         mediaEl.pause();
       } catch (_) {}
     }
 
-    // Mark element as user-initiated only on direct pointer/keyboard interaction
     if (!mediaEl.dataset.afGuardBound) {
       mediaEl.dataset.afGuardBound = '1';
 
@@ -281,8 +308,12 @@
       };
       mediaEl.addEventListener('pointerdown', markUserPlay, { passive: true });
       mediaEl.addEventListener('keydown', markUserPlay, { passive: true });
+      mediaEl.addEventListener('play', () => {
+        if (hasUserActivation()) {
+          mediaEl.dataset.afUserInitiated = '1';
+        }
+      }, { passive: true });
 
-      // Prevent automatic next-episode chaining unless explicitly triggered by user
       mediaEl.addEventListener('ended', () => {
         delete mediaEl.dataset.afUserInitiated;
         if (mediaEl._afHls) {
@@ -334,12 +365,11 @@
     enforceMediaElementRules(videoEl);
     videoEl.dataset.afUserInitiated = '1';
 
-    // Destroy any previous HLS instance on this element first
     destroyMediaResources(videoEl);
 
     if (global.Hls && global.Hls.isSupported()) {
       const hls = new global.Hls(Object.assign({
-        autoStartLoad: false, // Do not download segments until play() is requested
+        autoStartLoad: false,
         startLevel: 0,
         capLevelToPlayerSize: false,
         maxBufferLength: cfg.id === 'ultra' ? 8 : 15,
@@ -593,8 +623,9 @@
     syncManagedIntervals();
     if (document.hidden) {
       pauseAndReleaseAllHiddenMedia();
-      if (global.AfristoryRequestManager && typeof global.AfristoryRequestManager.cancelNonEssential === 'function') {
-        global.AfristoryRequestManager.cancelNonEssential();
+      const reqMgr = global.AfristoryRequestManager || global.AfriStoryRequestManager;
+      if (reqMgr && typeof reqMgr.cancelNonEssential === 'function') {
+        reqMgr.cancelNonEssential();
       }
     }
   });
@@ -621,7 +652,6 @@
     });
   }
 
-  // Initialize immediately
   const initialProfile = getActiveProfileId();
   document.documentElement.setAttribute('data-af-data-profile', initialProfile);
   startDomObserver();
@@ -629,6 +659,14 @@
 
   const DataControllerAPI = {
     PROFILES,
+    init: () => {
+      startDomObserver();
+      return DataControllerAPI;
+    },
+    getMode: () => {
+      const id = getActiveProfileId();
+      return id === 'ultra' ? 'ultra-saver' : id;
+    },
     getProfile: getActiveProfileId,
     getProfileConfig,
     isUltraSaver: () => getActiveProfileId() === 'ultra',
@@ -638,8 +676,11 @@
     getMaxVideoHeight: () => getProfileConfig().maxVideoHeight,
     getMaxVideoBitrate: () => getProfileConfig().maxVideoBitrate,
     optimizeImageUrl,
+    getOptimizedImageUrl: (rawUrl, options = {}) =>
+      optimizeImageUrl(rawUrl, typeof options === 'number' ? options : options?.width),
     buildResponsiveSrcset,
     scanAndProtectDom,
+    guardMediaElement: scanAndProtectDom,
     enforceMediaElementRules,
     attachManagedHlsPlayer,
     destroyMediaResources,
@@ -651,7 +692,9 @@
   };
 
   global.AfristoryDataController = DataControllerAPI;
+  global.AfriStoryDataController = DataControllerAPI;
   global.AfristoryDataControl = DataControllerAPI;
+  global.AfriStoryDataControl = DataControllerAPI;
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-data-profile-mount], #settings-data-profile').forEach((el) => {
