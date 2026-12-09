@@ -3600,4 +3600,121 @@
       }
 
       function injectCreatorModalExportButtons() {
-        if (!modalRoot || modal
+        if (!modalRoot || modalRoot.classList.contains('hidden')) return;
+        const isCreatorActive = Boolean(creatorSection && !creatorSection.classList.contains('hidden'));
+        if (!isCreatorActive) return;
+
+        modalRoot.querySelectorAll('[data-episode-id]').forEach((node) => {
+          const epId = node.getAttribute('data-episode-id');
+          if (!epId) return;
+          const row = node.closest('.profile-list-row, .episode-row, .data-row, li, div') || node;
+          if (row.querySelector('[data-action="export-episode"]')) return;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'af-creator-export-btn';
+          btn.setAttribute('data-action', 'export-episode');
+          btn.setAttribute('data-episode-id', epId);
+          btn.textContent = 'Export MP4';
+          row.appendChild(btn);
+        });
+      }
+
+      if (modalRoot) {
+        new MutationObserver(injectCreatorModalExportButtons).observe(modalRoot, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class']
+        });
+      }
+
+      document.addEventListener('click', (event) => {
+        const exportBtn = event.target.closest(
+          '[data-action="export-episode"], [data-action="open-export-studio"], [data-action="creator-export"], [data-export-episode]'
+        );
+        if (exportBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          const epId =
+            exportBtn.getAttribute('data-export-episode') ||
+            exportBtn.getAttribute('data-episode-id') ||
+            exportBtn.dataset.episodeId ||
+            undefined;
+          const studio = window.AfristoryExportStudio || window.AfriStoryExportStudio;
+          if (studio && typeof studio.open === 'function') {
+            studio.open(epId);
+          }
+          return;
+        }
+
+        const isFollowBadge = event.target.closest(
+          '[data-action="follow"], [data-action="toggle-follow"], .follow-badge, .feed-follow-btn, .avatar-plus'
+        );
+        if (isFollowBadge) return;
+
+        const avatarCircle = event.target.closest(
+          '.feed-sidebar .feed-avatar, .feed-sidebar .creator-avatar, .feed-sidebar [data-creator-id], .feed-sidebar [data-open-creator-profile], .feed-avatar-wrap'
+        );
+        if (!avatarCircle) return;
+
+        const card = avatarCircle.closest('.feed-video-card');
+        const creatorId =
+          avatarCircle.getAttribute('data-open-creator-profile') ||
+          avatarCircle.getAttribute('data-creator-id') ||
+          card?.getAttribute('data-creator-id') ||
+          card?.dataset?.creatorId;
+
+        if (!creatorId) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        openCreatorProfileById(creatorId);
+      }, true);
+
+      if (tiktokFeed) {
+        cleanFeedCreatorControls();
+        new MutationObserver(cleanFeedCreatorControls).observe(tiktokFeed, {
+          childList: true,
+          subtree: true
+        });
+        tiktokFeed.addEventListener('scroll', () => {
+          window.requestAnimationFrame(syncActiveDramaBoxState);
+        }, { passive: true });
+      }
+
+      const libForm = document.getElementById('library-search-form');
+      const libInput = document.getElementById('library-search-input');
+      document.querySelectorAll('[data-quick-search]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const q = btn.getAttribute('data-quick-search') || '';
+          if (libInput && libForm) {
+            libInput.value = q;
+            libForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          }
+        });
+      });
+
+      const videoInput = document.getElementById('upload-video-input');
+      const videoDropzone = document.getElementById('upload-video-dropzone');
+      const videoFilename = document.getElementById('upload-video-filename');
+      const videoFilesize = document.getElementById('upload-video-filesize');
+      const videoBadge = document.getElementById('upload-video-badge');
+
+      videoInput?.addEventListener('change', () => {
+        const file = videoInput.files && videoInput.files[0];
+        if (!file) return;
+        videoDropzone?.classList.add('has-file');
+        if (videoFilename) videoFilename.textContent = file.name;
+        if (videoFilesize) videoFilesize.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB ready`;
+        if (videoBadge) videoBadge.textContent = 'Selected ✓';
+      });
+    })();
+  </script>
+
+  <!-- Load Ads + Both main.js & main1.js in exact shared global defer order -->
+  <script defer src="/js/ads.js?v=25"></script>
+  <script defer src="/js/main.js?v=25"></script>
+  <script defer src="/js/main1.js?v=25"></script>
+</body>
+</html>
