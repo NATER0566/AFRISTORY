@@ -55,6 +55,10 @@
 
   function isLowDataMode() {
     try {
+      const dc = window.AfriStoryDataController;
+      if (dc && typeof dc.getMode === 'function' && dc.getMode() === 'ultra') {
+        return true;
+      }
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       if (!conn) return false;
       return Boolean(conn.saveData || conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g');
@@ -65,7 +69,7 @@
 
   /**
    * Hides passive display/banner ad slots during full-screen vertical Watch mode
-   * and avoids reloading heavy banner scripts on Data Saver / 2G connections.
+   * and in Ultra Data Saver / 2G connections so zero background banner bytes load.
    */
   function syncPassiveAdSlots() {
     const hideBanners = isWatchModeActive() || isLowDataMode();
@@ -78,11 +82,24 @@
           }
           slot.style.display = 'none';
           slot.setAttribute('aria-hidden', 'true');
+          slot.querySelectorAll('video').forEach((v) => {
+            v.preload = 'none';
+            try { v.pause(); } catch (_) {}
+          });
         } else if (slot.getAttribute('aria-hidden') === 'true') {
           slot.style.display = slot.dataset.prevDisplay || '';
           slot.removeAttribute('aria-hidden');
         }
       });
+  }
+
+  async function managedAdFetch(url, options = {}) {
+    const rm = window.AfriStoryRequestManager;
+    if (rm && typeof rm.fetch === 'function') {
+      return rm.fetch(url, options);
+    }
+    const { dedupe, dedupeKey, timeoutMs, ...fetchOpts } = options;
+    return fetch(url, fetchOpts);
   }
 
   function emitLifecycleEvent(name, trigger, detail = {}) {
@@ -160,16 +177,22 @@
 
   async function pollRewardUntilTerminal({ rewardId, purpose, targetId, popupWindow, trigger }) {
     const startedAt = Date.now();
+    const statusUrl = `/api/ads/rewards/${encodeURIComponent(rewardId)}/status`;
 
     return new Promise((resolve, reject) => {
       let finished = false;
       let closedCheckCount = 0;
       let inFlight = false;
+      let currentAbort = null;
 
       const cleanup = (timer) => {
         finished = true;
         activeImmediateCheck = null;
         clearInterval(timer);
+        if (currentAbort) {
+          try { currentAbort.abort(); } catch (_) {}
+          currentAbort = null;
+        }
         activeSession = null;
         resetTriggerButton(trigger);
         try {
@@ -177,7 +200,7 @@
         } catch (_) {}
       };
 
-      const checkStatus = async () => {
+      const checkStatus = async (forceCheck = false) => {
         if (finished || inFlight) return;
 
         if (Date.now() - startedAt > MAX_POLL_DURATION_MS) {
@@ -187,17 +210,26 @@
           return;
         }
 
+        // Pause background polling while app tab is hidden unless popup closed or explicitly triggered
+        const popupClosed = Boolean(popupWindow && popupWindow.closed);
+        if (document.hidden && !forceCheck && !popupClosed) {
+          return;
+        }
+
         inFlight = true;
+        currentAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
         try {
-          const res = await fetch(
-            `/api/ads/rewards/${encodeURIComponent(rewardId)}/status`,
-            {
-              method: 'GET',
-              credentials: 'include',
-              cache: 'no-store',
-              headers: getAuthHeaders(),
-            }
-          );
+          const res = await managedAdFetch(statusUrl, {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: getAuthHeaders(),
+            signal: currentAbort?.signal,
+            dedupe: true,
+            dedupeKey: `ad:status:${rewardId}`,
+            timeoutMs: 10000,
+          });
 
           const json = await res.json().catch(() => ({}));
           const data = json?.data || json || {};
@@ -246,14 +278,15 @@
             }
           }
         } catch (_) {
-          // Keep polling on transient network hiccup
+          // Keep polling on transient network hiccup or abort
         } finally {
+          currentAbort = null;
           inFlight = false;
         }
       };
 
-      activeImmediateCheck = checkStatus;
-      const timer = setInterval(checkStatus, POLL_INTERVAL_MS);
+      activeImmediateCheck = () => checkStatus(true);
+      const timer = setInterval(() => checkStatus(false), POLL_INTERVAL_MS);
     });
   }
 
@@ -364,11 +397,13 @@
         }
 
         // Step 1: Create verified Robins Ads reward session on backend
-        const createRes = await fetch('/api/ads/rewards/create', {
+        const createRes = await managedAdFetch('/api/ads/rewards/create', {
           method: 'POST',
           credentials: 'include',
           headers: getAuthHeaders(),
           body: JSON.stringify({ purpose, targetId, coins }),
+          dedupe: false,
+          timeoutMs: 15000,
         });
 
         const createJson = await createRes.json().catch(() => ({}));
@@ -474,6 +509,8 @@
     });
 
     window.addEventListener('hashchange', syncPassiveAdSlots);
+    window.addEventListener('afristory:data-mode-changed', syncPassiveAdSlots);
+    window.addEventListener('afristory:datamode', syncPassiveAdSlots);
   }
 
   window.AfriStoryAds = {
