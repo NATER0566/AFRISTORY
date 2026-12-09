@@ -23,6 +23,12 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/export-studio.css">
 
+  <!-- Ultra Low-Data Core Engine (Loaded before page modules) -->
+  <script defer src="/js/core/data-controller.js"></script>
+  <script defer src="/js/core/request-manager.js"></script>
+  <script defer src="/js/core/cache-manager.js"></script>
+  <script defer src="/js/core/data-monitor.js"></script>
+
   <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
   <script defer src="/js/export-studio.js"></script>
@@ -31,9 +37,10 @@
     /* ==============================================================
        1. DESIGN TOKENS & LAYER ORDER
        Base Feed/Grid: 10 | Save Button: 400 | Desktop Sidebar: 450
-       Watch Section: 520 | Topbar: 560 | Mobile Bottom Nav: 575
-       Upload Pill: 580 | Bottom Sheet: 600 | Comments: 650
-       Modals: 700 | Export Studio Modal: 880 | Toasts: 9999
+       Watch Section: 520 | DramaBox Scrubber HUD: 555 | Topbar: 560
+       Mobile Bottom Nav: 575 | Upload Pill: 580 | Bottom Sheet: 600
+       DramaBox Episode Drawer: 640 | Comments: 650 | Modals: 700
+       Export Studio Modal: 880 | Toasts: 9999
     ============================================================== */
     :root {
       --bg-app: #0e0e10;
@@ -277,25 +284,6 @@
     /* ==============================================================
        3. COMPACT SERIES CARDS & VIDEO EPISODE CARDS
     ============================================================== */
-    .discover-hero-banner {
-      background:
-        radial-gradient(circle at 86% 18%, rgba(212, 160, 23, 0.16) 0%, transparent 48%),
-        linear-gradient(135deg, rgba(25, 25, 30, 0.94) 0%, rgba(14, 14, 17, 0.98) 100%);
-      border: 1px solid rgba(212, 160, 23, 0.25);
-      border-radius: var(--radius-xl);
-      padding: 24px 26px;
-      margin-bottom: 22px;
-    }
-
-    .discover-hero-sub {
-      color: var(--text-secondary);
-      font-size: 14px;
-      line-height: 1.55;
-      max-width: 560px;
-      margin: 8px 0 0;
-    }
-
-    /* Compact ReelShort/DramaBox-sized Series Grid */
     #series-grid.content-grid,
     #favorites-list.content-grid,
     #trending-list.content-grid,
@@ -446,7 +434,6 @@
       }
     }
 
-    /* Real Video Episode Frame (9:15 Vertical DramaBox / ReelShort Card) */
     .episode-card .card-image {
       position: relative;
       aspect-ratio: 9 / 15;
@@ -541,61 +528,6 @@
       font-size: 11.5px;
     }
 
-    .editorial-showcase {
-      margin-top: 34px;
-      padding: 24px;
-      background: linear-gradient(155deg, rgba(24, 24, 28, 0.88) 0%, rgba(15, 15, 18, 0.95) 100%);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-xl);
-    }
-
-    .editorial-showcase-header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 18px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .editorial-showcase-header h3 {
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: 20px;
-      margin: 4px 0 0;
-    }
-
-    .editorial-lead {
-      color: var(--text-secondary);
-      font-size: 13.5px;
-      line-height: 1.5;
-      max-width: 540px;
-      margin: 0;
-    }
-
-    .editorial-grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
-
-    @media (max-width: 900px) {
-      .editorial-grid-3 {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .editorial-card {
-      background: rgba(14, 14, 17, 0.86);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
     .editorial-card-badge {
       display: inline-flex;
       width: fit-content;
@@ -610,21 +542,8 @@
       text-transform: uppercase;
     }
 
-    .editorial-card h4 {
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: 15.5px;
-      margin: 2px 0 0;
-    }
-
-    .editorial-card p {
-      color: var(--text-secondary);
-      font-size: 13px;
-      line-height: 1.55;
-      margin: 0;
-    }
-
     /* ==============================================================
-       4. TOPBAR, WATCH FEED, AMBIENT STAGE & LANDSCAPE ROTATION
+       4. TOPBAR, WATCH FEED, AMBIENT STAGE & DRAMABOX PLAYER HUD
     ============================================================== */
     .topbar {
       display: flex;
@@ -643,7 +562,32 @@
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
+    }
+
+    .data-mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: rgba(212, 160, 23, 0.12);
+      border: 1px solid rgba(212, 160, 23, 0.34);
+      color: var(--gold-bright);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .data-mode-pill:hover {
+      background: rgba(212, 160, 23, 0.22);
+    }
+
+    body.watch-mode-active .data-mode-pill {
+      display: none !important;
     }
 
     .notification-button {
@@ -737,9 +681,7 @@
       padding: 0 max(18px, env(safe-area-inset-left)) 0 max(18px, env(safe-area-inset-right));
       z-index: 560;
       background: linear-gradient(180deg, rgba(10, 10, 14, 0.72) 0%, transparent 100%) !important;
-      background-image: linear-gradient(180deg, rgba(10, 10, 14, 0.72) 0%, transparent 100%) !important;
       border: 0 !important;
-      border-bottom: 0 !important;
       box-shadow: none !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
@@ -764,7 +706,6 @@
       overflow: hidden;
     }
 
-    /* Portrait Mobile: keep mobile bottom navigation bar visible and above Watch section */
     @media (max-width: 800px) and (orientation: portrait) {
       #section-watch {
         bottom: 74px;
@@ -772,7 +713,6 @@
       }
     }
 
-    /* Mobile / Tablet Landscape Rotation: give video 100% viewport height & clean safe-area framing */
     @media (orientation: landscape) and (max-height: 540px) {
       #section-watch {
         top: 0 !important;
@@ -797,37 +737,6 @@
       display: none !important;
     }
 
-    #featured-series,
-    .featured-strip {
-      display: block;
-      height: auto;
-      min-height: 0;
-    }
-
-    .featured-strip-card {
-      padding: 18px 20px;
-      height: auto;
-      min-height: 0;
-      margin-bottom: 24px;
-      text-align: center;
-      background: linear-gradient(135deg, #1b1b1e, #121215);
-      border: 1px solid rgba(212, 160, 23, 0.28);
-      border-radius: 16px;
-    }
-
-    .featured-strip-card h2 {
-      margin: 0 0 6px;
-      color: var(--gold-bright);
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: 20px;
-    }
-
-    .featured-strip-card p {
-      margin: 0;
-      color: var(--text-secondary);
-      font-size: 13.5px;
-    }
-
     .tiktok-feed {
       width: 100%;
       height: 100%;
@@ -848,7 +757,7 @@
       overflow: hidden;
     }
 
-    /* Ambient Cinema Glow Layers — eliminates harsh black sidebars on vertical videos */
+    /* Ambient Cinema Glow Layers */
     .feed-ambient-backdrop,
     .feed-ambient-canvas {
       position: absolute;
@@ -877,10 +786,9 @@
       pointer-events: none;
       background:
         radial-gradient(circle at center, rgba(12, 12, 16, 0.08) 0%, rgba(8, 8, 12, 0.68) 100%),
-        linear-gradient(180deg, rgba(8, 8, 12, 0.45) 0%, transparent 22%, transparent 68%, rgba(8, 8, 12, 0.84) 100%);
+        linear-gradient(180deg, rgba(8, 8, 12, 0.45) 0%, transparent 22%, transparent 62%, rgba(8, 8, 12, 0.9) 100%);
     }
 
-    /* Default Mobile Portrait Video Framing */
     .feed-video-card video {
       position: relative;
       z-index: 5;
@@ -890,7 +798,6 @@
       transition: border-radius 0.25s ease, box-shadow 0.25s ease, width 0.25s ease, height 0.25s ease;
     }
 
-    /* Landscape Video inside a Portrait Phone: fit cleanly over ambient backdrop without distortion */
     @media (orientation: portrait) {
       .feed-video-card.is-landscape-video video {
         width: 100%;
@@ -901,7 +808,6 @@
       }
     }
 
-    /* Desktop & Wide Screens: Framed 9:16 Theatre Stage floating over Ambient Glow (No Black Sidebars) */
     @media (min-width: 801px) and (min-height: 541px) {
       .feed-video-card video {
         width: auto;
@@ -924,23 +830,21 @@
         border-radius: 18px;
       }
 
-      /* Keep metadata & actions aligned neatly inside the centred vertical stage on wide desktop monitors */
       .feed-video-card:not(.is-landscape-video) .feed-overlay {
         left: 50%;
         right: auto;
         width: min(410px, 72vw);
         transform: translateX(calc(-50% - 34px));
-        bottom: 34px;
+        bottom: 92px;
       }
 
       .feed-video-card:not(.is-landscape-video) .feed-sidebar {
         right: auto;
         left: calc(50% + min(260px, 44vw) + 16px);
-        bottom: 34px;
+        bottom: 92px;
       }
     }
 
-    /* Mobile / Tablet Landscape Rotation: Seamless Full-Height Video over Ambient Glow */
     @media (orientation: landscape) and (max-height: 540px) {
       .feed-video-card.is-vertical-video video {
         width: auto !important;
@@ -963,29 +867,18 @@
       .feed-overlay {
         left: max(20px, env(safe-area-inset-left)) !important;
         right: calc(86px + env(safe-area-inset-right)) !important;
-        bottom: max(14px, env(safe-area-inset-bottom)) !important;
+        bottom: 84px !important;
         max-width: 58vw;
       }
 
       .feed-sidebar {
         right: max(16px, env(safe-area-inset-right)) !important;
-        bottom: max(14px, env(safe-area-inset-bottom)) !important;
+        bottom: 84px !important;
         gap: 10px !important;
       }
     }
 
-    /* Optional Fill/Zoom Mode when user taps Fit/Fill toggle */
-    .feed-video-card.is-fill-mode video {
-      width: 100% !important;
-      height: 100% !important;
-      max-width: none !important;
-      max-height: none !important;
-      aspect-ratio: auto !important;
-      border-radius: 0 !important;
-      object-fit: cover !important;
-    }
-
-    /* Watch Top Floating Controls (Back, Rotate, Fit/Fill) */
+    /* Clean Back Pill (No Rotate or Fit/Fill clutter) */
     .watch-floating-bar {
       position: absolute;
       top: 60px;
@@ -994,7 +887,6 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      flex-wrap: wrap;
     }
 
     @media (orientation: landscape) and (max-height: 540px) {
@@ -1003,25 +895,24 @@
       }
     }
 
-    .watch-pill-control {
+    .watch-back-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      background: rgba(16, 16, 22, 0.76);
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(16, 16, 22, 0.72);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.18);
       color: #fff;
-      padding: 7px 13px;
-      border-radius: 999px;
-      font-family: inherit;
-      font-size: 12.5px;
+      font-size: 17px;
       font-weight: 700;
       cursor: pointer;
       transition: background 0.18s ease, border-color 0.18s ease;
     }
 
-    .watch-pill-control:hover,
-    .watch-pill-control.is-active {
+    .watch-back-pill:hover {
       background: rgba(212, 160, 23, 0.24);
       border-color: var(--gold-bright);
       color: var(--gold-bright);
@@ -1036,7 +927,7 @@
       position: absolute;
       left: 18px;
       right: 78px;
-      bottom: 20px;
+      bottom: 88px;
       z-index: 110;
       color: #fff;
       display: flex;
@@ -1048,15 +939,14 @@
     .feed-sidebar {
       position: absolute;
       right: 14px;
-      bottom: 24px;
+      bottom: 92px;
       z-index: 110;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 16px;
+      gap: 15px;
     }
 
-    /* Make the circular creator profile avatar on the right bar clearly tappable like TikTok/FB */
     .feed-sidebar .feed-avatar,
     .feed-sidebar .creator-avatar,
     .feed-sidebar [data-creator-id] {
@@ -1131,21 +1021,6 @@
       font-weight: 700;
     }
 
-    .watch-next-btn {
-      position: absolute;
-      bottom: 26px;
-      right: 84px;
-      z-index: 570;
-      background: linear-gradient(135deg, var(--gold-bright), var(--gold-primary));
-      border: 0;
-      color: #111;
-      padding: 10px 18px;
-      border-radius: 999px;
-      font-size: 13.5px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
     .feed-lock-overlay {
       position: absolute;
       inset: 0;
@@ -1162,6 +1037,344 @@
 
     .feed-lock-overlay.hidden {
       display: none !important;
+    }
+
+    /* ==============================================================
+       4B. DRAMABOX DRAGGABLE TIMELINE SCRUBBER & EPISODE BAR
+    ============================================================== */
+    .dramabox-player-hud {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 555;
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, transparent 0%, rgba(8, 8, 12, 0.86) 38%, rgba(8, 8, 12, 0.97) 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    @media (min-width: 801px) and (min-height: 541px) {
+      .dramabox-player-hud {
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        width: min(520px, 88vw);
+        border-radius: 0 0 20px 20px;
+        bottom: 18px;
+        padding: 12px 16px 14px;
+      }
+    }
+
+    .dramabox-ep-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .dramabox-ep-drawer-trigger {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(212, 160, 23, 0.34);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .dramabox-ep-drawer-trigger:hover {
+      background: rgba(212, 160, 23, 0.18);
+      border-color: var(--gold-bright);
+    }
+
+    .dramabox-ep-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dramabox-ep-badge {
+      color: var(--gold-bright);
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .dramabox-ep-nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.18s ease;
+    }
+
+    .dramabox-ep-nav-btn.is-next {
+      background: linear-gradient(135deg, var(--gold-bright), var(--gold-primary));
+      border-color: rgba(255, 238, 175, 0.5);
+      color: #111;
+    }
+
+    .dramabox-ep-nav-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Draggable Timeline Track & Thumb */
+    .dramabox-scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dramabox-time-text {
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.85);
+      min-width: 36px;
+      text-align: center;
+    }
+
+    .dramabox-scrub-track {
+      position: relative;
+      flex: 1;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .dramabox-scrub-rail {
+      position: relative;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      transition: height 0.15s ease;
+    }
+
+    .dramabox-scrub-track.is-dragging .dramabox-scrub-rail,
+    .dramabox-scrub-track:hover .dramabox-scrub-rail {
+      height: 6px;
+    }
+
+    .dramabox-scrub-buffer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.34);
+    }
+
+    .dramabox-scrub-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--gold-primary), var(--gold-bright));
+    }
+
+    .dramabox-scrub-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: 3px solid var(--gold-primary);
+      box-shadow: 0 0 0 3px rgba(212, 160, 23, 0.32), 0 2px 8px rgba(0, 0, 0, 0.8);
+      transform: translate(-50%, -50%);
+      transition: transform 0.14s ease;
+      pointer-events: none;
+    }
+
+    .dramabox-scrub-track.is-dragging .dramabox-scrub-thumb {
+      transform: translate(-50%, -50%) scale(1.32);
+    }
+
+    .dramabox-scrub-tooltip {
+      position: absolute;
+      bottom: 24px;
+      left: 0%;
+      transform: translateX(-50%);
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(14, 14, 18, 0.94);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-bright);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 800;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+      white-space: nowrap;
+    }
+
+    .dramabox-scrub-track.is-dragging .dramabox-scrub-tooltip {
+      opacity: 1;
+    }
+
+    /* DramaBox Slide-Up Episode Grid Drawer */
+    .dramabox-drawer-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 640;
+      background: rgba(0, 0, 0, 0.76);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .dramabox-drawer-overlay.hidden {
+      display: none !important;
+    }
+
+    .dramabox-drawer-sheet {
+      width: 100%;
+      max-width: 560px;
+      max-height: 74vh;
+      background: #141419;
+      border-top: 1px solid var(--border-gold);
+      border-radius: 22px 22px 0 0;
+      padding: 16px 18px calc(24px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .dramabox-drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dramabox-range-tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .dramabox-range-tab {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .dramabox-range-tab.active {
+      background: var(--gold-soft);
+      border-color: var(--gold-primary);
+      color: var(--gold-bright);
+    }
+
+    .dramabox-episode-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 9px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .dramabox-ep-tile {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      background: #1c1c23;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-primary);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .dramabox-ep-tile:hover {
+      border-color: var(--gold-primary);
+      background: rgba(212, 160, 23, 0.14);
+    }
+
+    .dramabox-ep-tile.is-playing {
+      background: linear-gradient(145deg, rgba(212, 160, 23, 0.28), rgba(212, 160, 23, 0.12));
+      border: 1.5px solid var(--gold-bright);
+      color: var(--gold-bright);
+    }
+
+    .dramabox-tile-tag {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 9px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    .dramabox-tile-tag.is-free {
+      background: rgba(46, 204, 113, 0.2);
+      color: #6ee7a0;
+    }
+
+    .dramabox-tile-tag.is-ad {
+      background: rgba(212, 160, 23, 0.22);
+      color: var(--gold-bright);
+    }
+
+    .dramabox-tile-tag.is-locked {
+      background: rgba(255, 92, 77, 0.22);
+      color: #ff9c92;
     }
 
     /* ==============================================================
@@ -1478,14 +1691,6 @@
       padding: 22px 24px;
     }
 
-    .balance-card strong,
-    .wallet-stat strong {
-      display: block;
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: clamp(30px, 4vw, 42px);
-      margin: 6px 0 8px;
-    }
-
     .balance-card .eyebrow,
     .wallet-stat .eyebrow {
       color: var(--gold-primary) !important;
@@ -1493,10 +1698,13 @@
 
     .balance-card strong,
     .wallet-stat strong {
+      display: block;
       color: var(--text-primary) !important;
+      font-family: 'Space Grotesk', sans-serif;
       font-size: clamp(28px, 6vw, 38px);
       font-weight: 800;
       line-height: 1.1;
+      margin: 6px 0 8px;
     }
 
     .balance-card strong span,
@@ -1844,7 +2052,6 @@
         flex-direction: column;
       }
 
-      /* z-index 575 keeps the bottom navigation bar visible even inside Watch mode (z-index 520) */
       .sidebar {
         position: fixed;
         bottom: 0;
@@ -1952,7 +2159,6 @@
       display: none !important;
     }
 
-    /* Export Episode Button & Export Studio Modal Layering */
     .af-creator-export-btn {
       display: inline-flex;
       align-items: center;
@@ -1988,6 +2194,10 @@
       <span class="brand-mark">A</span><span>AFRI<span>STORY</span></span>
     </a>
     <div class="topbar-actions">
+      <button id="topbar-data-mode-btn" class="data-mode-pill" data-section="settings" type="button" title="Data Saver Mode">
+        ⚡ <span id="topbar-data-mode-label">Ultra Saver (240p)</span>
+      </button>
+
       <button class="notification-button" data-action="notifications" type="button" aria-label="Open notifications" title="Notifications">
         <span>&#128276;</span>
         <i id="notification-badge" class="notification-badge hidden" data-notification-badge aria-live="polite">0</i>
@@ -2063,7 +2273,7 @@
       </div>
 
       <!-- ============================================================
-           1. DISCOVER SECTION (SERIES + REAL VIDEO EPISODES + CREATORS)
+           1. DISCOVER SECTION
       ============================================================ -->
       <section id="section-discover" class="app-section">
         <div id="discover-instruction" class="discover-instruction-banner">
@@ -2075,26 +2285,65 @@
       </section>
 
       <!-- ============================================================
-           2. WATCH SECTION (AMBIENT STAGE + LANDSCAPE ROTATION + CREATOR CIRCLE)
+           2. WATCH SECTION (AMBIENT STAGE + DRAMABOX DRAGGABLE SCRUBBER & EPISODE DRAWER)
       ============================================================ -->
       <section id="section-watch" class="app-section hidden">
         <div class="watch-floating-bar">
-          <button class="watch-pill-control" data-section="discover" type="button" aria-label="Back to Home">
-            ← Home
-          </button>
-          <button id="watch-rotate-btn" class="watch-pill-control" type="button" aria-label="Rotate screen orientation" title="Rotate screen">
-            ⟳ Rotate
-          </button>
-          <button id="watch-fit-btn" class="watch-pill-control" type="button" aria-label="Toggle video fit or fill" title="Toggle Fit / Fill">
-            ⛶ Fit
+          <button class="watch-back-pill" data-section="discover" type="button" aria-label="Back to Discover" title="Back">
+            ←
           </button>
         </div>
-        <button id="watch-next-btn" class="watch-next-btn desktop-only" data-action="next-episode" type="button" aria-label="Next Video">
-          Next Episode ↓
-        </button>
 
         <div id="tiktok-feed" class="tiktok-feed">
           <div id="watch-loading" class="feed-loading hidden"></div>
+        </div>
+
+        <!-- DramaBox-Style Bottom Draggable Scrubber & Episode Switcher Bar -->
+        <div id="dramabox-player-hud" class="dramabox-player-hud">
+          <div class="dramabox-ep-bar">
+            <button id="dramabox-prev-ep-btn" class="dramabox-ep-nav-btn" type="button" aria-label="Previous Episode">
+              ‹ Prev
+            </button>
+            <button id="dramabox-open-episodes-btn" class="dramabox-ep-drawer-trigger" type="button" aria-label="Choose Episode">
+              <span class="dramabox-ep-label">
+                <span>☰</span>
+                <span id="dramabox-ep-badge" class="dramabox-ep-badge">Ep 1</span>
+                <span id="dramabox-series-title" style="overflow:hidden;text-overflow:ellipsis;">All Episodes</span>
+              </span>
+              <span style="color:var(--gold-bright);font-size:11px;flex-shrink:0;">Episodes ⌃</span>
+            </button>
+            <button id="dramabox-next-ep-btn" class="dramabox-ep-nav-btn is-next" data-action="next-episode" type="button" aria-label="Next Episode">
+              Next ›
+            </button>
+          </div>
+
+          <div class="dramabox-scrubber-row">
+            <span id="dramabox-time-current" class="dramabox-time-text">00:00</span>
+            <div id="dramabox-scrub-track" class="dramabox-scrub-track" role="slider" aria-label="Seek episode timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <div id="dramabox-scrub-tooltip" class="dramabox-scrub-tooltip">00:00</div>
+              <div class="dramabox-scrub-rail">
+                <div id="dramabox-scrub-buffer" class="dramabox-scrub-buffer"></div>
+                <div id="dramabox-scrub-fill" class="dramabox-scrub-fill"></div>
+                <div id="dramabox-scrub-thumb" class="dramabox-scrub-thumb"></div>
+              </div>
+            </div>
+            <span id="dramabox-time-total" class="dramabox-time-text">00:00</span>
+          </div>
+        </div>
+
+        <!-- DramaBox Slide-Up Episode Grid Drawer -->
+        <div id="dramabox-episode-sheet" class="dramabox-drawer-overlay hidden">
+          <div class="dramabox-drawer-sheet" role="dialog" aria-modal="true" aria-labelledby="dramabox-drawer-title">
+            <div class="dramabox-drawer-header">
+              <div>
+                <p class="eyebrow" style="margin:0 0 2px;">EPISODE SELECTOR</p>
+                <h3 id="dramabox-drawer-title" style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:17px;">Select Episode</h3>
+              </div>
+              <button id="dramabox-close-drawer-btn" class="modal-close" type="button" aria-label="Close episode drawer">×</button>
+            </div>
+            <div id="dramabox-range-tabs" class="dramabox-range-tabs"></div>
+            <div id="dramabox-episode-grid" class="dramabox-episode-grid"></div>
+          </div>
         </div>
 
         <div id="comments-sheet" class="bottom-sheet-overlay hidden" style="z-index:650;">
@@ -2465,8 +2714,18 @@
       </section>
 
       <section id="section-settings" class="app-section hidden">
-        <div class="section-heading"><div><p class="eyebrow">PREFERENCES &amp; ACCOUNT</p><h1>Settings</h1></div></div>
+        <div class="section-heading"><div><p class="eyebrow">PREFERENCES &amp; DATA SAVER</p><h1>Settings</h1></div></div>
         <form id="settings-form" class="profile-form">
+          <label>Data Saver &amp; Video Quality
+            <select id="settings-data-mode" name="dataMode">
+              <option value="ultra">Ultra Data Saver (240p default — lowest data)</option>
+              <option value="balanced">Balanced (360p–480p)</option>
+              <option value="high">High Quality (720p)</option>
+            </select>
+          </label>
+          <div id="settings-data-usage-box" style="padding:12px 14px;border-radius:12px;background:rgba(212,160,23,0.08);border:1px solid var(--border-gold);font-size:13px;color:var(--text-secondary);">
+            Session Data Used: <strong id="settings-session-mb" style="color:var(--gold-bright);">0.00 MB</strong>
+          </div>
           <label>Language
             <select id="settings-language" name="language">
               <option value="en">English</option>
@@ -2691,20 +2950,29 @@
   <div id="modal-root" class="modal-root hidden"></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-  <!-- UI Bridge: Ambient Video Glow, Landscape Rotation, Creator Avatar Tap & Export Studio Sync -->
+  <!-- UI Bridge: Ambient Stage, DramaBox Draggable Scrubber & Episode Drawer, Creator Tap & Export Sync -->
   <script>
     (function () {
+      // Register Service Worker for Ultra Low-Data Caching
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        }, { once: true });
+      }
+
       const watchSection = document.getElementById('section-watch');
       const discoverSection = document.getElementById('section-discover');
       const creatorSection = document.getElementById('section-creator');
       const tiktokFeed = document.getElementById('tiktok-feed');
       const modalRoot = document.getElementById('modal-root');
-      const rotateBtn = document.getElementById('watch-rotate-btn');
-      const fitBtn = document.getElementById('watch-fit-btn');
 
-      let isFillMode = false;
+      // Remove any stray Fit/Fill or Rotate buttons if injected dynamically
+      function purgeUnwantedWatchButtons() {
+        document.querySelectorAll('#watch-fit-btn, #watch-rotate-btn, [data-action="toggle-fit"], [data-action="toggle-fill"], [data-action="rotate-screen"]').forEach((el) => el.remove());
+      }
 
       function syncSectionFlags() {
+        purgeUnwantedWatchButtons();
         const isWatch = Boolean(watchSection && !watchSection.classList.contains('hidden'));
         const isDiscover = Boolean(discoverSection && !discoverSection.classList.contains('hidden'));
         const isLandscape = window.innerWidth > window.innerHeight;
@@ -2718,6 +2986,8 @@
             try { v.pause(); } catch (_) {}
             v.preload = 'none';
           });
+        } else if (isWatch) {
+          syncActiveDramaBoxState();
         }
       }
 
@@ -2734,31 +3004,395 @@
         }
       });
 
-      // Screen orientation toggle button in Watch player
-      rotateBtn?.addEventListener('click', async () => {
-        const isCurrentlyLandscape = window.innerWidth > window.innerHeight;
-        const targetOrientation = isCurrentlyLandscape ? 'portrait' : 'landscape';
-        try {
-          if (screen.orientation && typeof screen.orientation.lock === 'function') {
-            await screen.orientation.lock(targetOrientation);
-            syncSectionFlags();
-            return;
-          }
-        } catch (_) {
-          // Browsers without fullscreen lock simply prompt/re-sync viewport
+      // Data Saver Mode Sync (Topbar Pill + Settings Select + Session Usage)
+      const dataModeSelect = document.getElementById('settings-data-mode');
+      const topbarModeLabel = document.getElementById('topbar-data-mode-label');
+      const sessionMbEl = document.getElementById('settings-session-mb');
+
+      const MODE_LABELS = {
+        ultra: 'Ultra Saver (240p)',
+        balanced: 'Balanced (480p)',
+        high: 'High (720p)'
+      };
+
+      function refreshDataSaverUI() {
+        const dc = window.AfriStoryDataController;
+        const mode = dc && typeof dc.getMode === 'function' ? dc.getMode() : 'ultra';
+        if (dataModeSelect) dataModeSelect.value = mode;
+        if (topbarModeLabel) topbarModeLabel.textContent = MODE_LABELS[mode] || MODE_LABELS.ultra;
+
+        const dm = window.AfriStoryDataMonitor;
+        if (sessionMbEl && dm && typeof dm.getReport === 'function') {
+          const rep = dm.getReport();
+          const mb = ((rep.totalBytes || 0) / (1024 * 1024)).toFixed(2);
+          sessionMbEl.textContent = `${mb} MB`;
         }
-        rotateBtn.textContent = isCurrentlyLandscape ? '⟳ Portrait' : '⟳ Rotate';
-        syncSectionFlags();
+      }
+
+      dataModeSelect?.addEventListener('change', () => {
+        const dc = window.AfriStoryDataController;
+        if (dc && typeof dc.setMode === 'function') {
+          dc.setMode(dataModeSelect.value);
+        }
+        refreshDataSaverUI();
       });
 
-      // Fit vs Fill toggle button so users can switch between full-frame ambient mode and edge-to-edge zoom
-      fitBtn?.addEventListener('click', () => {
-        isFillMode = !isFillMode;
-        fitBtn.classList.toggle('is-active', isFillMode);
-        fitBtn.textContent = isFillMode ? '⛶ Fill' : '⛶ Fit';
-        tiktokFeed?.querySelectorAll('.feed-video-card').forEach((card) => {
-          card.classList.toggle('is-fill-mode', isFillMode);
+      window.addEventListener('afristory:data-mode-changed', refreshDataSaverUI);
+      window.addEventListener('DOMContentLoaded', refreshDataSaverUI);
+      setInterval(() => {
+        const settingsSec = document.getElementById('section-settings');
+        if (settingsSec && !settingsSec.classList.contains('hidden')) {
+          refreshDataSaverUI();
+        }
+      }, 3000);
+
+      // ==============================================================
+      // DRAMABOX DRAGGABLE TIMELINE SCRUBBER & EPISODE DRAWER
+      // ==============================================================
+      const scrubTrack = document.getElementById('dramabox-scrub-track');
+      const scrubFill = document.getElementById('dramabox-scrub-fill');
+      const scrubBuffer = document.getElementById('dramabox-scrub-buffer');
+      const scrubThumb = document.getElementById('dramabox-scrub-thumb');
+      const scrubTooltip = document.getElementById('dramabox-scrub-tooltip');
+      const timeCurrentEl = document.getElementById('dramabox-time-current');
+      const timeTotalEl = document.getElementById('dramabox-time-total');
+
+      const epBadgeEl = document.getElementById('dramabox-ep-badge');
+      const seriesTitleEl = document.getElementById('dramabox-series-title');
+      const prevEpBtn = document.getElementById('dramabox-prev-ep-btn');
+      const nextEpBtn = document.getElementById('dramabox-next-ep-btn');
+      const openEpisodesBtn = document.getElementById('dramabox-open-episodes-btn');
+
+      const epSheet = document.getElementById('dramabox-episode-sheet');
+      const closeDrawerBtn = document.getElementById('dramabox-close-drawer-btn');
+      const drawerTitleEl = document.getElementById('dramabox-drawer-title');
+      const rangeTabsEl = document.getElementById('dramabox-range-tabs');
+      const episodeGridEl = document.getElementById('dramabox-episode-grid');
+
+      let isScrubbing = false;
+      let activeCard = null;
+      let activeVideo = null;
+      let seriesEpisodesCache = new Map();
+
+      function formatClock(sec) {
+        if (!Number.isFinite(sec) || sec < 0) return '00:00';
+        const total = Math.floor(sec);
+        const mins = Math.floor(total / 60);
+        const secs = total % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      function getAllFeedCards() {
+        return tiktokFeed ? Array.from(tiktokFeed.querySelectorAll('.feed-video-card')) : [];
+      }
+
+      function detectActiveFeedCard() {
+        const cards = getAllFeedCards();
+        if (!cards.length || !tiktokFeed) return null;
+
+        // 1. Prefer whichever card has an actively playing video
+        const playingCard = cards.find((c) => {
+          const v = c.querySelector('video');
+          return v && !v.paused && !v.ended;
         });
+        if (playingCard) return playingCard;
+
+        // 2. Otherwise pick the card closest to current scrollTop
+        const feedRect = tiktokFeed.getBoundingClientRect();
+        const centerY = feedRect.top + feedRect.height / 2;
+        let best = cards[0];
+        let bestDist = Infinity;
+        for (const card of cards) {
+          const r = card.getBoundingClientRect();
+          const dist = Math.abs((r.top + r.height / 2) - centerY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = card;
+          }
+        }
+        return best;
+      }
+
+      function updateScrubberVisuals(current, duration, bufferedEnd = 0) {
+        const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+        const safeCur = Math.max(0, Math.min(safeDur || 0, current || 0));
+        const pct = safeDur > 0 ? (safeCur / safeDur) * 100 : 0;
+        const bufPct = safeDur > 0 ? Math.min(100, (bufferedEnd / safeDur) * 100) : 0;
+
+        if (scrubFill) scrubFill.style.width = `${pct}%`;
+        if (scrubBuffer) scrubBuffer.style.width = `${bufPct}%`;
+        if (scrubThumb) scrubThumb.style.left = `${pct}%`;
+        if (scrubTooltip) {
+          scrubTooltip.style.left = `${pct}%`;
+          scrubTooltip.textContent = formatClock(safeCur);
+        }
+        if (scrubTrack) scrubTrack.setAttribute('aria-valuenow', String(Math.round(pct)));
+        if (timeCurrentEl) timeCurrentEl.textContent = formatClock(safeCur);
+        if (timeTotalEl) timeTotalEl.textContent = formatClock(safeDur);
+      }
+
+      function syncActiveDramaBoxState() {
+        const card = detectActiveFeedCard();
+        activeCard = card;
+        const video = card?.querySelector('video') || null;
+        activeVideo = video;
+
+        const cards = getAllFeedCards();
+        const idx = card ? cards.indexOf(card) : -1;
+
+        if (prevEpBtn) prevEpBtn.disabled = idx <= 0;
+        if (nextEpBtn) nextEpBtn.disabled = false;
+
+        const epNum =
+          card?.dataset?.episodeNumber ||
+          card?.getAttribute('data-episode-number') ||
+          (idx >= 0 ? String(idx + 1) : '1');
+        const totalEps =
+          card?.dataset?.totalEpisodes ||
+          card?.getAttribute('data-total-episodes') ||
+          (cards.length > 0 ? String(cards.length) : '');
+        const sTitle =
+          card?.dataset?.seriesTitle ||
+          card?.querySelector('.feed-series-title, h3, h4')?.textContent?.trim() ||
+          'All Episodes';
+
+        if (epBadgeEl) {
+          epBadgeEl.textContent = totalEps ? `Ep ${epNum} / ${totalEps}` : `Ep ${epNum}`;
+        }
+        if (seriesTitleEl) {
+          seriesTitleEl.textContent = sTitle;
+        }
+
+        if (video && !isScrubbing) {
+          let bufEnd = 0;
+          try {
+            if (video.buffered && video.buffered.length > 0) {
+              bufEnd = video.buffered.end(video.buffered.length - 1);
+            }
+          } catch (_) {}
+          updateScrubberVisuals(video.currentTime, video.duration, bufEnd);
+        } else if (!video) {
+          updateScrubberVisuals(0, 0, 0);
+        }
+      }
+
+      // Live scrubber progress loop
+      setInterval(() => {
+        if (watchSection && !watchSection.classList.contains('hidden')) {
+          syncActiveDramaBoxState();
+        }
+      }, 250);
+
+      // Draggable Timeline Scrubber Pointer + Touch + Mouse Handlers
+      function seekFromClientX(clientX, commitVideo = true) {
+        if (!scrubTrack || !activeVideo) return;
+        const rect = scrubTrack.getBoundingClientRect();
+        if (!rect.width) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const dur = activeVideo.duration;
+        if (Number.isFinite(dur) && dur > 0) {
+          const targetTime = ratio * dur;
+          updateScrubberVisuals(targetTime, dur);
+          if (commitVideo) {
+            try {
+              activeVideo.currentTime = targetTime;
+            } catch (_) {}
+          }
+        }
+      }
+
+      if (scrubTrack) {
+        scrubTrack.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          syncActiveDramaBoxState();
+          if (!activeVideo || !Number.isFinite(activeVideo.duration) || activeVideo.duration <= 0) return;
+          isScrubbing = true;
+          scrubTrack.classList.add('is-dragging');
+          try { scrubTrack.setPointerCapture(e.pointerId); } catch (_) {}
+          seekFromClientX(e.clientX, true);
+        });
+
+        scrubTrack.addEventListener('pointermove', (e) => {
+          if (!isScrubbing) return;
+          e.stopPropagation();
+          seekFromClientX(e.clientX, true);
+        });
+
+        const endScrub = (e) => {
+          if (!isScrubbing) return;
+          e.stopPropagation();
+          seekFromClientX(e.clientX, true);
+          isScrubbing = false;
+          scrubTrack.classList.remove('is-dragging');
+          try { scrubTrack.releasePointerCapture(e.pointerId); } catch (_) {}
+        };
+
+        scrubTrack.addEventListener('pointerup', endScrub);
+        scrubTrack.addEventListener('pointercancel', endScrub);
+      }
+
+      // Prev & Next Episode Forward Controls
+      prevEpBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cards = getAllFeedCards();
+        const cur = detectActiveFeedCard();
+        const idx = cur ? cards.indexOf(cur) : -1;
+        if (idx > 0 && cards[idx - 1]) {
+          cards[idx - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setTimeout(syncActiveDramaBoxState, 320);
+        }
+      });
+
+      nextEpBtn?.addEventListener('click', (e) => {
+        const cards = getAllFeedCards();
+        const cur = detectActiveFeedCard();
+        const idx = cur ? cards.indexOf(cur) : -1;
+        if (idx >= 0 && cards[idx + 1]) {
+          e.preventDefault();
+          e.stopPropagation();
+          cards[idx + 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setTimeout(syncActiveDramaBoxState, 320);
+        }
+        // If at the end of loaded cards, allow data-action="next-episode" in main.js/main1.js to load next!
+      });
+
+      // DramaBox Slide-Up Episode Grid Drawer
+      async function loadEpisodesForDrawer(seriesId) {
+        if (!seriesId) return [];
+        if (seriesEpisodesCache.has(seriesId)) {
+          return seriesEpisodesCache.get(seriesId);
+        }
+
+        const rm = window.AfriStoryRequestManager;
+        const fetcher = rm && typeof rm.fetch === 'function'
+          ? (url) => rm.fetch(url, { dedupe: true, dedupeKey: `drawer:eps:${seriesId}` })
+          : (url) => fetch(url);
+
+        try {
+          const res = await fetcher(`/api/episodes?seriesId=${encodeURIComponent(seriesId)}&limit=50`);
+          const json = await res.json().catch(() => ({}));
+          const list = Array.isArray(json?.episodes) ? json.episodes : (Array.isArray(json?.data) ? json.data : []);
+          if (list.length) {
+            seriesEpisodesCache.set(seriesId, list);
+          }
+          return list;
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function renderDramaBoxEpisodeGrid(episodes, activeEpisodeId, rangeStart = 0) {
+        if (!episodeGridEl || !rangeTabsEl) return;
+        const pageSize = 20;
+        const total = episodes.length;
+
+        // Range Tabs (1-20, 21-40, ...)
+        rangeTabsEl.innerHTML = '';
+        if (total > pageSize) {
+          for (let start = 0; start < total; start += pageSize) {
+            const end = Math.min(total, start + pageSize);
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = `dramabox-range-tab${start === rangeStart ? ' active' : ''}`;
+            tab.textContent = `${start + 1} - ${end}`;
+            tab.addEventListener('click', () => renderDramaBoxEpisodeGrid(episodes, activeEpisodeId, start));
+            rangeTabsEl.appendChild(tab);
+          }
+        }
+
+        episodeGridEl.innerHTML = '';
+        const slice = episodes.slice(rangeStart, rangeStart + pageSize);
+        slice.forEach((ep, i) => {
+          const epId = String(ep._id || ep.id || '');
+          const epNum = ep.episodeNumber || (rangeStart + i + 1);
+          const isCurrent = activeEpisodeId && epId === String(activeEpisodeId);
+          const isLocked = Boolean(ep.isLocked || ep.locked);
+          const access = String(ep.access || 'Free').toLowerCase();
+
+          const tile = document.createElement('button');
+          tile.type = 'button';
+          tile.className = `dramabox-ep-tile${isCurrent ? ' is-playing' : ''}`;
+
+          const badge = document.createElement('span');
+          if (isLocked) {
+            badge.className = 'dramabox-tile-tag is-locked';
+            badge.textContent = `🔒 ${ep.coinCost || 15}`;
+          } else if (access === 'ad') {
+            badge.className = 'dramabox-tile-tag is-ad';
+            badge.textContent = 'AD';
+          } else {
+            badge.className = 'dramabox-tile-tag is-free';
+            badge.textContent = 'FREE';
+          }
+
+          const numSpan = document.createElement('span');
+          numSpan.textContent = String(epNum);
+
+          tile.appendChild(badge);
+          tile.appendChild(numSpan);
+
+          if (isCurrent) {
+            const playingHint = document.createElement('span');
+            playingHint.style.fontSize = '9.5px';
+            playingHint.style.fontFamily = "'DM Sans', sans-serif";
+            playingHint.textContent = '▶ Playing';
+            tile.appendChild(playingHint);
+          }
+
+          tile.addEventListener('click', () => {
+            epSheet?.classList.add('hidden');
+            const targetCard = getAllFeedCards().find(
+              (c) => String(c.dataset.episodeId || c.getAttribute('data-episode-id') || '') === epId
+            );
+            if (targetCard) {
+              targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              setTimeout(syncActiveDramaBoxState, 320);
+            } else {
+              window.dispatchEvent(new CustomEvent('afristory:select-episode', {
+                detail: { seriesId: ep.seriesId || activeCard?.dataset?.seriesId, episodeId: epId, episodeNumber: epNum }
+              }));
+            }
+          });
+
+          episodeGridEl.appendChild(tile);
+        });
+      }
+
+      openEpisodesBtn?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        syncActiveDramaBoxState();
+        const card = activeCard;
+        const seriesId = card?.dataset?.seriesId || card?.getAttribute('data-series-id') || '';
+        const activeEpisodeId = card?.dataset?.episodeId || card?.getAttribute('data-episode-id') || '';
+        const title = seriesTitleEl?.textContent || 'Select Episode';
+
+        if (drawerTitleEl) drawerTitleEl.textContent = title;
+        epSheet?.classList.remove('hidden');
+
+        // Fallback to loaded feed cards if seriesId is unavailable
+        const cards = getAllFeedCards();
+        let episodes = seriesId ? await loadEpisodesForDrawer(seriesId) : [];
+        if (!episodes.length && cards.length) {
+          episodes = cards.map((c, idx) => ({
+            id: c.dataset.episodeId || c.getAttribute('data-episode-id') || `feed_${idx}`,
+            seriesId,
+            episodeNumber: Number(c.dataset.episodeNumber || idx + 1),
+            access: c.dataset.access || 'Free',
+            isLocked: Boolean(c.querySelector('.feed-lock-overlay:not(.hidden)'))
+          }));
+        }
+
+        const activeIdx = Math.max(
+          0,
+          episodes.findIndex((ep) => String(ep._id || ep.id) === String(activeEpisodeId))
+        );
+        const initialPageStart = Math.floor(activeIdx / 20) * 20;
+        renderDramaBoxEpisodeGrid(episodes, activeEpisodeId, initialPageStart);
+      });
+
+      closeDrawerBtn?.addEventListener('click', () => epSheet?.classList.add('hidden'));
+      epSheet?.addEventListener('click', (e) => {
+        if (e.target === epSheet) epSheet.classList.add('hidden');
       });
 
       function openCreatorProfileById(creatorId) {
@@ -2775,9 +3409,7 @@
         const video = card.querySelector('video');
         if (!video) return;
         card.dataset.ambientEnhanced = '1';
-        card.classList.toggle('is-fill-mode', isFillMode);
 
-        // 1. Poster/thumbnail ambient backdrop layer
         const backdrop = document.createElement('div');
         backdrop.className = 'feed-ambient-backdrop';
         const posterUrl = video.getAttribute('poster') || card.dataset.poster || '';
@@ -2785,7 +3417,6 @@
           backdrop.style.backgroundImage = `url("${posterUrl}")`;
         }
 
-        // 2. Live ambient glow canvas (paints low-res blurred video colors, zero extra bandwidth)
         const canvas = document.createElement('canvas');
         canvas.className = 'feed-ambient-canvas';
         canvas.width = 48;
@@ -2793,7 +3424,6 @@
         canvas.setAttribute('aria-hidden', 'true');
         const ctx = canvas.getContext('2d', { alpha: false });
 
-        // 3. Readability vignette
         const vignette = document.createElement('div');
         vignette.className = 'feed-ambient-vignette';
 
@@ -2814,9 +3444,7 @@
           if (!ctx || video.readyState < 2) return;
           try {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          } catch (_) {
-            // Keep poster backdrop if browser restricts frame draw
-          }
+          } catch (_) {}
         }
 
         let rafTimer = null;
@@ -2837,6 +3465,7 @@
         video.addEventListener('loadedmetadata', () => {
           classifyAspectRatio();
           paintAmbientFrame();
+          syncActiveDramaBoxState();
         });
         video.addEventListener('loadeddata', paintAmbientFrame);
         video.addEventListener('seeked', paintAmbientFrame);
@@ -2844,6 +3473,7 @@
           classifyAspectRatio();
           paintAmbientFrame();
           startAmbientLoop();
+          syncActiveDramaBoxState();
         });
 
         if (video.readyState >= 1) {
@@ -2852,8 +3482,8 @@
         }
       }
 
-      // Clean duplicate pills, enforce viewer download restrictions, and enhance all Watch cards
       function cleanFeedCreatorControls() {
+        purgeUnwantedWatchButtons();
         if (!tiktokFeed) return;
         tiktokFeed.querySelectorAll('.feed-creator-trigger').forEach((pill) => pill.remove());
         tiktokFeed.querySelectorAll('a[download], [data-action="download-episode"], [data-action="export-episode"]').forEach((el) => el.remove());
@@ -2862,9 +3492,9 @@
           v.setAttribute('disablePictureInPicture', 'true');
         });
         tiktokFeed.querySelectorAll('.feed-video-card').forEach(enhanceFeedCard);
+        syncActiveDramaBoxState();
       }
 
-      // Ensure every episode row inside the Creator "Manage Episodes" modal has an Export MP4 button
       function injectCreatorModalExportButtons() {
         if (!modalRoot || modalRoot.classList.contains('hidden')) return;
         const isCreatorActive = Boolean(creatorSection && !creatorSection.classList.contains('hidden'));
@@ -2944,21 +3574,10 @@
           childList: true,
           subtree: true
         });
+        tiktokFeed.addEventListener('scroll', () => {
+          window.requestAnimationFrame(syncActiveDramaBoxState);
+        }, { passive: true });
       }
-
-      // Quick genre & search pills
-      const genreFilter = document.getElementById('genre-filter');
-      document.querySelectorAll('[data-quick-genre]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const val = btn.getAttribute('data-quick-genre') || '';
-          document.querySelectorAll('[data-quick-genre]').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          if (genreFilter) {
-            genreFilter.value = val;
-            genreFilter.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-        });
-      });
 
       const libForm = document.getElementById('library-search-form');
       const libInput = document.getElementById('library-search-input');
@@ -2972,7 +3591,6 @@
         });
       });
 
-      // Upload dropzone file preview helper
       const videoInput = document.getElementById('upload-video-input');
       const videoDropzone = document.getElementById('upload-video-dropzone');
       const videoFilename = document.getElementById('upload-video-filename');
@@ -2990,7 +3608,9 @@
     })();
   </script>
 
-  <script type="module" src="/js/ads.js?v=23"></script>
-  <script type="module" src="/js/main.js?v=23"></script>
+  <!-- Load Ads + Both main.js & main1.js in exact module order -->
+  <script type="module" src="/js/ads.js?v=24"></script>
+  <script type="module" src="/js/main.js?v=24"></script>
+  <script type="module" src="/js/main1.js?v=24"></script>
 </body>
 </html>
