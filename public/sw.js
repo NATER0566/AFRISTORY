@@ -1,15 +1,15 @@
 /* ==========================================================================
    AFRISTORY WORKBOX SERVICE WORKER
    File: public/sw.js
-   Caching Rules (Blueprint Section 9):
-   • Versioned JS, CSS, Fonts      -> CacheFirst
-   • Public Thumbnails             -> CacheFirst with expiration
-   • Public Feeds & Stories        -> StaleWhileRevalidate
+   Caching Rules:
+   • Unhashed JS & CSS             -> NetworkFirst (always updates on deploy)
+   • Fonts & Public Thumbnails     -> CacheFirst with expiration (0 KB repeat)
+   • Public Feeds, Series, Stories -> NetworkFirst (never serves stale data)
    • Auth, Wallet, Payments        -> NetworkOnly (NEVER cached)
-   • Video & Export Downloads      -> NetworkOnly (NO automatic precaching)
+   • Video Streams, /media, Export -> NetworkOnly (NEVER cached)
    ========================================================================== */
 
-const CACHE_VERSION = 'v20261209';
+const CACHE_VERSION = 'v20261209-r2';
 const CACHES = {
   js: `afristory-js-${CACHE_VERSION}`,
   css: `afristory-css-${CACHE_VERSION}`,
@@ -34,7 +34,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys.map((key) => {
-          if (key.startsWith('afristory-') && !validCacheNames.has(key)) {
+          if (!validCacheNames.has(key)) {
             return caches.delete(key);
           }
           return Promise.resolve();
@@ -69,13 +69,14 @@ function isVideoOrExportRoute(request, url) {
   const path = url.pathname.toLowerCase();
   if (request.headers.has('range')) return true;
   if (path.startsWith('/api/export/')) return true;
+  if (/\/api\/episodes\/[^/]+\/media(\/|$)/i.test(path)) return true;
   if (path.startsWith('/stream/') || path.includes('/hls/')) return true;
   return /\.(mp4|m4s|ts|m3u8|webm|mkv|mov)(\?|$)/i.test(path);
 }
 
 if (self.workbox) {
   const { registerRoute } = self.workbox.routing;
-  const { CacheFirst, StaleWhileRevalidate, NetworkOnly } = self.workbox.strategies;
+  const { CacheFirst, NetworkFirst, NetworkOnly } = self.workbox.strategies;
   const { ExpirationPlugin } = self.workbox.expiration;
   const { CacheableResponsePlugin } = self.workbox.cacheableResponse;
 
@@ -85,34 +86,36 @@ if (self.workbox) {
     new NetworkOnly()
   );
 
-  // 2. Video streams & Export files -> strictly NetworkOnly (no automatic caching)
+  // 2. Video streams, /media redirects & Export files -> strictly NetworkOnly
   registerRoute(
     ({ request, url }) => isVideoOrExportRoute(request, url),
     new NetworkOnly()
   );
 
-  // 3. Versioned JavaScript -> CacheFirst
+  // 3. JavaScript -> NetworkFirst so deploys update automatically
   registerRoute(
     ({ request, url }) =>
       request.destination === 'script' || /\.js(\?|$)/i.test(url.pathname),
-    new CacheFirst({
+    new NetworkFirst({
       cacheName: CACHES.js,
+      networkTimeoutSeconds: 4,
       plugins: [
-        new CacheableResponsePlugin({ statuses: [0, 200] }),
-        new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true })
+        new CacheableResponsePlugin({ statuses: [200] }),
+        new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 7 * 24 * 60 * 60, purgeOnQuotaError: true })
       ]
     })
   );
 
-  // 4. Versioned CSS -> CacheFirst
+  // 4. CSS -> NetworkFirst so style updates apply immediately
   registerRoute(
     ({ request, url }) =>
       request.destination === 'style' || /\.css(\?|$)/i.test(url.pathname),
-    new CacheFirst({
+    new NetworkFirst({
       cacheName: CACHES.css,
+      networkTimeoutSeconds: 4,
       plugins: [
-        new CacheableResponsePlugin({ statuses: [0, 200] }),
-        new ExpirationPlugin({ maxEntries: 40, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true })
+        new CacheableResponsePlugin({ statuses: [200] }),
+        new ExpirationPlugin({ maxEntries: 40, maxAgeSeconds: 7 * 24 * 60 * 60, purgeOnQuotaError: true })
       ]
     })
   );
@@ -130,7 +133,7 @@ if (self.workbox) {
     })
   );
 
-  // 6. Public Thumbnails -> CacheFirst with expiration
+  // 6. Public Thumbnails -> CacheFirst with expiration (0 KB repeat image loads)
   registerRoute(
     ({ request, url }) =>
       request.destination === 'image' ||
@@ -145,32 +148,35 @@ if (self.workbox) {
     })
   );
 
-  // 7. Public Written Stories -> StaleWhileRevalidate
+  // 7. Public Written Stories -> NetworkFirst (offline fallback only)
   registerRoute(
     ({ request, url }) =>
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/stories') || url.pathname.startsWith('/api/chapters')),
-    new StaleWhileRevalidate({
+    new NetworkFirst({
       cacheName: CACHES.stories,
+      networkTimeoutSeconds: 5,
       plugins: [
         new CacheableResponsePlugin({ statuses: [200] }),
-        new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 7 * 24 * 60 * 60, purgeOnQuotaError: true })
+        new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 24 * 60 * 60, purgeOnQuotaError: true })
       ]
     })
   );
 
-  // 8. Public Feeds & Series Catalogs -> StaleWhileRevalidate
+  // 8. Public Feeds, Episodes & Series Catalogs -> NetworkFirst (never serves stale data)
   registerRoute(
     ({ request, url }) =>
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/feed') ||
+        url.pathname.startsWith('/api/episodes') ||
         url.pathname.startsWith('/api/series') ||
         url.pathname.startsWith('/api/trending')),
-    new StaleWhileRevalidate({
+    new NetworkFirst({
       cacheName: CACHES.feeds,
+      networkTimeoutSeconds: 5,
       plugins: [
         new CacheableResponsePlugin({ statuses: [200] }),
-        new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 24 * 60 * 60, purgeOnQuotaError: true })
+        new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 12 * 60 * 60, purgeOnQuotaError: true })
       ]
     })
   );
@@ -185,20 +191,9 @@ if (self.workbox) {
       return; // NetworkOnly
     }
 
-    if (
-      req.destination === 'script' ||
-      req.destination === 'style' ||
-      req.destination === 'font' ||
-      req.destination === 'image'
-    ) {
-      const targetCache = req.destination === 'image'
-        ? CACHES.thumbnails
-        : req.destination === 'style'
-          ? CACHES.css
-          : req.destination === 'font'
-            ? CACHES.fonts
-            : CACHES.js;
-
+    // CacheFirst only for immutable fonts and images
+    if (req.destination === 'font' || req.destination === 'image') {
+      const targetCache = req.destination === 'image' ? CACHES.thumbnails : CACHES.fonts;
       event.respondWith(
         caches.open(targetCache).then((cache) =>
           cache.match(req).then((cached) => {
@@ -211,6 +206,32 @@ if (self.workbox) {
             });
           })
         )
+      );
+      return;
+    }
+
+    // NetworkFirst for JS, CSS, and public API feeds so updates always load
+    if (
+      req.destination === 'script' ||
+      req.destination === 'style' ||
+      url.pathname.startsWith('/api/')
+    ) {
+      const targetCache = req.destination === 'script'
+        ? CACHES.js
+        : req.destination === 'style'
+          ? CACHES.css
+          : CACHES.feeds;
+
+      event.respondWith(
+        fetch(req)
+          .then((netRes) => {
+            if (netRes && netRes.ok) {
+              const copy = netRes.clone();
+              caches.open(targetCache).then((cache) => cache.put(req, copy));
+            }
+            return netRes;
+          })
+          .catch(() => caches.match(req))
       );
     }
   });
