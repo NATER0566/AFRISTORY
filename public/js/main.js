@@ -27,6 +27,11 @@ const state = {
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 
+const getDC = () => window.AfriStoryDataController || window.AfristoryDataController || window.dataController || null;
+const getRM = () => window.AfriStoryRequestManager || window.AfristoryRequestManager || window.requestManager || null;
+const getCM = () => window.AfriStoryCacheManager || window.AfristoryCacheManager || window.cacheManager || null;
+const getDM = () => window.AfriStoryDataMonitor || window.AfristoryDataMonitor || window.dataMonitor || null;
+
 function emitAppEvent(name, detail = {}) {
     try {
         window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -113,13 +118,17 @@ const api = async (path, options = {}) => {
     const timeoutMs = Number(options.timeout) > 0 ? Number(options.timeout) : 15000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const method = (options.method || 'GET').toUpperCase();
-    const dataMode = window.dataController?.getMode?.() || 'ultra';
+    const dc = getDC();
+    const cm = getCM();
+    const rm = getRM();
+    const dm = getDM();
+    const dataMode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
     const cacheKey = `api:${dataMode}:${path}`;
     const startTime = performance.now();
 
     try {
-        if (method === 'GET' && !options.skipCache && isCacheableGetPath(path) && window.cacheManager?.get) {
-            const cached = await window.cacheManager.get(cacheKey).catch(() => null);
+        if (method === 'GET' && !options.skipCache && isCacheableGetPath(path) && cm?.get) {
+            const cached = await cm.get(cacheKey).catch(() => null);
             if (cached !== null && cached !== undefined) return cached;
         }
 
@@ -140,12 +149,12 @@ const api = async (path, options = {}) => {
             fetchOptions.cache = 'no-cache';
         }
 
-        const runner = window.requestManager?.fetch
-            ? () => window.requestManager.fetch(`${API}${path}`, fetchOptions)
+        const runner = rm?.fetch
+            ? () => rm.fetch(`${API}${path}`, fetchOptions)
             : () => fetch(`${API}${path}`, fetchOptions);
 
         const response = await runner();
-        window.dataMonitor?.recordResponse?.(path, response);
+        dm?.recordResponse?.(path, response);
 
         const duration = performance.now() - startTime;
         if (duration > 3000) {
@@ -169,11 +178,12 @@ const api = async (path, options = {}) => {
             && Array.isArray(result?.series)
             && result.series.length === 0;
 
-        if (method === 'GET' && !isEmptySeriesPayload && isCacheableGetPath(path) && window.cacheManager?.set) {
-            window.cacheManager.set(cacheKey, result, 120000).catch(() => {});
-        } else if (method !== 'GET' && window.cacheManager?.invalidatePrefix) {
-            window.cacheManager.invalidatePrefix(`api:${dataMode}:/series`).catch(() => {});
-            window.cacheManager.invalidatePrefix(`api:${dataMode}:/episodes`).catch(() => {});
+        if (method === 'GET' && !isEmptySeriesPayload && isCacheableGetPath(path) && cm?.set) {
+            cm.set(cacheKey, result, { ttlMs: 120000 }).catch(() => {});
+        } else if (method !== 'GET' && (cm?.invalidateByPrefix || cm?.invalidatePrefix)) {
+            const invalidate = cm.invalidateByPrefix || cm.invalidatePrefix;
+            invalidate.call(cm, `api:${dataMode}:/series`).catch(() => {});
+            invalidate.call(cm, `api:${dataMode}:/episodes`).catch(() => {});
         }
 
         return result;
@@ -199,8 +209,9 @@ const image = value => {
     if (!value || typeof value !== 'string') {
         return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=400&q=70';
     }
-    if (window.dataController?.optimizeImageUrl) {
-        return window.dataController.optimizeImageUrl(value, 360);
+    const dc = getDC();
+    if (dc?.optimizeImageUrl) {
+        return dc.optimizeImageUrl(value, 360);
     }
     if (value.includes('unsplash.com')) {
         try {
@@ -222,8 +233,9 @@ function seriesCoverImage(value) {
     if (!value || typeof value !== 'string') {
         return FALLBACK_POSTER_URL;
     }
-    if (window.dataController?.optimizeImageUrl) {
-        return window.dataController.optimizeImageUrl(value, 480);
+    const dc = getDC();
+    if (dc?.optimizeImageUrl) {
+        return dc.optimizeImageUrl(value, 480);
     }
     if (value.includes('unsplash.com')) {
         try {
@@ -256,7 +268,7 @@ function getEpisodeHookStart(episode) {
     if (Number.isFinite(Number(episode.hookStart)) && Number(episode.hookStart) > 0) {
         return Number(episode.hookStart);
     }
-    const rawUrl = episode.mediaUrl || episode.videoUrl || episode.hlsUrl || '';
+    const rawUrl = episode.originalMediaUrl || episode.mediaUrl || episode.videoUrl || episode.hlsUrl || '';
     const hashMatch = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
     if (hashMatch) return Number(hashMatch[1]) || 0;
     return 0;
@@ -267,12 +279,32 @@ function getCleanMediaUrl(rawUrl) {
     return rawUrl.split('#')[0].trim();
 }
 
+function stripCloudinaryVideoTransform(rawUrl) {
+    const clean = getCleanMediaUrl(rawUrl);
+    if (!clean || !clean.includes('res.cloudinary.com') || !clean.includes('/video/upload/')) {
+        return '';
+    }
+    const parts = clean.split('/video/upload/');
+    if (parts.length !== 2) return '';
+    const rest = parts[1];
+    const slashIdx = rest.indexOf('/');
+    if (slashIdx === -1) return '';
+    const firstSeg = rest.slice(0, slashIdx);
+    if (/^v\d+$/.test(firstSeg)) return clean;
+    if (/(^|,)(c_|w_|h_|g_|q_|f_|ar_|dpr_|e_|so_|eo_|sp_|br_|vc_|ac_)/.test(firstSeg)) {
+        const directUrl = `${parts[0]}/video/upload/${rest.slice(slashIdx + 1)}`;
+        return directUrl.replace(/\.m3u8(\?.*)?$/i, '.mp4$1');
+    }
+    return '';
+}
+
 function getEpisodeCardVideoUrl(episode) {
     return getCleanMediaUrl(
+        episode?.originalMediaUrl ||
+        episode?.mediaUrl ||
+        episode?.videoUrl ||
         episode?.hls240Url ||
         episode?.lowResUrl ||
-        episode?.videoUrl ||
-        episode?.mediaUrl ||
         episode?.hlsUrl ||
         episode?.fileUrl ||
         episode?.streamUrl ||
@@ -282,20 +314,22 @@ function getEpisodeCardVideoUrl(episode) {
 
 function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
     if (!episode) return [];
-    const prioritized = mode === 'ultra'
+    const rawList = mode === 'ultra'
         ? [
             episode.hls240Url,
             episode.lowResUrl,
             episode.videoUrl,
             episode.mediaUrl,
+            episode.originalMediaUrl,
             episode.hlsUrl,
             episode.fileUrl,
             episode.streamUrl
         ]
         : [
             episode.hlsUrl,
-            episode.videoUrl,
+            episode.originalMediaUrl,
             episode.mediaUrl,
+            episode.videoUrl,
             episode.hls240Url,
             episode.lowResUrl,
             episode.fileUrl,
@@ -304,13 +338,20 @@ function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
 
     const seen = new Set();
     const candidates = [];
-    for (const raw of prioritized) {
-        const clean = getCleanMediaUrl(raw);
+    const addCandidate = (url) => {
+        const clean = getCleanMediaUrl(url);
         if (clean && !seen.has(clean)) {
             seen.add(clean);
             candidates.push(clean);
         }
+    };
+
+    for (const raw of rawList) {
+        addCandidate(raw);
+        const untransformed = stripCloudinaryVideoTransform(raw);
+        if (untransformed) addCandidate(untransformed);
     }
+
     return candidates;
 }
 
@@ -698,6 +739,14 @@ function extractSeriesListFromPayload(result) {
     return [];
 }
 
+function matchesDiscoverFilters(series, filters = {}) {
+    if (!series || typeof series !== 'object') return false;
+    if (filters.genre && String(series.genre || '').toLowerCase() !== filters.genre.toLowerCase()) return false;
+    if (filters.culturalCategory && String(series.culturalCategory || '').toLowerCase() !== filters.culturalCategory.toLowerCase()) return false;
+    if (filters.language && String(series.language || '').toLowerCase() !== filters.language.toLowerCase()) return false;
+    return true;
+}
+
 function deriveSeriesFromEpisodes(episodes = [], filters = {}) {
     const seen = new Set();
     const derived = [];
@@ -706,9 +755,7 @@ function deriveSeriesFromEpisodes(episodes = [], filters = {}) {
         if (!s || typeof s !== 'object' || !s._id) continue;
         const id = String(s._id);
         if (seen.has(id)) continue;
-        if (filters.genre && String(s.genre || '').toLowerCase() !== filters.genre.toLowerCase()) continue;
-        if (filters.culturalCategory && String(s.culturalCategory || '').toLowerCase() !== filters.culturalCategory.toLowerCase()) continue;
-        if (filters.language && String(s.language || '').toLowerCase() !== filters.language.toLowerCase()) continue;
+        if (!matchesDiscoverFilters(s, filters)) continue;
         seen.add(id);
         derived.push(s);
     }
@@ -728,8 +775,9 @@ async function loadDiscover() {
         const culturalCategory = $('#cultural-filter')?.value || '';
         const language = $('#language-filter')?.value || '';
         const sort = $('#sort-filter')?.value || 'trending';
+        const activeFilters = { genre, culturalCategory, language };
 
-        const params = new URLSearchParams({ page: 1, limit: 12, sort });
+        const params = new URLSearchParams({ page: 1, limit: 20, sort });
         if (genre) params.set('genre', genre);
         if (culturalCategory) params.set('culturalCategory', culturalCategory);
         if (language) params.set('language', language);
@@ -746,7 +794,20 @@ async function loadDiscover() {
             const sourceEpisodes = state.feedEpisodes.length > 0
                 ? state.feedEpisodes
                 : ((await api('/episodes/feed?sort=trending&limit=20', { skipCache: true }).catch(() => ({})))?.episodes || []);
-            seriesList = deriveSeriesFromEpisodes(sourceEpisodes, { genre, culturalCategory, language });
+            seriesList = deriveSeriesFromEpisodes(sourceEpisodes, activeFilters);
+        }
+
+        if (seriesList.length === 0 && state.user) {
+            let ownSeries = Array.isArray(state.creatorSeries) ? state.creatorSeries : [];
+            if (ownSeries.length === 0) {
+                const creatorProfile = await api('/creators/me/profile', { skipCache: true }).catch(() => null);
+                if (creatorProfile?._id) {
+                    const ownRes = await api(`/creators/${encodeURIComponent(creatorProfile._id)}/series?limit=20`, { skipCache: true }).catch(() => ({}));
+                    ownSeries = extractSeriesListFromPayload(ownRes);
+                    state.creatorSeries = ownSeries;
+                }
+            }
+            seriesList = ownSeries.filter(s => matchesDiscoverFilters(s, activeFilters));
         }
 
         state.series = seriesList;
@@ -933,6 +994,7 @@ function updateFeedPlayTriggerState(videoEl, isPlaying) {
 
 function safePlay(videoEl) {
     if (!videoEl) return;
+    videoEl.dataset.afUserInitiated = '1';
     const playPromise = videoEl.play();
     if (playPromise !== undefined) {
         playPromise.then(() => {
@@ -997,7 +1059,8 @@ function detachVideoSource(videoEl) {
 function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0, autoPlayAfterLoad = false) {
     if (!videoEl || !Array.isArray(candidates) || candidates.length === 0) return;
 
-    const mode = window.dataController?.getMode?.() || 'ultra';
+    const dc = getDC();
+    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
     const canPlayNativeHls = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
     const canPlayHlsJs = Boolean(window.Hls && window.Hls.isSupported());
 
@@ -1020,6 +1083,7 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
 
     const actualMediaUrl = candidates[idx];
     videoEl.dataset.loaded = 'true';
+    videoEl.dataset.allowMetadata = '1';
     videoEl.dataset.candidateIndex = String(idx);
     videoEl.preload = 'metadata';
 
@@ -1048,8 +1112,8 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
             const hls = new window.Hls({
                 capLevelToPlayerSize: true,
                 startLevel: mode === 'ultra' ? 0 : -1,
-                maxBufferLength: mode === 'ultra' ? 4 : 8,
-                maxMaxBufferLength: mode === 'ultra' ? 8 : 16,
+                maxBufferLength: mode === 'ultra' ? 6 : 12,
+                maxMaxBufferLength: mode === 'ultra' ? 12 : 24,
                 backBufferLength: 0
             });
             hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
@@ -1070,13 +1134,13 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
                     tryNextCandidate();
                 }
             });
-            window.dataController?.configureHls?.(hls);
             hls.loadSource(actualMediaUrl);
             hls.attachMedia(videoEl);
             videoEl._hls = hls;
         }
     } else {
         videoEl.src = actualMediaUrl;
+        videoEl.load();
     }
 
     if (episode) {
@@ -1090,12 +1154,16 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
 
 async function attachVideoSource(videoEl, episode = null, autoPlayAfterLoad = false) {
     if (!videoEl || videoEl.dataset.loaded === 'true') return;
-    const mode = window.dataController?.getMode?.() || 'ultra';
+    const dc = getDC();
+    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
     let targetEpisode = episode || videoEl._episodeData || null;
     let candidates = getEpisodeCandidateMediaUrls(targetEpisode, mode);
 
     if (candidates.length === 0 && videoEl.dataset.mediaUrl) {
-        candidates = [getCleanMediaUrl(videoEl.dataset.mediaUrl)];
+        const cleanDataUrl = getCleanMediaUrl(videoEl.dataset.mediaUrl);
+        if (cleanDataUrl) candidates.push(cleanDataUrl);
+        const untransformed = stripCloudinaryVideoTransform(videoEl.dataset.mediaUrl);
+        if (untransformed && !candidates.includes(untransformed)) candidates.push(untransformed);
     }
 
     if (candidates.length === 0 && targetEpisode?._id) {
@@ -1169,7 +1237,7 @@ async function openDefaultFeed() {
     if (isFetchingFeed) return;
     isFetchingFeed = true;
     try {
-        const feedData = await api('/episodes/feed?sort=trending&limit=8') || {};
+        const feedData = await api('/episodes/feed?sort=trending&limit=8', { skipCache: true }) || {};
         const feedContainer = $('#tiktok-feed');
         if (feedData.episodes && feedData.episodes.length > 0) {
             await openEpisode(feedData.episodes[0]._id, feedData.episodes);
@@ -1282,7 +1350,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
         feedObserver.disconnect();
         feedContainer.innerHTML = '<div class="feed-loading"></div>';
 
-        const rawEp = await api(`/episodes/${id}`).catch(() => null);
+        const rawEp = await api(`/episodes/${id}`, { skipCache: true }).catch(() => null);
         if (requestId !== activeFeedRequestId) return;
 
         const currentEp = rawEp?.episode || rawEp || {};
@@ -1301,8 +1369,8 @@ async function openEpisode(id, preloadedEpisodes = null) {
             episodes = [currentEp, ...filtered];
         } else {
             const [seriesRes, feedRes] = await Promise.all([
-                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=20`).catch(() => ({})) : Promise.resolve({}),
-                api('/episodes/feed?sort=trending&limit=8').catch(() => ({}))
+                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=20`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
+                api('/episodes/feed?sort=trending&limit=8', { skipCache: true }).catch(() => ({}))
             ]);
             if (requestId !== activeFeedRequestId) return;
 
@@ -1414,7 +1482,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
             );
 
             cardEl.innerHTML = `
-                <video preload="none" poster="${esc(posterUrl)}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
+                <video preload="metadata" data-allow-metadata="1" poster="${esc(posterUrl)}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
                 <button type="button" class="feed-play-trigger" aria-label="Play episode video" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:68px; height:68px; border-radius:50%; background:rgba(15,15,18,0.78); border:2px solid #ffd24c; color:#ffd24c; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:25; box-shadow:0 8px 28px rgba(0,0,0,0.65);">
                     <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
                 </button>
@@ -1457,7 +1525,6 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const playTriggerBtn = cardEl.querySelector('.feed-play-trigger');
             videoEl.dataset.mediaUrl = actualMediaUrl;
             videoEl._episodeData = episode;
-            videoEl.preload = 'none';
 
             const triggerPlayback = async () => {
                 if (currentlyPlaying && currentlyPlaying !== videoEl) {
