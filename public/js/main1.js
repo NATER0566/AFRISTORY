@@ -1,4 +1,58 @@
 /* ============================================================================ */
+/* ULTRA LOW-DATA CORE BRIDGE HELPERS */
+/* ============================================================================ */
+function getDataController() {
+    return window.AfriStoryDataController || null;
+}
+
+function getRequestManager() {
+    return window.AfriStoryRequestManager || null;
+}
+
+function getCacheManager() {
+    return window.AfriStoryCacheManager || null;
+}
+
+function getOptimizedAssetUrl(rawUrl, options = {}) {
+    if (!rawUrl) return '';
+    const dc = getDataController();
+    if (dc && typeof dc.getOptimizedImageUrl === 'function') {
+        return dc.getOptimizedImageUrl(rawUrl, options);
+    }
+    return typeof image === 'function' ? image(rawUrl) : rawUrl;
+}
+
+function applyLowDataMediaGuard(container) {
+    if (!container) return;
+    const dc = getDataController();
+    if (dc && typeof dc.guardMediaElement === 'function') {
+        dc.guardMediaElement(container);
+    }
+}
+
+function invalidateContentCaches(prefixes = ['series', 'episodes', 'discover', 'trending', 'creator']) {
+    const cm = getCacheManager();
+    if (!cm) return;
+    prefixes.forEach((prefix) => {
+        if (typeof cm.invalidateByPrefix === 'function') {
+            cm.invalidateByPrefix(prefix).catch(() => {});
+        }
+    });
+}
+
+function syncServiceWorkerDataMode() {
+    try {
+        const mode = getDataController()?.getMode?.() || 'ultra-saver';
+        if (navigator.serviceWorker?.controller) {
+            navigator.serviceWorker.controller.postMessage({
+                type: 'SET_DATA_MODE',
+                mode
+            });
+        }
+    } catch (e) {}
+}
+
+/* ============================================================================ */
 /* PAYOUT SETUP STATUS & VERIFICATION BADGE SYNC */
 /* ============================================================================ */
 function hasVerifiedPayoutDetails(source = null) {
@@ -83,6 +137,8 @@ window.dismissCreatorWelcomeCard = function dismissCreatorWelcomeCard(storageKey
     document.getElementById('creator-welcome-screen')?.remove();
 };
 
+let payoutCheckInFlight = null;
+
 async function loadCreator(preferredSeriesId = null) {
     try {
         const dashboard = $('#creator-dashboard');
@@ -120,10 +176,15 @@ async function loadCreator(preferredSeriesId = null) {
             dashboard.classList.remove('hidden');
             state.profile = null;
 
-            if (!syncPayoutStatusBadge(creator)) {
-                api('/creators/me/payout').then(payoutRes => {
-                    if (payoutRes) syncPayoutStatusBadge(payoutRes.payout || payoutRes);
-                }).catch(() => {});
+            if (!syncPayoutStatusBadge(creator) && !payoutCheckInFlight) {
+                payoutCheckInFlight = api('/creators/me/payout')
+                    .then(payoutRes => {
+                        if (payoutRes) syncPayoutStatusBadge(payoutRes.payout || payoutRes);
+                    })
+                    .catch(() => {})
+                    .finally(() => {
+                        payoutCheckInFlight = null;
+                    });
             }
 
             let hasSeenWelcome = false;
@@ -156,7 +217,8 @@ async function loadCreator(preferredSeriesId = null) {
                 document.getElementById('creator-welcome-screen')?.remove();
             }
 
-            const series = await api(`/creators/${creator._id}/series?limit=100`) || {};
+            // Ultra Low-Data: Cap studio series fetch to 20 lightweight items
+            const series = await api(`/creators/${creator._id}/series?limit=20`) || {};
             const seriesList = series.series || [];
             state.creatorSeries = seriesList;
 
@@ -179,6 +241,7 @@ async function loadCreator(preferredSeriesId = null) {
             if (seriesGrid) {
                 seriesGrid.innerHTML = seriesList.map(item => card(item, { showCreatorControls: true })).join('') || '<p>Create your first series.</p>';
                 initializeSeriesCoverImages(seriesGrid);
+                applyLowDataMediaGuard(seriesGrid);
             }
 
             syncUploadSeriesDropdown(seriesList, preferredSeriesId);
@@ -258,9 +321,15 @@ function getLocalVideoMetadata(file) {
         if (!file || !file.type?.startsWith('video/')) return resolve({ duration: 0, width: 0, height: 0 });
         const tempVideo = document.createElement('video');
         tempVideo.preload = 'metadata';
+        tempVideo.muted = true;
         const objectUrl = URL.createObjectURL(file);
         const cleanup = () => {
-            try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+            try {
+                tempVideo.pause();
+                tempVideo.removeAttribute('src');
+                tempVideo.load();
+                URL.revokeObjectURL(objectUrl);
+            } catch (e) {}
             tempVideo.remove();
         };
         tempVideo.onloadedmetadata = () => {
@@ -602,6 +671,7 @@ async function uploadAsset(path, file, onProgress = null) {
 async function syncAfterContentMutation({ seriesId = null } = {}) {
     discoverLoaded = false;
     state.feedEpisodes = [];
+    invalidateContentCaches(['series', 'episodes', 'discover', 'trending', 'creator']);
 
     const tasks = [
         loadCreator(seriesId || null),
@@ -916,14 +986,36 @@ async function showSubscriptionPlans() {
     }
 }
 
+let watchHistoryCache = { data: null, fetchedAt: 0, promise: null };
+
+async function fetchWatchHistoryCompact(force = false) {
+    const now = Date.now();
+    if (!force && watchHistoryCache.data && (now - watchHistoryCache.fetchedAt) < 15000) {
+        return watchHistoryCache.data;
+    }
+    if (watchHistoryCache.promise) {
+        return watchHistoryCache.promise;
+    }
+    watchHistoryCache.promise = api('/users/history/watch?limit=20')
+        .then(result => {
+            const list = result?.history || result?.data || result || [];
+            watchHistoryCache = { data: Array.isArray(list) ? list : [], fetchedAt: Date.now(), promise: null };
+            return watchHistoryCache.data;
+        })
+        .catch(err => {
+            watchHistoryCache.promise = null;
+            throw err;
+        });
+    return watchHistoryCache.promise;
+}
+
 async function loadHistory() {
     try {
-        const result = await api('/users/history/watch?limit=50') || {};
-        const list = result.history || result.data || result || [];
-
+        const list = await fetchWatchHistoryCompact();
         const listEl = $('#history-list');
         if (listEl) {
             listEl.innerHTML = list.filter(item => item.episodeId).map(item => watchProgressRow(item, 'history-row')).join('') || '<p>Your watched episodes will appear here.</p>';
+            applyLowDataMediaGuard(listEl);
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -932,12 +1024,11 @@ async function loadHistory() {
 
 async function loadContinue() {
     try {
-        const result = await api('/users/history/watch?limit=50') || {};
-        const list = result.history || result.data || result || [];
-
+        const list = await fetchWatchHistoryCompact();
         const listEl = $('#continue-list');
         if (listEl) {
             listEl.innerHTML = list.filter(item => item.episodeId && !watchProgressForItem(item).completed).map(item => watchProgressRow(item, 'history-row')).join('') || '<p>Nothing to continue yet.</p>';
+            applyLowDataMediaGuard(listEl);
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -995,13 +1086,17 @@ function renderProfile(profile) {
 
     const avatarEl = $('#profile-avatar');
     if (avatarEl) {
-        avatarEl.innerHTML = avatar ? `<img src="${image(avatar)}" alt="">` : esc((details.displayName || user.username || 'A')[0].toUpperCase());
+        const optimizedAvatar = avatar ? getOptimizedAssetUrl(avatar, { width: 160 }) : '';
+        avatarEl.innerHTML = optimizedAvatar
+            ? `<img src="${optimizedAvatar}" alt="" loading="lazy" decoding="async">`
+            : esc((details.displayName || user.username || 'A')[0].toUpperCase());
     }
 
     const coverEl = $('#profile-cover');
     if (coverEl) {
         if (details.coverUrl) {
-            coverEl.style.backgroundImage = `linear-gradient(120deg,#111b,#1118),url('${image(details.coverUrl)}')`;
+            const optimizedCover = getOptimizedAssetUrl(details.coverUrl, { width: 720 });
+            coverEl.style.backgroundImage = `linear-gradient(120deg,#111b,#1118),url('${optimizedCover}')`;
         } else {
             coverEl.style.backgroundImage = '';
         }
@@ -1024,21 +1119,25 @@ function renderProfile(profile) {
     const recentEl = $('#profile-recent');
     if (recentEl) {
         recentEl.innerHTML = historyItems.slice(0, 4).filter(i => i.episodeId).map(item => watchProgressRow(item)).join('') || '<p class="muted">No recently watched episodes yet.</p>';
+        applyLowDataMediaGuard(recentEl);
     }
 
     const savedEl = $('#profile-saved');
     if (savedEl) {
         savedEl.innerHTML = favoriteItems.slice(0, 4).map(s => card(s)).join('') || '<p class="muted">No saved series yet.</p>';
+        applyLowDataMediaGuard(savedEl);
     }
 
     const watchlistEl = $('#profile-watchlist');
     if (watchlistEl) {
         watchlistEl.innerHTML = favoriteItems.map(s => card(s)).join('') || '<p class="muted">Save series from Discover or Watch to build your watchlist.</p>';
+        applyLowDataMediaGuard(watchlistEl);
     }
 
     const historyEl = $('#profile-history');
     if (historyEl) {
         historyEl.innerHTML = historyItems.filter(i => i.episodeId).map(item => watchProgressRow(item)).join('') || '<p class="muted">Your watch history will appear here.</p>';
+        applyLowDataMediaGuard(historyEl);
     }
 
     const libraryEl = $('#profile-library');
@@ -1100,10 +1199,22 @@ async function openCreatorProfile(creatorId) {
         const nameEl = $('#profile-display-name');
         if (nameEl) nameEl.textContent = 'Loading creator...';
 
-        const [creatorRes, seriesRes] = await Promise.all([
-            api(`/creators/${encodeURIComponent(creatorId)}`).catch(() => null),
-            api(`/creators/${encodeURIComponent(creatorId)}/series?limit=50`).catch(() => ({}))
-        ]);
+        const cm = getCacheManager();
+        const cacheKey = `creator:public:${creatorId}`;
+        let cachedBundle = cm ? await cm.get(cacheKey).catch(() => null) : null;
+
+        let creatorRes = cachedBundle?.creatorRes || null;
+        let seriesRes = cachedBundle?.seriesRes || null;
+
+        if (!creatorRes || !seriesRes) {
+            [creatorRes, seriesRes] = await Promise.all([
+                api(`/creators/${encodeURIComponent(creatorId)}`).catch(() => null),
+                api(`/creators/${encodeURIComponent(creatorId)}/series?limit=20`).catch(() => ({}))
+            ]);
+            if (cm && (creatorRes || seriesRes)) {
+                cm.set(cacheKey, { creatorRes, seriesRes }, { ttlMs: 120000 }).catch(() => {});
+            }
+        }
 
         const feedEpMatch = state.feedEpisodes.find(ep => String(ep.seriesId?.creatorId?._id) === String(creatorId));
         const fallbackCreator = feedEpMatch?.seriesId?.creatorId || {};
@@ -1129,15 +1240,17 @@ async function openCreatorProfile(creatorId) {
 
         const avatarEl = $('#profile-avatar');
         if (avatarEl) {
-            avatarEl.innerHTML = avatar
-                ? `<img src="${image(avatar)}" alt="${esc(brandName)}">`
+            const optimizedAvatar = avatar ? getOptimizedAssetUrl(avatar, { width: 160 }) : '';
+            avatarEl.innerHTML = optimizedAvatar
+                ? `<img src="${optimizedAvatar}" alt="${esc(brandName)}" loading="lazy" decoding="async">`
                 : esc(brandName.charAt(0).toUpperCase());
         }
 
         const coverEl = $('#profile-cover');
         if (coverEl) {
-            coverEl.style.backgroundImage = cover
-                ? `linear-gradient(120deg,#111b,#1118),url('${image(cover)}')`
+            const optimizedCover = cover ? getOptimizedAssetUrl(cover, { width: 720 }) : '';
+            coverEl.style.backgroundImage = optimizedCover
+                ? `linear-gradient(120deg,#111b,#1118),url('${optimizedCover}')`
                 : '';
         }
 
@@ -1174,6 +1287,7 @@ async function openCreatorProfile(creatorId) {
             savedEl.innerHTML = creatorSeries.length > 0
                 ? creatorSeries.map(s => card(s)).join('')
                 : '<p class="muted">No published series from this creator yet.</p>';
+            applyLowDataMediaGuard(savedEl);
         }
 
         const recentEl = $('#profile-recent');
@@ -1189,6 +1303,7 @@ async function openCreatorProfile(creatorId) {
         const watchlistEl = $('#profile-watchlist');
         if (watchlistEl) {
             watchlistEl.innerHTML = creatorSeries.map(s => card(s)).join('') || '<p class="muted">No series available.</p>';
+            applyLowDataMediaGuard(watchlistEl);
         }
 
         const aboutEl = $('#profile-about');
@@ -1221,6 +1336,12 @@ async function loadProfile(refresh = false) {
             if (label) label.textContent = labels[index];
         });
 
+        const cm = getCacheManager();
+        if (!state.profile && !refresh && cm) {
+            const cachedProfile = await cm.get('user:me:profile').catch(() => null);
+            if (cachedProfile) state.profile = cachedProfile;
+        }
+
         if (!state.profile && !refresh) setSection('profile');
         if (state.profile && !refresh) {
             renderProfile(state.profile);
@@ -1231,6 +1352,7 @@ async function loadProfile(refresh = false) {
         const profile = await api('/users/me/profile');
         if (profile) {
             state.profile = profile;
+            if (cm) cm.set('user:me:profile', profile, { ttlMs: 120000 }).catch(() => {});
             renderProfile(profile);
             setSection('profile');
         }
@@ -1291,6 +1413,7 @@ function openProfileEditor() {
 /* NOTIFICATIONS, BADGE RECONCILIATION & DELETION SYNC */
 /* ============================================================================ */
 const DELETED_NOTIF_STORAGE_KEY = 'afrostory_deleted_notifications';
+let lastReconciledServerUnread = null;
 
 function getDeletedNotificationIds() {
     try {
@@ -1401,7 +1524,8 @@ async function clearAllNotifications() {
 async function loadNotifications() {
     try {
         ensureNotificationClearAllButton();
-        const result = await api('/notifications/me?limit=50') || {};
+        // Ultra Low-Data: Cap notifications payload to 20 items
+        const result = await api('/notifications/me?limit=20') || {};
         const deletedIds = getDeletedNotificationIds();
         const rawList = Array.isArray(result.notifications) ? result.notifications : [];
         const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id)));
@@ -1429,16 +1553,22 @@ async function refreshNotificationBadge() {
         const serverUnread = Math.max(0, Number(result.unreadCount ?? result.count ?? result.unread ?? 0) || 0);
         const deletedIds = getDeletedNotificationIds();
 
-        if (serverUnread > 0 && deletedIds.size > 0) {
-            const listRes = await api('/notifications/me?limit=50').catch(() => null);
+        // Ultra Low-Data: Only reconcile full list when serverUnread actually changes
+        if (serverUnread > 0 && deletedIds.size > 0 && lastReconciledServerUnread !== serverUnread) {
+            lastReconciledServerUnread = serverUnread;
+            const listRes = await api('/notifications/me?limit=20').catch(() => null);
             if (listRes && Array.isArray(listRes.notifications)) {
                 const realUnread = listRes.notifications.filter(n => n && !n.read && !deletedIds.has(String(n._id))).length;
                 setNotificationBadgeCount(realUnread);
                 return;
             }
+        } else if (serverUnread === 0) {
+            lastReconciledServerUnread = 0;
         }
 
-        setNotificationBadgeCount(serverUnread);
+        if (deletedIds.size === 0 || serverUnread === 0) {
+            setNotificationBadgeCount(serverUnread);
+        }
     } catch {}
 }
 
@@ -1506,6 +1636,7 @@ async function saveProfile(event) {
             const editPanel = $('#profile-edit-panel');
             if (editPanel) editPanel.classList.add('hidden');
             form.reset();
+            invalidateContentCaches(['user:me']);
             await loadProfile(true);
             toast('Profile updated successfully!', 'success');
         }
@@ -1527,13 +1658,15 @@ async function searchLibrary(event) {
     try {
         const resEl = $('#search-results');
         if (resEl) resEl.innerHTML = '<p>Searching...</p>';
-        const result = await api(`/search/global?q=${encodeURIComponent(query)}&limit=50`) || {};
+        // Ultra Low-Data: Cap global search results to 20 items
+        const result = await api(`/search/global?q=${encodeURIComponent(query)}&limit=20`) || {};
         const seriesHtml = (result.series?.data || []).map(s => card(s)).join('');
         const episodesHtml = (result.episodes?.data || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('');
         if (resEl) {
             clearEpisodeCardPreviews();
             resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
             initializeSeriesCoverImages(resEl);
+            applyLowDataMediaGuard(resEl);
             observeEpisodeCardPreviews(resEl, false);
         }
     } catch (error) {
@@ -1543,12 +1676,13 @@ async function searchLibrary(event) {
 
 async function loadTrending() {
     try {
-        const result = await api('/search/trending') || {};
+        const result = await api('/search/trending?limit=20') || {};
         const listEl = $('#trending-list');
         if (listEl) {
             clearEpisodeCardPreviews();
             listEl.innerHTML = (result.trending || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
             initializeSeriesCoverImages(listEl);
+            applyLowDataMediaGuard(listEl);
             observeEpisodeCardPreviews(listEl, false);
         }
     } catch (error) {
@@ -1558,12 +1692,13 @@ async function loadTrending() {
 
 async function loadFavorites() {
     try {
-        const result = await api('/favorites') || {};
+        const result = await api('/favorites?limit=20') || {};
         const list = result.favorites || result.data || result || [];
         const favEl = $('#favorites-list');
         if (favEl) {
             favEl.innerHTML = list.map(s => card(s)).join('') || '<p>Save stories from the player to build your library.</p>';
             initializeSeriesCoverImages(favEl);
+            applyLowDataMediaGuard(favEl);
         }
     } catch (error) {
         toast(error.message, 'error');
@@ -1576,6 +1711,7 @@ async function toggleFavorite() {
         const result = await api(`/favorites/${state.currentSeries._id}/toggle`, { method: 'POST' });
         if (result) {
             toast(result.saved ? 'Added to favorites' : 'Removed from favorites', 'success');
+            invalidateContentCaches(['user:me', 'favorites']);
             loadFavorites().catch(() => {});
         }
     } catch (error) {
@@ -1661,6 +1797,7 @@ document.addEventListener('click', async event => {
                     const res = await api(`/creators/${encodeURIComponent(cId)}/follow`, { method: 'POST' });
                     toast(res?.alreadyFollowing ? 'You already follow this creator' : 'Following creator!', 'success');
                     toggleCreatorFollowBtn.textContent = 'Following ✓';
+                    invalidateContentCaches([`creator:public:${cId}`]);
                     state.feedEpisodes.forEach(ep => {
                         if (String(ep.seriesId?.creatorId?._id) === String(cId)) ep.isFollowing = true;
                     });
@@ -1690,6 +1827,7 @@ document.addEventListener('click', async event => {
             const sId = toggleCompleteBtn.dataset.seriesId;
             const isComp = toggleCompleteBtn.dataset.completed === 'true';
             await toggleSeriesCompletion(sId, isComp);
+            invalidateContentCaches(['series', 'discover']);
             return;
         }
 
@@ -1817,6 +1955,7 @@ document.addEventListener('click', async event => {
                     });
                     const nextFollowing = Boolean(res?.isFollowing ?? !isFollowing);
                     toast(nextFollowing ? 'Following creator!' : 'Unfollowed creator', 'success');
+                    invalidateContentCaches([`creator:public:${creatorId}`]);
 
                     state.feedEpisodes.forEach(ep => {
                         if (String(ep.seriesId?.creatorId?._id) === String(creatorId)) {
@@ -1891,7 +2030,10 @@ document.addEventListener('click', async event => {
 
         if (event.target.closest('[data-action="back-to-discover"]')) loadDiscover();
         if (event.target.closest('[data-action="unlock-current"]')) unlockEpisode();
-        if (event.target.closest('[data-action="refresh-discover"]')) loadDiscover();
+        if (event.target.closest('[data-action="refresh-discover"]')) {
+            invalidateContentCaches(['discover', 'series']);
+            loadDiscover();
+        }
         if (event.target.closest('[data-action="refresh-creator-status"]')) loadCreator();
         if (event.target.closest('[data-action="buy-coins"]')) showPackages();
         if (event.target.closest('[data-action="buy-pass"]')) showSubscriptionPlans();
@@ -1936,6 +2078,7 @@ document.addEventListener('click', async event => {
                 localStorage.removeItem('token');
                 localStorage.removeItem('authToken');
                 localStorage.removeItem('afristory_token');
+                await getCacheManager()?.clearAll?.().catch(() => {});
                 await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
             } catch (err) {
                 console.warn('Logout request failed silently');
@@ -2176,6 +2319,7 @@ async function handleRewardedAdComplete(event) {
 
                 unlockFeedEpisodeInDOM(episodeId);
                 showEpisodeUnlockFeedback(unlockResult, 0, 'AD');
+                invalidateContentCaches(['episodes', 'user:me']);
                 Promise.all([loadWallet(), refreshNotificationBadge()]).catch(() => {});
             } catch (error) {
                 toast('Ad verification failed. You must watch the full ad to unlock.', 'error');
@@ -2347,13 +2491,24 @@ if (commentForm) {
 }
 
 /* ============================================================================ */
-/* EVENT-DRIVEN & BACKGROUND SYNCHRONIZATION ENGINE */
+/* EVENT-DRIVEN & ADAPTIVE VISIBILITY-AWARE SYNCHRONIZATION ENGINE */
 /* ============================================================================ */
 let isSyncingLiveState = false;
+let lastSyncCompletedAt = 0;
 
-async function syncLiveAppState() {
+function getAdaptiveSyncIntervalMs() {
+    const mode = getDataController()?.getMode?.() || 'ultra-saver';
+    if (mode === 'high') return 30000;
+    if (mode === 'balanced') return 45000;
+    return 90000;
+}
+
+async function syncLiveAppState({ force = false } = {}) {
     if (isSyncingLiveState || !state.user || document.visibilityState !== 'visible') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    const now = Date.now();
+    if (!force && (now - lastSyncCompletedAt) < 8000) return;
 
     await reconcilePendingPaystackPayment();
 
@@ -2380,25 +2535,52 @@ async function syncLiveAppState() {
         } else if (activeSection === 'continue') {
             await loadContinue();
         }
+        lastSyncCompletedAt = Date.now();
     } catch (e) {
     } finally {
         isSyncingLiveState = false;
     }
 }
 
-setInterval(syncLiveAppState, 25000);
+let liveSyncTimerId = null;
 
-window.addEventListener('focus', syncLiveAppState);
+function scheduleAdaptiveLiveSync() {
+    if (liveSyncTimerId) {
+        clearTimeout(liveSyncTimerId);
+        liveSyncTimerId = null;
+    }
+    if (document.visibilityState !== 'visible') return;
+    liveSyncTimerId = setTimeout(async () => {
+        await syncLiveAppState();
+        scheduleAdaptiveLiveSync();
+    }, getAdaptiveSyncIntervalMs());
+}
+
+scheduleAdaptiveLiveSync();
+
+window.addEventListener('afristory:data-mode-changed', () => {
+    syncServiceWorkerDataMode();
+    scheduleAdaptiveLiveSync();
+});
+
+window.addEventListener('focus', () => syncLiveAppState({ force: false }));
 window.addEventListener('pageshow', () => {
     reconcilePendingPaystackPayment();
 });
-window.addEventListener('online', syncLiveAppState);
-window.addEventListener('afristory:sync-requested', syncLiveAppState);
-window.addEventListener('afrostory:sync-requested', syncLiveAppState);
+window.addEventListener('online', () => {
+    syncLiveAppState({ force: true });
+    scheduleAdaptiveLiveSync();
+});
+window.addEventListener('afristory:sync-requested', () => syncLiveAppState({ force: true }));
+window.addEventListener('afrostory:sync-requested', () => syncLiveAppState({ force: true }));
 
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-        syncLiveAppState();
+        syncLiveAppState({ force: false });
+        scheduleAdaptiveLiveSync();
+    } else if (liveSyncTimerId) {
+        clearTimeout(liveSyncTimerId);
+        liveSyncTimerId = null;
     }
 });
 
@@ -2423,8 +2605,24 @@ window.addEventListener('webpushr_subscriber_id', function (e) {
     }
 });
 
+async function registerAfriStoryServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        if (reg.active) {
+            syncServiceWorkerDataMode();
+        }
+        navigator.serviceWorker.addEventListener('controllerchange', syncServiceWorkerDataMode);
+    } catch (e) {}
+}
+
 async function boot() {
     try {
+        getDataController()?.init?.();
+        window.AfriStoryDataMonitor?.init?.();
+        applyLowDataMediaGuard(document.body);
+        registerAfriStoryServiceWorker();
+
         state.user = await api('/auth/me').catch(() => null);
         renderHeaderUser(state.user);
         applyAdminVisibility();
@@ -2464,10 +2662,11 @@ async function boot() {
             await loadDiscover().catch(e => console.warn(e));
         }
 
+        // Ultra Low-Data: Load only badge + wallet on boot; defer rewards until Rewards section opens
         Promise.allSettled([
             refreshNotificationBadge(),
             state.user ? loadWallet() : Promise.resolve(),
-            state.user ? loadRewards() : Promise.resolve()
+            initialSection === 'rewards' && state.user ? loadRewards() : Promise.resolve()
         ]);
 
         if (state.user && extractPaystackReturnReference().reference) {
@@ -2488,4 +2687,3 @@ async function boot() {
         setSection((location.hash.slice(1).split('?')[0]) || 'discover');
     }
 })();
-
