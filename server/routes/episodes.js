@@ -14,9 +14,14 @@ import { sendSuccess, sendError } from '../utils/response.js';
 import { formatDecimal } from '../utils/helpers.js';
 import { getWalletCoinBalances } from '../utils/walletBalance.js';
 import { createNotification } from '../utils/notificationService.js';
+import { buildProfileImageUrls } from '../services/image-optimization.js';
+
+const EPISODE_FEED_FIELDS =
+  '_id seriesId episodeNumber title description mediaUrl thumbnailUrl hookStart genre culturalCategory language tags duration isFree coinCost adUnlockable isPublished totalViews uniqueViewers likeCount likes rating ratingCount createdAt';
 
 const deepSeriesPopulate = {
   path: 'seriesId',
+  select: '_id title coverImage status isCompleted completed creatorId',
   populate: {
     path: 'creatorId',
     select: 'brandName profileImage userId',
@@ -35,6 +40,40 @@ function extractHookStart(episode, explicitHookStart = undefined) {
   const rawUrl = episode?.mediaUrl || '';
   const match = String(rawUrl).match(/#t=(\d+(?:\.\d+)?)/i);
   return match ? Math.floor(Number(match[1]) || 0) : 0;
+}
+
+function optimizeImageForProfile(url, dataProfile = 'ultra', variant = 'card') {
+  if (!url || typeof url !== 'string' || !url.includes('res.cloudinary.com')) return url;
+  const set = buildProfileImageUrls(url, dataProfile);
+  return set[variant] || set.card || url;
+}
+
+function buildAdaptiveVideoDelivery(rawMediaUrl, dataProfile = 'ultra') {
+  const cleanUrl = String(rawMediaUrl || '').split('#')[0];
+  if (!cleanUrl || !cleanUrl.includes('res.cloudinary.com') || !cleanUrl.includes('/video/upload/')) {
+    return {
+      hlsUrl: /\.m3u8(\?|$)/i.test(cleanUrl) ? cleanUrl : '',
+      profileStreamUrl: cleanUrl,
+      previewUrl240: cleanUrl,
+    };
+  }
+
+  const [prefix, suffix] = cleanUrl.split('/video/upload/');
+  const cleanSuffix = suffix.replace(/^(c_[^/]+,)?(h_\d+,)?(br_[^/]+,)?(q_[^/]+,)?(f_[^/]+)?\/?/, '');
+  const noExt = cleanSuffix.replace(/\.[a-z0-9]+(\?.*)?$/i, '');
+
+  const profileTransform =
+    dataProfile === 'high'
+      ? 'c_limit,h_720,br_1300k,q_auto,f_mp4'
+      : dataProfile === 'balanced'
+        ? 'c_limit,h_480,br_750k,q_auto:good,f_mp4'
+        : 'c_limit,h_240,br_250k,q_auto:eco,f_mp4';
+
+  return {
+    hlsUrl: `${prefix}/video/upload/sp_auto/${noExt}.m3u8`,
+    profileStreamUrl: `${prefix}/video/upload/${profileTransform}/${noExt}.mp4`,
+    previewUrl240: `${prefix}/video/upload/c_limit,h_240,br_250k,q_auto:eco,f_mp4/${noExt}.mp4`,
+  };
 }
 
 function getViewerWalletBalances(wallet, user = null) {
@@ -78,11 +117,14 @@ function buildEpisodeUnlockState({ episode, isUnlocked, balances }) {
 }
 
 export default async function episodeRoutes(fastify) {
-  // Authoritative media boundary route: redirects to full media if unlocked, or hook preview slice if locked
+  // Authoritative media boundary route: redirects to profile-capped stream if unlocked, or 240p hook slice if locked
   fastify.get('/:episodeId/media', async (request, reply) => {
     try {
       const { episodeId } = request.params;
-      const episode = await Episode.findById(episodeId).lean();
+      const dataProfile = request.dataProfile || 'ultra';
+      const episode = await Episode.findById(episodeId)
+        .select('_id isFree mediaUrl hookStart')
+        .lean();
       if (!episode) return sendError(reply, 'Episode not found', 404);
 
       let hasAccess = Boolean(episode.isFree);
@@ -101,7 +143,9 @@ export default async function episodeRoutes(fastify) {
               episodeId,
               isActive: true,
               $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-            }).lean();
+            })
+              .select('_id')
+              .lean();
             if (unlock) hasAccess = true;
           }
         }
@@ -110,16 +154,21 @@ export default async function episodeRoutes(fastify) {
       const cleanUrl = String(episode.mediaUrl || '').split('#')[0];
 
       if (hasAccess) {
-        return reply.redirect(cleanUrl);
+        const delivery = buildAdaptiveVideoDelivery(cleanUrl, dataProfile);
+        return reply.redirect(delivery.profileStreamUrl || cleanUrl);
       }
 
       let previewUrl = cleanUrl;
       if (previewUrl && previewUrl.includes('cloudinary.com')) {
         const hookStart = extractHookStart(episode);
         const sliceTransform = hookStart > 0 ? `so_${hookStart},eo_${hookStart + 20}` : 'eo_30';
+        const qualityCap =
+          dataProfile === 'high'
+            ? 'c_limit,h_480,br_750k,q_auto:good'
+            : 'c_limit,h_240,br_250k,q_auto:eco';
 
         if (!previewUrl.includes('/eo_') && !previewUrl.includes('/so_')) {
-          previewUrl = previewUrl.replace('/upload/', `/upload/${sliceTransform}/`);
+          previewUrl = previewUrl.replace('/upload/', `/upload/${sliceTransform},${qualityCap}/`);
         }
         return reply.redirect(previewUrl);
       }
@@ -141,7 +190,13 @@ export default async function episodeRoutes(fastify) {
         await verifyAuth(request, reply, false).catch(() => false);
       }
 
-      const { genre, culturalCategory, language, sort = 'trending', limit = 12 } = request.query || {};
+      const dataProfile = request.dataProfile || 'ultra';
+      const { genre, culturalCategory, language, sort = 'trending', limit = 12, page = 1 } = request.query || {};
+      // Section 8: Enforce pagination limit <= 20 items per request
+      const cappedLimit = Math.min(Math.max(1, Number(limit) || 12), 20);
+      const currentPage = Math.max(1, Number(page) || 1);
+      const skip = (currentPage - 1) * cappedLimit;
+
       const query = { isPublished: true };
       if (genre) query.genre = genre;
       if (culturalCategory) query.culturalCategory = culturalCategory;
@@ -149,9 +204,11 @@ export default async function episodeRoutes(fastify) {
       const sortBy = sort === 'latest' ? { createdAt: -1 } : { totalViews: -1, createdAt: -1 };
 
       const episodes = await Episode.find(query)
+        .select(EPISODE_FEED_FIELDS)
         .populate(deepSeriesPopulate)
         .sort(sortBy)
-        .limit(Math.min(Number(limit) || 12, 50))
+        .skip(skip)
+        .limit(cappedLimit)
         .lean();
 
       const hasActiveSubscription = Boolean(
@@ -177,16 +234,24 @@ export default async function episodeRoutes(fastify) {
             episodeId: { $in: episodeIds },
             isActive: true,
             $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-          }).lean(),
+          })
+            .select('episodeId')
+            .lean(),
           Follow.find({
             followerId: request.user._id,
             creatorId: { $in: creatorIds },
-          }).lean(),
+          })
+            .select('creatorId')
+            .lean(),
           Like.find({
             userId: request.user._id,
             episodeId: { $in: episodeIds },
-          }).lean(),
-          Wallet.findOne({ userId: request.user._id }).lean(),
+          })
+            .select('episodeId')
+            .lean(),
+          Wallet.findOne({ userId: request.user._id })
+            .select('purchasedCoins promotionalCoins legacyRestrictedCoins vipCredits')
+            .lean(),
         ]);
 
         userUnlocks = unlocks.map((u) => u.episodeId.toString());
@@ -202,11 +267,19 @@ export default async function episodeRoutes(fastify) {
         if (hasActiveSubscription) hasAccess = true;
         if (request.user && userUnlocks.includes(episode._id.toString())) hasAccess = true;
 
-        if (episode.seriesId && episode.seriesId.creatorId) {
-          const creator = episode.seriesId.creatorId;
-          const user = creator.userId;
-          creator.profileImage =
-            creator.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
+        if (episode.seriesId) {
+          if (episode.seriesId.coverImage) {
+            episode.seriesId.coverImage = optimizeImageForProfile(episode.seriesId.coverImage, dataProfile, 'card');
+          }
+          if (episode.seriesId.creatorId) {
+            const creator = episode.seriesId.creatorId;
+            const user = creator.userId;
+            const rawAvatar =
+              creator.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
+            creator.profileImage = rawAvatar
+              ? optimizeImageForProfile(rawAvatar, dataProfile, 'thumb')
+              : null;
+          }
         }
 
         const creatorIdStr = episode.seriesId?.creatorId?._id?.toString();
@@ -214,14 +287,20 @@ export default async function episodeRoutes(fastify) {
         const isLiked = userLikes.includes(episode._id.toString());
         const hookStart = extractHookStart(episode);
 
-        let safeMediaUrl = String(episode.mediaUrl || '').split('#')[0];
+        const delivery = buildAdaptiveVideoDelivery(episode.mediaUrl, dataProfile);
+        let safeMediaUrl = delivery.profileStreamUrl || String(episode.mediaUrl || '').split('#')[0];
         if (!hasAccess && safeMediaUrl) {
           safeMediaUrl = `/api/episodes/${episode._id}/media`;
         }
 
         return {
           ...episode,
+          thumbnailUrl: episode.thumbnailUrl
+            ? optimizeImageForProfile(episode.thumbnailUrl, dataProfile, 'card')
+            : episode.thumbnailUrl,
           mediaUrl: safeMediaUrl,
+          hlsUrl: hasAccess ? delivery.hlsUrl : '',
+          previewUrl240: delivery.previewUrl240,
           hookStart,
           rating: formatDecimal(episode.rating),
           hasAccess,
@@ -248,8 +327,12 @@ export default async function episodeRoutes(fastify) {
 
   fastify.get('/:episodeId', async (request, reply) => {
     try {
+      const dataProfile = request.dataProfile || 'ultra';
       const { episodeId } = request.params;
-      const episode = await Episode.findById(episodeId).populate(deepSeriesPopulate).lean();
+      const episode = await Episode.findById(episodeId)
+        .select(EPISODE_FEED_FIELDS)
+        .populate(deepSeriesPopulate)
+        .lean();
 
       if (request.cookies?.token || request.headers?.authorization) {
         await verifyAuth(request, reply, false).catch(() => false);
@@ -280,13 +363,19 @@ export default async function episodeRoutes(fastify) {
                 episodeId,
                 isActive: true,
                 $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-              }).lean()
+              })
+                .select('_id')
+                .lean()
             : null,
           creatorIdStr
-            ? Follow.findOne({ followerId: request.user._id, creatorId: creatorIdStr }).lean()
+            ? Follow.findOne({ followerId: request.user._id, creatorId: creatorIdStr })
+                .select('_id')
+                .lean()
             : null,
-          Like.findOne({ userId: request.user._id, episodeId }).lean(),
-          Wallet.findOne({ userId: request.user._id }).lean(),
+          Like.findOne({ userId: request.user._id, episodeId }).select('_id').lean(),
+          Wallet.findOne({ userId: request.user._id })
+            .select('purchasedCoins promotionalCoins legacyRestrictedCoins vipCredits')
+            .lean(),
         ]);
 
         hasAccess = hasAccess || Boolean(unlock);
@@ -295,23 +384,37 @@ export default async function episodeRoutes(fastify) {
         wallet = userWallet;
       }
 
-      if (episode.seriesId && episode.seriesId.creatorId) {
-        const creator = episode.seriesId.creatorId;
-        const user = creator.userId;
-        creator.profileImage =
-          creator.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
+      if (episode.seriesId) {
+        if (episode.seriesId.coverImage) {
+          episode.seriesId.coverImage = optimizeImageForProfile(episode.seriesId.coverImage, dataProfile, 'poster');
+        }
+        if (episode.seriesId.creatorId) {
+          const creator = episode.seriesId.creatorId;
+          const user = creator.userId;
+          const rawAvatar =
+            creator.profileImage || user?.profile?.avatarUrl || user?.profileImage || null;
+          creator.profileImage = rawAvatar
+            ? optimizeImageForProfile(rawAvatar, dataProfile, 'thumb')
+            : null;
+        }
       }
 
       const balances = getViewerWalletBalances(wallet, request.user);
       const hookStart = extractHookStart(episode);
-      let safeMediaUrl = String(episode.mediaUrl || '').split('#')[0];
+      const delivery = buildAdaptiveVideoDelivery(episode.mediaUrl, dataProfile);
+      let safeMediaUrl = delivery.profileStreamUrl || String(episode.mediaUrl || '').split('#')[0];
       if (!hasAccess && safeMediaUrl) {
         safeMediaUrl = `/api/episodes/${episode._id}/media`;
       }
 
       return sendSuccess(reply, {
         ...episode,
+        thumbnailUrl: episode.thumbnailUrl
+          ? optimizeImageForProfile(episode.thumbnailUrl, dataProfile, 'poster')
+          : episode.thumbnailUrl,
         mediaUrl: safeMediaUrl,
+        hlsUrl: hasAccess ? delivery.hlsUrl : '',
+        previewUrl240: delivery.previewUrl240,
         hookStart,
         rating: formatDecimal(episode.rating),
         hasAccess,
@@ -375,7 +478,7 @@ export default async function episodeRoutes(fastify) {
 
       const series = await Series.findById(seriesId);
       if (!series) return sendError(reply, 'Series not found', 404);
-      const creator = await Creator.findOne({ userId: request.user._id });
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id brandName').lean();
       if (!creator || series.creatorId.toString() !== creator._id.toString()) {
         return sendError(reply, 'Forbidden - not series creator', 403);
       }
@@ -387,7 +490,7 @@ export default async function episodeRoutes(fastify) {
       const resolvedHookStart = extractHookStart({ mediaUrl }, hookStart);
       const nextEpisodeNumber =
         episodeNumber ||
-        ((await Episode.findOne({ seriesId }).sort({ episodeNumber: -1 }))?.episodeNumber || 0) + 1;
+        ((await Episode.findOne({ seriesId }).sort({ episodeNumber: -1 }).select('episodeNumber').lean())?.episodeNumber || 0) + 1;
 
       const episode = new Episode({
         seriesId,
@@ -414,7 +517,7 @@ export default async function episodeRoutes(fastify) {
       await series.save();
 
       if (episode.isPublished) {
-        const followers = await Follow.find({ creatorId: creator._id });
+        const followers = await Follow.find({ creatorId: creator._id }).select('followerId').lean();
         Promise.allSettled(
           followers.map((follow) =>
             createNotification({
@@ -464,9 +567,9 @@ export default async function episodeRoutes(fastify) {
 
       const episode = await Episode.findById(episodeId);
       if (!episode) return sendError(reply, 'Episode not found', 404);
-      const series = await Series.findById(episode.seriesId);
+      const series = await Series.findById(episode.seriesId).select('_id creatorId').lean();
       if (!series) return sendError(reply, 'Series not found', 404);
-      const creator = await Creator.findOne({ userId: request.user._id });
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id brandName').lean();
       if (!creator || series.creatorId.toString() !== creator._id.toString()) {
         return sendError(reply, 'Forbidden - not series creator', 403);
       }
@@ -503,7 +606,7 @@ export default async function episodeRoutes(fastify) {
       await episode.save();
 
       if (isPublished === true && !wasPublished) {
-        const followers = await Follow.find({ creatorId: creator._id });
+        const followers = await Follow.find({ creatorId: creator._id }).select('followerId').lean();
         Promise.allSettled(
           followers.map((follow) =>
             createNotification({
@@ -534,11 +637,11 @@ export default async function episodeRoutes(fastify) {
       await verifyCreator(request, reply);
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
       const { episodeId } = request.params;
-      const episode = await Episode.findById(episodeId);
+      const episode = await Episode.findById(episodeId).select('_id seriesId').lean();
       if (!episode) return sendError(reply, 'Episode not found', 404);
       const series = await Series.findById(episode.seriesId);
-      const creator = await Creator.findOne({ userId: request.user._id });
-      if (!creator || series.creatorId.toString() !== creator._id.toString()) {
+      const creator = await Creator.findOne({ userId: request.user._id }).select('_id').lean();
+      if (!creator || !series || series.creatorId.toString() !== creator._id.toString()) {
         return sendError(reply, 'Forbidden - not series creator', 403);
       }
 
@@ -564,11 +667,11 @@ export default async function episodeRoutes(fastify) {
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
       const { episodeId } = request.params;
       const { lastPosition, watchedPercentage, completed } = request.body || {};
-      const episode = await Episode.findById(episodeId);
+      const episode = await Episode.findById(episodeId).select('_id seriesId').lean();
       if (!episode) return sendError(reply, 'Episode not found', 404);
 
       const historyFilter = { userId: request.user._id, episodeId };
-      const existingHistory = await History.findOne(historyFilter);
+      const existingHistory = await History.findOne(historyFilter).select('watchedPercentage completed completedAt').lean();
       const currentPercent = Number(existingHistory?.watchedPercentage) || 0;
       const incomingPercent = watchedPercentage === undefined
         ? currentPercent
@@ -604,10 +707,10 @@ export default async function episodeRoutes(fastify) {
           new: true,
           upsert: true,
           setDefaultsOnInsert: true,
-        });
+        }).lean();
       } catch (error) {
         if (error.code !== 11000) throw error;
-        updatedHistory = await History.findOneAndUpdate(historyFilter, update, { new: true });
+        updatedHistory = await History.findOneAndUpdate(historyFilter, update, { new: true }).lean();
       }
       return sendSuccess(reply, updatedHistory, 'Watch history updated successfully');
     } catch (error) {
@@ -622,7 +725,7 @@ export default async function episodeRoutes(fastify) {
       if (!request.user) return sendError(reply, 'Unauthorized', 401);
       const { episodeId } = request.params;
       const userId = request.user._id;
-      const existingLike = await Like.findOne({ userId, episodeId }).lean();
+      const existingLike = await Like.findOne({ userId, episodeId }).select('_id').lean();
       let isLiked = false;
       let updatedEpisode;
 
@@ -632,7 +735,9 @@ export default async function episodeRoutes(fastify) {
           episodeId,
           { $inc: { likeCount: -1, likes: -1 } },
           { new: true }
-        );
+        )
+          .select('likeCount likes seriesId thumbnailUrl')
+          .lean();
         isLiked = false;
       } else {
         await Like.create({ userId, episodeId });
@@ -640,11 +745,13 @@ export default async function episodeRoutes(fastify) {
           episodeId,
           { $inc: { likeCount: 1, likes: 1 } },
           { new: true }
-        );
+        )
+          .select('likeCount likes seriesId thumbnailUrl')
+          .lean();
         isLiked = true;
 
-        const series = await Series.findById(updatedEpisode.seriesId).lean();
-        const creator = series?.creatorId ? await Creator.findById(series.creatorId).lean() : null;
+        const series = await Series.findById(updatedEpisode.seriesId).select('creatorId').lean();
+        const creator = series?.creatorId ? await Creator.findById(series.creatorId).select('userId').lean() : null;
         if (creator?.userId && creator.userId.toString() !== userId.toString()) {
           createNotification({
             userId: creator.userId,
@@ -695,7 +802,9 @@ export default async function episodeRoutes(fastify) {
         episodeId,
         { $set: { rating: avg, ratingCount: count } },
         { new: true }
-      );
+      )
+        .select('rating ratingCount')
+        .lean();
       return sendSuccess(
         reply,
         { rating: formatDecimal(updated.rating), ratingCount: updated.ratingCount },
@@ -719,9 +828,9 @@ export default async function episodeRoutes(fastify) {
 
       const { episodeId } = request.params;
       const userId = request.user._id;
-      const episode = await Episode.findById(episodeId).lean();
+      const episode = await Episode.findById(episodeId).select('_id seriesId').lean();
       if (!episode) return sendError(reply, 'Episode not found', 404);
-      const series = await Series.findById(episode.seriesId).lean();
+      const series = await Series.findById(episode.seriesId).select('creatorId').lean();
       if (!series || !series.creatorId) {
         return sendSuccess(reply, { tracked: false, reason: 'no_creator' });
       }
@@ -729,7 +838,7 @@ export default async function episodeRoutes(fastify) {
       const creatorId = series.creatorId;
       await Episode.findByIdAndUpdate(episodeId, { $inc: { totalViews: 1 } });
       await Creator.findByIdAndUpdate(creatorId, { $inc: { totalViews: 1 } });
-      const existingEpView = await EpisodeView.findOne({ userId, episodeId }).lean();
+      const existingEpView = await EpisodeView.findOne({ userId, episodeId }).select('_id').lean();
 
       if (!existingEpView) {
         const priorCreatorViewsCount = await EpisodeView.countDocuments({ userId, creatorId });
