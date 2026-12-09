@@ -15,11 +15,41 @@ const VISITOR_PREVIEW_SECONDS = 15;
 const CARD_PREVIEW_SECONDS = 6;
 
 const CONN = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+
+function getDataController() {
+    return window.AfriStoryDataController || null;
+}
+
+function getDataMode() {
+    const dc = getDataController();
+    if (dc && typeof dc.getMode === 'function') {
+        return dc.getMode();
+    }
+    return 'ultra';
+}
+
 function isConstrainedNetwork() {
+    if (getDataMode() === 'ultra') return true;
     if (!CONN) return false;
     if (CONN.saveData) return true;
     const type = String(CONN.effectiveType || '').toLowerCase();
     return type === 'slow-2g' || type === '2g';
+}
+
+function canAutoplayPreviews() {
+    const dc = getDataController();
+    if (dc && typeof dc.shouldAllowAutoplay === 'function') {
+        return dc.shouldAllowAutoplay() && !isConstrainedNetwork();
+    }
+    return !isConstrainedNetwork();
+}
+
+function getMaxAllowedVideoHeight() {
+    const dc = getDataController();
+    if (dc && typeof dc.getMaxVideoHeight === 'function') {
+        return dc.getMaxVideoHeight();
+    }
+    return 240;
 }
 
 function escHtml(val) {
@@ -33,10 +63,25 @@ function escHtml(val) {
 
 function resolveEpisodeVideoUrl(ep) {
     if (!ep || typeof ep !== 'object') return '';
+    const dc = getDataController();
+    if (dc && typeof dc.getPreferredVideoUrl === 'function') {
+        const preferred = dc.getPreferredVideoUrl(ep);
+        if (preferred) return preferred;
+    }
+    const mode = getDataMode();
+    if (mode === 'ultra') {
+        const lowDataUrl =
+            ep.hlsUrl ||
+            ep.video240pUrl ||
+            ep.lowDataUrl ||
+            ep.variants?.['240p'] ||
+            ep.streams?.['240p'];
+        if (lowDataUrl) return lowDataUrl;
+    }
     return (
+        ep.hlsUrl ||
         ep.mediaUrl ||
         ep.videoUrl ||
-        ep.hlsUrl ||
         ep.streamUrl ||
         ep.playbackUrl ||
         ep.previewUrl ||
@@ -48,16 +93,71 @@ function resolveEpisodeVideoUrl(ep) {
     );
 }
 
+function resolveEpisodePosterUrl(ep) {
+    if (!ep || typeof ep !== 'object') return '';
+    return (
+        ep.thumbnailUrl ||
+        ep.posterUrl ||
+        ep.coverUrl ||
+        ep.imageUrl ||
+        ep.seriesId?.coverUrl ||
+        ep.seriesId?.posterUrl ||
+        ''
+    );
+}
+
 // ==========================================
-// UTILITY FUNCTIONS
+// UTILITY FUNCTIONS (DEDUPLICATED & CACHED)
 // ==========================================
 async function request(path, body = null, method = 'POST') {
-    const options = { method, headers: jsonHeaders, credentials: 'include' };
+    const upperMethod = String(method || 'POST').toUpperCase();
+    const url = `${API}${path}`;
+    const options = { method: upperMethod, headers: jsonHeaders, credentials: 'include' };
     if (body) options.body = JSON.stringify(body);
-    
-    const response = await fetch(`${API}${path}`, options);
+
+    const rm = window.AfriStoryRequestManager;
+    const response = (rm && typeof rm.fetch === 'function')
+        ? await rm.fetch(url, {
+            ...options,
+            dedupe: upperMethod === 'GET',
+            dedupeKey: upperMethod === 'GET' ? `auth:${url}` : undefined,
+            timeoutMs: 15000
+        })
+        : await fetch(url, options);
+
     const data = await response.json().catch(() => ({}));
     return { response, data };
+}
+
+async function fetchCachedPublicJson(url, cacheKey, ttlMs = 5 * 60 * 1000) {
+    const cm = window.AfriStoryCacheManager;
+    if (cm && typeof cm.get === 'function') {
+        try {
+            const cached = await cm.get(cacheKey);
+            if (cached !== null && cached !== undefined) {
+                return cached;
+            }
+        } catch (_) {}
+    }
+
+    const rm = window.AfriStoryRequestManager;
+    const res = (rm && typeof rm.fetch === 'function')
+        ? await rm.fetch(url, {
+            method: 'GET',
+            dedupe: true,
+            dedupeKey: `public:${url}`,
+            timeoutMs: 15000
+        })
+        : await fetch(url);
+
+    if (!res || !res.ok) return null;
+    const json = await res.json().catch(() => null);
+    if (!json) return null;
+
+    if (cm && typeof cm.set === 'function') {
+        cm.set(cacheKey, json, { ttlMs }).catch(() => {});
+    }
+    return json;
 }
 
 function saveRememberedLogin(email, password, remember) {
@@ -119,8 +219,8 @@ function alertMessage(icon, title) {
 function redirect() { window.location.assign('/app.html'); }
 
 async function checkSession() {
-    try { 
-        const { response } = await request('/auth/me', null, 'GET'); 
+    try {
+        const { response } = await request('/auth/me', null, 'GET');
         if (response.ok) {
             redirect();
             return;
@@ -152,21 +252,30 @@ async function checkSession() {
 }
 
 const safeImage = (value, width = 800) => {
-    if (!value) return `https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=${width}&q=65`;
+    const targetWidth = getDataMode() === 'ultra' ? Math.min(width, 480) : width;
+    const dc = getDataController();
+    if (value && dc && typeof dc.getOptimizedImageUrl === 'function') {
+        return dc.getOptimizedImageUrl(value, { width: targetWidth });
+    }
+    if (!value) {
+        return `https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=${targetWidth}&q=60`;
+    }
     if (value.includes('unsplash.com')) {
         try {
             const u = new URL(value);
-            u.searchParams.set('w', String(width));
-            u.searchParams.set('q', '65');
+            u.searchParams.set('w', String(targetWidth));
+            u.searchParams.set('q', '60');
             return u.toString();
-        } catch(e){}
+        } catch (e) {}
     }
-    if (value.includes('cloudinary.com')) return value.replace('/upload/', `/upload/f_auto,q_auto:eco,w_${width}/`);
+    if (value.includes('cloudinary.com')) {
+        return value.replace('/upload/', `/upload/f_auto,q_auto:eco,w_${targetWidth}/`);
+    }
     return value;
 };
 
 // ==========================================
-// CRASH-PROOF SINGLE-DECODER MEDIA ENGINE (FULL-WIDTH FIT, LOCKED HEIGHT)
+// CRASH-PROOF SINGLE-DECODER MEDIA ENGINE (LOW-DATA GATED)
 // ==========================================
 const MUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>';
 const UNMUTE_ICON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
@@ -190,7 +299,7 @@ function syncSlidePlayButton(slideEl, video) {
     }
 }
 
-/* Release video decoder & HLS buffers so mobile RAM never overloads; preserves first frame */
+/* Release video decoder & HLS buffers so mobile RAM & data never overload */
 function unloadVideoElement(video, preserveFirstFrame = false) {
     if (!video) return;
     video._manualPlaying = false;
@@ -247,17 +356,33 @@ function loadStreamIntoVideo(video, mediaUrl, maxSeconds = 0) {
     video.setAttribute('disablepictureinpicture', '');
 
     if (cleanUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
+        const isUltra = getDataMode() === 'ultra';
+        const maxHeight = getMaxAllowedVideoHeight();
         const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
             startLevel: 0,
             capLevelToPlayerSize: true,
-            maxBufferLength: 6,
-            maxMaxBufferLength: 12,
-            maxBufferSize: 2 * 1000 * 1000,
+            maxBufferLength: isUltra ? 4 : 6,
+            maxMaxBufferLength: isUltra ? 8 : 12,
+            maxBufferSize: (isUltra ? 1.2 : 2) * 1000 * 1000,
             backBufferLength: 0
         });
         video._hls = hls;
+        hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
+            if (Array.isArray(data?.levels) && data.levels.length > 0) {
+                let cappedIndex = 0;
+                data.levels.forEach((lvl, idx) => {
+                    if (Number(lvl.height || 0) <= maxHeight) {
+                        cappedIndex = idx;
+                    }
+                });
+                hls.autoLevelCapping = cappedIndex;
+                if (isUltra) {
+                    hls.currentLevel = 0;
+                }
+            }
+        });
         hls.loadSource(cleanUrl);
         hls.attachMedia(video);
         hls.on(window.Hls.Events.ERROR, (_, data) => {
@@ -277,9 +402,9 @@ function loadStreamIntoVideo(video, mediaUrl, maxSeconds = 0) {
     }
 }
 
-/* Paint an immediate still opening frame so a paused video never shows an empty grey box */
+/* Only prime a still opening frame when NOT in Ultra Data Saver / constrained mode */
 function primeStillOpeningFrame(video, mediaUrl, onReady) {
-    if (!video || !mediaUrl || isConstrainedNetwork()) return;
+    if (!video || !mediaUrl || !canAutoplayPreviews()) return;
     const cleanUrl = String(mediaUrl).split('#')[0];
     if (cleanUrl.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
         loadStreamIntoVideo(video, mediaUrl, 2);
@@ -291,7 +416,7 @@ function primeStillOpeningFrame(video, mediaUrl, onReady) {
         }, { once: true });
     } else {
         video.muted = true;
-        video.preload = 'auto';
+        video.preload = 'metadata';
         video.src = `${cleanUrl}#t=0.35`;
         video.load();
         video.addEventListener('loadeddata', () => {
@@ -342,7 +467,7 @@ function attachTouchSwipe(wrapperId, prevBtnId, nextBtnId) {
 }
 
 // ==========================================
-// SECTION 1: WATCH NOW VIDEO CONTROLLER (15S PREVIEW, LOCKED STAGE HEIGHT)
+// SECTION 1: WATCH NOW VIDEO CONTROLLER (15S PREVIEW, ZERO AUTO-DOWNLOAD IN ULTRA SAVER)
 // ==========================================
 function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
     if (!video || !mediaUrl) return;
@@ -439,7 +564,7 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
                     video.paused &&
                     video.dataset.previewEnded !== 'true' &&
                     video.dataset.userPaused !== 'true' &&
-                    !isConstrainedNetwork()
+                    canAutoplayPreviews()
                 ) {
                     const announcementActive = [...document.querySelectorAll('#video-slides-track video')].some(v => !v.paused);
                     if (!announcementActive) {
@@ -455,7 +580,7 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
         observer.observe(slideEl);
     }
 
-    if (isActive && !isConstrainedNetwork()) {
+    if (isActive && canAutoplayPreviews()) {
         claimSingleDecoder(video);
         loadStreamIntoVideo(video, mediaUrl, VISITOR_PREVIEW_SECONDS);
         video.play().catch(() => {});
@@ -463,7 +588,7 @@ function attachWatchNowVideo(slideEl, video, mediaUrl, isActive) {
 }
 
 // ==========================================
-// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (AUTO-HIDING PLAY ICON, FULL-WIDTH FIT)
+// SECTION 3: FEATURED ANNOUNCEMENTS CONTROLLER (PLAY-GATED IN ULTRA SAVER)
 // ==========================================
 function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
     if (!video || !mediaUrl) return;
@@ -480,7 +605,7 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
     video.removeAttribute('autoplay');
     video.removeAttribute('controls');
 
-    if (isActive) {
+    if (isActive && canAutoplayPreviews()) {
         primeStillOpeningFrame(video, mediaUrl, () => syncSlidePlayButton(slideEl, video));
     }
 
@@ -535,7 +660,7 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
             entries.forEach(entry => {
                 if (!entry.isIntersecting) {
                     unloadVideoElement(video, false);
-                } else if (slideEl.classList.contains('active') && !video.getAttribute('src')) {
+                } else if (slideEl.classList.contains('active') && !video.getAttribute('src') && canAutoplayPreviews()) {
                     primeStillOpeningFrame(video, mediaUrl, () => syncSlidePlayButton(slideEl, video));
                 }
             });
@@ -548,6 +673,9 @@ function attachAnnouncementVideo(slideEl, video, mediaUrl, isActive) {
 // DOM CONTENT LOADED - INITIALIZE ALL
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
+    window.AfriStoryDataController?.init?.();
+    window.AfriStoryDataMonitor?.init?.();
+
     restoreRememberedLogin();
 
     if (window.location.pathname === '/' || window.location.pathname === '/index.html') {
@@ -595,9 +723,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     authModal?.addEventListener('click', (e) => {
-        if(e.target === authModal) {
-           authModal.classList.remove('active');
-           document.body.style.overflow = '';
+        if (e.target === authModal) {
+            authModal.classList.remove('active');
+            document.body.style.overflow = '';
         }
     });
 
@@ -649,10 +777,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const fb = $('password-feedback');
         if (!window.zxcvbn) return;
         const result = zxcvbn(value);
-        const colors = ['#E74C3C','#E74C3C','#D4A017','#2ECC71','#2ECC71'];
-        for(let index=0; index<4; index++) {
-            const bar = $(`str-bar-${index+1}`);
-            if(bar) bar.style.background = value && index < result.score+1 ? colors[result.score] : '#333';
+        const colors = ['#E74C3C', '#E74C3C', '#D4A017', '#2ECC71', '#2ECC71'];
+        for (let index = 0; index < 4; index++) {
+            const bar = $(`str-bar-${index + 1}`);
+            if (bar) bar.style.background = value && index < result.score + 1 ? colors[result.score] : '#333';
         }
         if (fb) {
             if (!value) {
@@ -673,7 +801,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const email = emailInput.value.trim().toLowerCase();
         const password = passwordInput.value;
         const rememberMe = Boolean($('remember-me')?.checked);
-        
+
         if (!emailOk(email)) {
             alertMessage('error', 'Please enter a valid email address.');
             return;
@@ -682,15 +810,15 @@ document.addEventListener('DOMContentLoaded', () => {
             alertMessage('error', 'Please enter your password.');
             return;
         }
-        
+
         currentAuthEmail = email;
         const btn = event.target.querySelector('button[type="submit"]');
         const originalText = btn ? btn.innerHTML : 'Sign in';
-        if(btn) { btn.disabled = true; btn.innerHTML = 'Signing in...'; }
-        
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Signing in...'; }
+
         try {
             const { response, data } = await request('/auth/login', { email, password, rememberMe, remember: rememberMe }, 'POST');
-            
+
             if (response.ok) {
                 saveRememberedLogin(email, password, rememberMe);
                 redirect();
@@ -703,7 +831,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alertMessage('error', 'Network error. Please check your connection.');
         } finally {
-            if(btn) { btn.disabled = false; btn.innerHTML = originalText; }
+            if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
         }
     });
 
@@ -736,15 +864,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!termsChecked) {
             return alertMessage('error', 'Please agree to the Terms of Service and Privacy Policy.');
         }
-        
+
         currentAuthEmail = email;
         const btn = event.target.querySelector('button[type="submit"]');
         const originalText = btn ? btn.innerHTML : 'Create account';
-        if(btn) { btn.disabled = true; btn.innerHTML = 'Creating account...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Creating account...'; }
 
         try {
             const { response, data } = await request('/auth/register', { username, email, password, acceptPolicies: Boolean(termsChecked) }, 'POST');
-            
+
             if (response.ok) {
                 show('verify');
                 alertMessage('success', data.message || 'Account created. Enter your code');
@@ -754,7 +882,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alertMessage('error', 'Network error. Please try again.');
         } finally {
-            if(btn) { btn.disabled = false; btn.innerHTML = originalText; }
+            if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
         }
     });
 
@@ -764,14 +892,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!emailInput) return alertMessage('error', 'The reset form is incomplete.');
         const email = emailInput.value.trim().toLowerCase();
         if (!emailOk(email)) return alertMessage('error', 'Enter a valid email');
-        
+
         const btn = event.target.querySelector('button[type="submit"]');
         const originalText = btn ? btn.innerHTML : 'Send reset code';
-        if(btn) { btn.disabled = true; btn.innerHTML = 'Sending...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Sending...'; }
 
         try {
             const { response, data } = await request('/auth/forgot-password', { email }, 'POST');
-            
+
             if (response.ok) {
                 currentAuthEmail = email;
                 show('reset');
@@ -782,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alertMessage('error', 'Network error. Please try again.');
         } finally {
-            if(btn) { btn.disabled = false; btn.innerHTML = originalText; }
+            if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
         }
     });
 
@@ -793,17 +921,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!codeInput || !passwordInput) return alertMessage('error', 'The password reset form is incomplete.');
         const code = codeInput.value.trim();
         const newPassword = passwordInput.value;
-        
+
         if (!codeOk(code)) return alertMessage('error', 'Enter the six-digit reset code.');
         if (!passwordOk(newPassword)) return alertMessage('error', 'New password must be at least 8 characters with an uppercase letter, lowercase letter, and a number.');
-        
+
         const btn = event.target.querySelector('button[type="submit"]');
         const originalText = btn ? btn.innerHTML : 'Update password';
-        if(btn) { btn.disabled = true; btn.innerHTML = 'Updating...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Updating...'; }
 
         try {
             const { response, data } = await request('/auth/reset-password', { email: currentAuthEmail, code, newPassword }, 'POST');
-            
+
             if (response.ok) {
                 try {
                     const saved = JSON.parse(localStorage.getItem(REMEMBER_STORAGE_KEY) || 'null');
@@ -819,7 +947,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alertMessage('error', 'Network error. Please try again.');
         } finally {
-            if(btn) { btn.disabled = false; btn.innerHTML = originalText; }
+            if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
         }
     });
 
@@ -829,14 +957,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!codeInput) return alertMessage('error', 'The verification form is incomplete.');
         const code = codeInput.value.trim();
         if (!codeOk(code)) return alertMessage('error', 'Enter the six-digit code');
-        
+
         const btn = event.target.querySelector('button[type="submit"]');
         const originalText = btn ? btn.innerHTML : 'Verify account';
-        if(btn) { btn.disabled = true; btn.innerHTML = 'Verifying...'; }
+        if (btn) { btn.disabled = true; btn.innerHTML = 'Verifying...'; }
 
         try {
             const { response, data } = await request('/auth/verify-email', { email: currentAuthEmail, code }, 'POST');
-            
+
             if (response.ok) {
                 redirect();
             } else {
@@ -845,13 +973,13 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             alertMessage('error', 'Network error. Please try again.');
         } finally {
-            if(btn) { btn.disabled = false; btn.innerHTML = originalText; }
+            if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
         }
     });
 
     $('resend-otp')?.addEventListener('click', async (event) => {
         if (!currentAuthEmail) return alertMessage('error', 'Email session lost');
-        
+
         const btn = event.currentTarget;
         if (!btn) return;
         const originalText = btn.innerHTML;
@@ -869,39 +997,40 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    const authError = new URLSearchParams(window.location.search).get('authError'); 
-    if (authError) { 
-        window.history.replaceState({}, '', '/'); 
+    const authError = new URLSearchParams(window.location.search).get('authError');
+    if (authError) {
+        window.history.replaceState({}, '', '/');
         if (authModal) {
             authModal.classList.add('active');
             document.body.style.overflow = 'hidden';
             show('login');
         }
-        alertMessage('error', authError); 
+        alertMessage('error', authError);
     }
 
     // ==========================================
-    // SHARED TRENDING DATA + HOMEPAGE CAROUSELS
+    // SHARED TRENDING DATA + HOMEPAGE CAROUSELS (CACHED IN INDEXEDDB)
     // ==========================================
     let sharedTrendingPromise = null;
     function getTrendingEpisodesOnce() {
         if (!sharedTrendingPromise) {
-            sharedTrendingPromise = fetch('/api/episodes/feed?sort=trending&limit=6')
-                .then(res => (res.ok ? res.json() : {}))
+            const mode = getDataMode();
+            const url = `/api/episodes/feed?sort=trending&limit=6&mode=${encodeURIComponent(mode)}`;
+            sharedTrendingPromise = fetchCachedPublicJson(url, `episodes:landing:trending:${mode}`, 5 * 60 * 1000)
                 .then(data => data?.data?.episodes || data?.episodes || [])
                 .catch(() => []);
         }
         return sharedTrendingPromise;
     }
 
-    // 1. WATCH NOW VIDEO CAROUSEL (15-SECOND VIP PREVIEW, LOCKED HEIGHT, FULL WIDTH)
+    // 1. WATCH NOW VIDEO CAROUSEL (15-SECOND VIP PREVIEW, PLAY-GATED IN ULTRA SAVER)
     class TrendingVideoCarousel {
         constructor() {
             this.slides = [];
             this.currentIndex = 0;
             this.track = document.getElementById('trending-video-track');
             this.dotsContainer = document.getElementById('trend-vid-dots');
-            
+
             document.getElementById('trend-vid-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('trend-vid-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
             attachTouchSwipe('trending-video-slideshow', 'trend-vid-prev', 'trend-vid-next');
@@ -924,12 +1053,14 @@ document.addEventListener('DOMContentLoaded', () => {
             this.slides.forEach((slide, idx) => {
                 const slideEl = document.createElement('div');
                 slideEl.className = `video-showcase-slide ${idx === 0 ? 'active' : ''}`;
-                
+
                 const mediaUrl = resolveEpisodeVideoUrl(slide);
-                
+                const posterUrl = resolveEpisodePosterUrl(slide);
+                const posterAttr = posterUrl ? `poster="${escHtml(safeImage(posterUrl, 480))}"` : '';
+
                 slideEl.innerHTML = `
                     <div class="video-media-stage">
-                        <video muted playsinline preload="none"></video>
+                        <video muted playsinline preload="none" ${posterAttr}></video>
                         <button type="button" class="play-pause-btn" aria-label="Play preview"><i data-lucide="play" fill="currentColor"></i></button>
                         <div class="visitor-preview-lock hidden">
                             <span style="padding: 4px 11px; border-radius: 999px; background: rgba(245, 184, 46, 0.22); border: 1px solid rgba(245, 184, 46, 0.55); color: #FDE68A; font-size: 10.5px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase;">15S EXCLUSIVE PREVIEW</span>
@@ -1028,23 +1159,28 @@ document.addEventListener('DOMContentLoaded', () => {
             if (nextVideo) {
                 delete nextVideo.dataset.previewEnded;
                 delete nextVideo.dataset.userPaused;
-                const mediaUrl = nextVideo.dataset.mediaUrl || '';
-                claimSingleDecoder(nextVideo);
-                loadStreamIntoVideo(nextVideo, mediaUrl, VISITOR_PREVIEW_SECONDS);
-                nextVideo.muted = !keepSoundOn;
-                nextVideo.defaultMuted = !keepSoundOn;
-                nextVideo.volume = 1;
-                updateMuteIcon(nextSlide, keepSoundOn);
-                nextVideo.play().catch(() => {
-                    nextVideo.muted = true;
+                if (canAutoplayPreviews()) {
+                    const mediaUrl = nextVideo.dataset.mediaUrl || '';
+                    claimSingleDecoder(nextVideo);
+                    loadStreamIntoVideo(nextVideo, mediaUrl, VISITOR_PREVIEW_SECONDS);
+                    nextVideo.muted = !keepSoundOn;
+                    nextVideo.defaultMuted = !keepSoundOn;
+                    nextVideo.volume = 1;
+                    updateMuteIcon(nextSlide, keepSoundOn);
+                    nextVideo.play().catch(() => {
+                        nextVideo.muted = true;
+                        updateMuteIcon(nextSlide, false);
+                        nextVideo.play().catch(() => {});
+                    });
+                } else {
+                    syncSlidePlayButton(nextSlide, nextVideo);
                     updateMuteIcon(nextSlide, false);
-                    nextVideo.play().catch(() => {});
-                });
+                }
             }
         }
     }
 
-    // 2. ADMIN IMAGE SLIDESHOW (DISCOVER AFROSTORY — FULL WIDTH, ZERO BLACK BARS)
+    // 2. ADMIN IMAGE SLIDESHOW (DISCOVER AFROSTORY — CACHED & WIDTH-OPTIMIZED)
     class ImageCarousel {
         constructor() {
             this.slides = [];
@@ -1052,7 +1188,7 @@ document.addEventListener('DOMContentLoaded', () => {
             this.interval = null;
             this.track = document.getElementById('image-slides-track');
             this.dotsContainer = document.getElementById('img-slide-dots');
-            
+
             document.getElementById('img-slide-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('img-slide-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
             attachTouchSwipe('promo-image-slideshow', 'img-slide-prev', 'img-slide-next');
@@ -1061,16 +1197,15 @@ document.addEventListener('DOMContentLoaded', () => {
         async init() {
             if (!this.track || !this.dotsContainer) return;
             try {
-                const res = await fetch('/api/admin/banners?type=IMAGE');
-                if (!res.ok) return;
-                const data = await res.json();
+                const data = await fetchCachedPublicJson('/api/admin/banners?type=IMAGE', 'discover:banners:image', 5 * 60 * 1000);
+                if (!data) return;
                 const payload = data.data || data;
                 if (payload && payload.length > 0) {
                     this.slides = payload;
                     this.render();
                     this.start();
                 }
-            } catch(e) { console.error('Image carousel failed', e); }
+            } catch (e) { console.error('Image carousel failed', e); }
         }
 
         render() {
@@ -1085,7 +1220,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 slideEl.innerHTML = `
                     <div class="carousel-img-stage">
-                        <img class="carousel-stage-img" src="${imgUrl}" alt="${escHtml(slide.title || 'Discover AfroStory')}" loading="${idx === 0 ? 'eager' : 'lazy'}">
+                        <img class="carousel-stage-img" src="${imgUrl}" alt="${escHtml(slide.title || 'Discover AfroStory')}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async">
                     </div>
                     <div class="carousel-content text-left">
                         <h2>${escHtml(slide.title || '')}</h2>
@@ -1124,14 +1259,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (AUTO-HIDING PLAY ICON, FULL-WIDTH FIT)
+    // 3. FEATURED ANNOUNCEMENTS VIDEO SHOWCASE (ZERO AUTO-DOWNLOAD IN ULTRA SAVER)
     class AdminVideoCarousel {
         constructor() {
             this.slides = [];
             this.currentIndex = 0;
             this.track = document.getElementById('video-slides-track');
             this.dotsContainer = document.getElementById('vid-slide-dots');
-            
+
             document.getElementById('vid-slide-next')?.addEventListener('click', () => this.goToSlide(this.currentIndex + 1));
             document.getElementById('vid-slide-prev')?.addEventListener('click', () => this.goToSlide(this.currentIndex - 1));
             attachTouchSwipe('promo-video-slideshow', 'vid-slide-prev', 'vid-slide-next');
@@ -1140,15 +1275,14 @@ document.addEventListener('DOMContentLoaded', () => {
         async init() {
             if (!this.track || !this.dotsContainer) return;
             try {
-                const res = await fetch('/api/admin/banners?type=VIDEO');
-                if (!res.ok) return;
-                const data = await res.json();
+                const data = await fetchCachedPublicJson('/api/admin/banners?type=VIDEO', 'discover:banners:video', 5 * 60 * 1000);
+                if (!data) return;
                 const payload = data.data || data;
                 if (payload && payload.length > 0) {
                     this.slides = payload;
                     this.render();
                 }
-            } catch(e) { console.error('Admin Video carousel failed', e); }
+            } catch (e) { console.error('Admin Video carousel failed', e); }
         }
 
         render() {
@@ -1159,12 +1293,14 @@ document.addEventListener('DOMContentLoaded', () => {
             this.slides.forEach((slide, idx) => {
                 const slideEl = document.createElement('div');
                 slideEl.className = `video-showcase-slide ${idx === 0 ? 'active' : ''}`;
-                
+
                 const mediaUrl = slide.mediaUrl || '';
-                
+                const posterUrl = slide.thumbnailUrl || slide.posterUrl || '';
+                const posterAttr = posterUrl ? `poster="${escHtml(safeImage(posterUrl, 480))}"` : '';
+
                 slideEl.innerHTML = `
                     <div class="video-media-stage">
-                        <video muted playsinline loop preload="none"></video>
+                        <video muted playsinline loop preload="none" ${posterAttr}></video>
                         <button type="button" class="play-pause-btn" aria-label="Play announcement video"><i data-lucide="play" fill="currentColor"></i></button>
                     </div>
                     <div class="video-carousel-content">
@@ -1241,31 +1377,40 @@ document.addEventListener('DOMContentLoaded', () => {
             if (nextVideo) {
                 unloadVideoElement(nextVideo, false);
                 const mediaUrl = nextVideo.dataset.mediaUrl || '';
-                if (mediaUrl) {
+                if (mediaUrl && canAutoplayPreviews()) {
                     primeStillOpeningFrame(nextVideo, mediaUrl, () => syncSlidePlayButton(nextSlide, nextVideo));
                 }
             }
         }
     }
 
-    // 4. TRENDING EPISODES ROW (ACTUAL EPISODE VIDEOS ONLY — ZERO SERIES POSTERS)
+    // 4. TRENDING EPISODES ROW (POSTER-FIRST IN ULTRA SAVER, ZERO VIDEO THUMBNAIL DOWNLOADS)
     const renderContentCard = (ep) => {
         const seriesTitle = escHtml(ep.seriesId?.title || 'AfroStory Original');
         const genreLabel = escHtml(ep.genre || ep.seriesId?.genre || 'DRAMA');
         const epTag = ep.episodeNumber ? `${genreLabel} • EP ${ep.episodeNumber}` : genreLabel;
         const safeTitle = escHtml(ep.title || 'Featured Episode');
         const rawMedia = resolveEpisodeVideoUrl(ep);
+        const posterUrl = resolveEpisodePosterUrl(ep);
+        const allowVideoPrime = Boolean(rawMedia && canAutoplayPreviews());
+
+        let mediaHtml = '';
+        if (allowVideoPrime) {
+            const posterAttr = posterUrl ? `poster="${escHtml(safeImage(posterUrl, 360))}"` : '';
+            mediaHtml = `<video muted playsinline preload="none" ${posterAttr}></video>`;
+        } else if (posterUrl) {
+            mediaHtml = `<img src="${escHtml(safeImage(posterUrl, 360))}" alt="${safeTitle}" loading="lazy" decoding="async" class="w-full h-full object-cover">`;
+        } else {
+            mediaHtml = `<div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none opacity-75">
+                     <span class="text-[10px] font-black tracking-[0.2em] text-accent uppercase mb-1">AFROSTORY</span>
+                     <span class="text-xs font-bold text-slate-200 line-clamp-2">${safeTitle}</span>
+                   </div>`;
+        }
 
         return `
           <button type="button" class="content-card text-left" data-open-auth="register" data-track-cta="trending-episode-card">
-            <div class="card-media-box" ${rawMedia ? `data-video-src="${escHtml(rawMedia)}"` : ''}>
-              ${rawMedia
-                ? `<video muted playsinline preload="none"></video>`
-                : `<div class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none select-none opacity-65">
-                     <span class="text-[10px] font-black tracking-[0.2em] text-accent uppercase mb-1">AFROSTORY</span>
-                     <span class="text-xs font-bold text-slate-200 line-clamp-2">${safeTitle}</span>
-                   </div>`
-              }
+            <div class="card-media-box" ${allowVideoPrime ? `data-video-src="${escHtml(rawMedia)}"` : ''}>
+              ${mediaHtml}
               <div class="card-play-btn"><i data-lucide="play" fill="currentColor"></i></div>
             </div>
             <div class="card-overlay">
@@ -1284,16 +1429,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const feed = document.getElementById('trending-feed');
         const sectionEl = document.getElementById('trending-now');
         if (!feed) return;
-        
+
         const episodes = await getTrendingEpisodesOnce();
         if (!Array.isArray(episodes) || episodes.length === 0) return;
 
         feed.innerHTML = episodes.slice(0, 6).map(renderContentCard).join('');
         if (window.lucide) window.lucide.createIcons();
 
+        if (!('IntersectionObserver' in window) || !canAutoplayPreviews()) return;
+
         const cards = [...feed.querySelectorAll('.content-card')];
 
-        /* Decode and paint the real opening scene frame from each episode's video */
+        /* Only decode opening scene frames when user explicitly opted out of Ultra Data Saver */
         cards.forEach((card, i) => {
             const mediaBox = card.querySelector('.card-media-box');
             const videoSrc = mediaBox?.dataset.videoSrc;
@@ -1301,8 +1448,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!videoSrc || !v) return;
             setTimeout(() => primeStillOpeningFrame(v, videoSrc), i * 220);
         });
-
-        if (!('IntersectionObserver' in window) || isConstrainedNetwork()) return;
 
         let isRowVisible = false;
         let activeCard = null;
@@ -1318,7 +1463,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         const playCardVideo = (card) => {
-            if (!card || !isRowVisible) return;
+            if (!card || !isRowVisible || !canAutoplayPreviews()) return;
             const mediaBox = card.querySelector('.card-media-box');
             const videoSrc = mediaBox?.dataset.videoSrc;
             const v = mediaBox?.querySelector('video');
@@ -1372,8 +1517,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Trigger Initializers
-    if(document.getElementById('image-slides-track')) new ImageCarousel().init();
-    if(document.getElementById('trending-video-track')) new TrendingVideoCarousel().init();
-    if(document.getElementById('video-slides-track')) new AdminVideoCarousel().init();
-    if(document.getElementById('trending-feed')) loadTrendingContent();
+    if (document.getElementById('image-slides-track')) new ImageCarousel().init();
+    if (document.getElementById('trending-video-track')) new TrendingVideoCarousel().init();
+    if (document.getElementById('video-slides-track')) new AdminVideoCarousel().init();
+    if (document.getElementById('trending-feed')) loadTrendingContent();
 });
