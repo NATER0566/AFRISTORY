@@ -2,6 +2,7 @@ const API = '/api';
 const PREVIEW_LIMIT = 5; // Seconds of gripping hook preview before the video locks
 const PENDING_PAYSTACK_KEY = 'afrostory_pending_paystack';
 const DEFAULT_CANCELLED_PAYMENT_MSG = 'Your payment was closed before completion, so your coins could not be credited.';
+const FALLBACK_POSTER_URL = 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=600&q=75';
 
 const state = {
     user: null,
@@ -136,7 +137,7 @@ const api = async (path, options = {}) => {
         };
 
         if (method === 'GET' && !fetchOptions.cache) {
-            fetchOptions.cache = 'no-cache'; // Revalidate with ETag; private responses must send Cache-Control: no-store from the server.
+            fetchOptions.cache = 'no-cache';
         }
 
         const runner = window.requestManager?.fetch
@@ -164,7 +165,11 @@ const api = async (path, options = {}) => {
 
         const result = data.data !== undefined ? data.data : data;
 
-        if (method === 'GET' && isCacheableGetPath(path) && window.cacheManager?.set) {
+        const isEmptySeriesPayload = path.startsWith('/series/discover')
+            && Array.isArray(result?.series)
+            && result.series.length === 0;
+
+        if (method === 'GET' && !isEmptySeriesPayload && isCacheableGetPath(path) && window.cacheManager?.set) {
             window.cacheManager.set(cacheKey, result, 120000).catch(() => {});
         } else if (method !== 'GET' && window.cacheManager?.invalidatePrefix) {
             window.cacheManager.invalidatePrefix(`api:${dataMode}:/series`).catch(() => {});
@@ -215,7 +220,7 @@ const image = value => {
 
 function seriesCoverImage(value) {
     if (!value || typeof value !== 'string') {
-        return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=600&q=75';
+        return FALLBACK_POSTER_URL;
     }
     if (window.dataController?.optimizeImageUrl) {
         return window.dataController.optimizeImageUrl(value, 480);
@@ -238,6 +243,11 @@ function seriesCoverImage(value) {
     return value;
 }
 
+function getRawSeriesCover(series) {
+    if (!series || typeof series !== 'object') return '';
+    return series.coverImage || series.coverUrl || series.posterUrl || series.thumbnailUrl || '';
+}
+
 /* ============================================================================ */
 /* HOOK PREVIEW & EPISODE ORDER HELPERS */
 /* ============================================================================ */
@@ -254,11 +264,54 @@ function getEpisodeHookStart(episode) {
 
 function getCleanMediaUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return '';
-    return rawUrl.split('#')[0];
+    return rawUrl.split('#')[0].trim();
 }
 
 function getEpisodeCardVideoUrl(episode) {
-    return getCleanMediaUrl(episode?.hls240Url || episode?.lowResUrl || episode?.hlsUrl || episode?.videoUrl || episode?.mediaUrl || '');
+    return getCleanMediaUrl(
+        episode?.hls240Url ||
+        episode?.lowResUrl ||
+        episode?.videoUrl ||
+        episode?.mediaUrl ||
+        episode?.hlsUrl ||
+        episode?.fileUrl ||
+        episode?.streamUrl ||
+        ''
+    );
+}
+
+function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
+    if (!episode) return [];
+    const prioritized = mode === 'ultra'
+        ? [
+            episode.hls240Url,
+            episode.lowResUrl,
+            episode.videoUrl,
+            episode.mediaUrl,
+            episode.hlsUrl,
+            episode.fileUrl,
+            episode.streamUrl
+        ]
+        : [
+            episode.hlsUrl,
+            episode.videoUrl,
+            episode.mediaUrl,
+            episode.hls240Url,
+            episode.lowResUrl,
+            episode.fileUrl,
+            episode.streamUrl
+        ];
+
+    const seen = new Set();
+    const candidates = [];
+    for (const raw of prioritized) {
+        const clean = getCleanMediaUrl(raw);
+        if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            candidates.push(clean);
+        }
+    }
+    return candidates;
 }
 
 function sortSeriesEpisodes(episodes) {
@@ -503,14 +556,33 @@ function initializeSeriesCoverImages(container) {
     if (!container) return;
     container.querySelectorAll('.card-image-main').forEach(img => {
         img.onload = () => setSeriesCoverAspect(img);
-        if (img.complete) setSeriesCoverAspect(img);
+        img.onerror = () => {
+            const rawFallback = img.dataset.rawCover || '';
+            if (rawFallback && img.src !== rawFallback) {
+                img.dataset.rawCover = '';
+                img.src = rawFallback;
+                const backdrop = img.closest('.card-image')?.querySelector('.card-image-backdrop');
+                if (backdrop) backdrop.style.backgroundImage = `url('${rawFallback}')`;
+                return;
+            }
+            if (img.src !== FALLBACK_POSTER_URL) {
+                img.src = FALLBACK_POSTER_URL;
+            }
+        };
+        if (img.complete && img.naturalWidth) setSeriesCoverAspect(img);
     });
+}
+
+function sanitizeCssUrl(url) {
+    return String(url || '').replace(/[\u0000-\u001f\u007f\\']/g, char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`);
 }
 
 function card(series, opts = {}) {
     const completed = isSeriesCompleted(series);
     const safeTitle = esc(series.title);
-    const safeCoverUrl = esc(seriesCoverImage(series.coverImage).replace(/[\u0000-\u001f\u007f\\']/g, char => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`));
+    const rawCover = getRawSeriesCover(series);
+    const safeCoverUrl = esc(sanitizeCssUrl(seriesCoverImage(rawCover)));
+    const safeRawCover = esc(sanitizeCssUrl(rawCover));
     const statusBadge = completed
         ? `<span class="card-tag" style="background: rgba(34, 197, 94, 0.92); color: #09150e; font-weight: 800;">✓ COMPLETED</span>`
         : `<span class="card-tag">${esc(series.genre || 'SERIES')}</span>`;
@@ -527,7 +599,7 @@ function card(series, opts = {}) {
     return `<article class="series-card" data-series-id="${esc(series._id)}">
         <div class="card-image">
             <div class="card-image-backdrop" style="background-image: url('${safeCoverUrl}')"></div>
-            <img class="card-image-main" src="${safeCoverUrl}" alt="${safeTitle}" loading="lazy" decoding="async" />
+            <img class="card-image-main" src="${safeCoverUrl}" data-raw-cover="${safeRawCover}" alt="${safeTitle}" loading="lazy" decoding="async" />
             ${statusBadge}
         </div>
         <div class="card-body">
@@ -547,7 +619,7 @@ function episodeCard(episode, tagOverride = null) {
     const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
 
-    const posterUrl = seriesCoverImage(episode.thumbnailUrl || episode.thumbnail || episode.posterUrl || series.coverImage || '');
+    const posterUrl = seriesCoverImage(episode.thumbnailUrl || episode.thumbnail || episode.posterUrl || getRawSeriesCover(series) || '');
 
     return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}">
         <div class="card-image">
@@ -613,8 +685,34 @@ function clearEpisodeCardPreviews() {
 }
 
 function observeEpisodeCardPreviews(grid, clearExisting = true) {
-    // Episode catalogue cards are poster-only. Never request video/HLS media in a list.
     if (clearExisting) clearEpisodeCardPreviews();
+}
+
+function extractSeriesListFromPayload(result) {
+    if (Array.isArray(result)) return result;
+    if (!result || typeof result !== 'object') return [];
+    if (Array.isArray(result.series)) return result.series;
+    if (Array.isArray(result.items)) return result.items;
+    if (Array.isArray(result.results)) return result.results;
+    if (Array.isArray(result.data)) return result.data;
+    return [];
+}
+
+function deriveSeriesFromEpisodes(episodes = [], filters = {}) {
+    const seen = new Set();
+    const derived = [];
+    for (const ep of episodes) {
+        const s = ep?.seriesId;
+        if (!s || typeof s !== 'object' || !s._id) continue;
+        const id = String(s._id);
+        if (seen.has(id)) continue;
+        if (filters.genre && String(s.genre || '').toLowerCase() !== filters.genre.toLowerCase()) continue;
+        if (filters.culturalCategory && String(s.culturalCategory || '').toLowerCase() !== filters.culturalCategory.toLowerCase()) continue;
+        if (filters.language && String(s.language || '').toLowerCase() !== filters.language.toLowerCase()) continue;
+        seen.add(id);
+        derived.push(s);
+    }
+    return derived;
 }
 
 async function loadDiscover() {
@@ -636,9 +734,22 @@ async function loadDiscover() {
         if (culturalCategory) params.set('culturalCategory', culturalCategory);
         if (language) params.set('language', language);
 
-        const result = await api(`/series/discover/all?${params.toString()}`).catch(() => ({}));
+        const result = await api(`/series/discover/all?${params.toString()}`, { skipCache: true }).catch(() => ({}));
+        let seriesList = extractSeriesListFromPayload(result);
 
-        state.series = result.series || [];
+        if (seriesList.length === 0) {
+            const altResult = await api(`/series?${params.toString()}`, { skipCache: true }).catch(() => ({}));
+            seriesList = extractSeriesListFromPayload(altResult);
+        }
+
+        if (seriesList.length === 0) {
+            const sourceEpisodes = state.feedEpisodes.length > 0
+                ? state.feedEpisodes
+                : ((await api('/episodes/feed?sort=trending&limit=20', { skipCache: true }).catch(() => ({})))?.episodes || []);
+            seriesList = deriveSeriesFromEpisodes(sourceEpisodes, { genre, culturalCategory, language });
+        }
+
+        state.series = seriesList;
 
         const seriesGrid = $('#series-grid');
         if (seriesGrid) {
@@ -668,7 +779,7 @@ function renderSeriesArchiveDrawer(seriesList = state.creatorSeries) {
     listTarget.innerHTML = completedList.map(series => `
         <div class="data-row" data-archived-series-id="${esc(series._id)}" style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid #292929; border-radius:10px; background:rgba(255,255,255,0.02); margin-bottom:8px;">
             <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                <div style="width:44px; height:44px; border-radius:8px; background:#222 url('${image(series.coverImage)}') center/cover no-repeat; flex-shrink:0;"></div>
+                <div style="width:44px; height:44px; border-radius:8px; background:#222 url('${image(getRawSeriesCover(series))}') center/cover no-repeat; flex-shrink:0;"></div>
                 <div style="min-width:0; flex:1;">
                     <strong style="display:block; color:#f5f5f5; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(series.title)}</strong>
                     <span style="font-size:12px; color:#22c55e; font-weight:600;">✓ Completed · ${esc(series.genre || 'Series')}</span>
@@ -813,11 +924,19 @@ function ensureUnmutePill(videoEl) {
     cardEl.appendChild(pill);
 }
 
+function updateFeedPlayTriggerState(videoEl, isPlaying) {
+    const cardEl = videoEl?.closest('.feed-video-card');
+    const trigger = cardEl?.querySelector('.feed-play-trigger');
+    if (!trigger) return;
+    trigger.classList.toggle('hidden', Boolean(isPlaying));
+}
+
 function safePlay(videoEl) {
     if (!videoEl) return;
     const playPromise = videoEl.play();
     if (playPromise !== undefined) {
         playPromise.then(() => {
+            updateFeedPlayTriggerState(videoEl, true);
             if (!videoEl.muted) {
                 videoEl.closest('.feed-video-card')?.querySelector('.unmute-pill')?.remove();
             }
@@ -825,7 +944,14 @@ function safePlay(videoEl) {
             if (err.name === 'AbortError') return;
             if (!videoEl.muted) {
                 videoEl.muted = true;
-                videoEl.play().then(() => ensureUnmutePill(videoEl)).catch(() => {});
+                videoEl.play().then(() => {
+                    updateFeedPlayTriggerState(videoEl, true);
+                    ensureUnmutePill(videoEl);
+                }).catch(() => {
+                    updateFeedPlayTriggerState(videoEl, false);
+                });
+            } else {
+                updateFeedPlayTriggerState(videoEl, false);
             }
         });
     }
@@ -852,7 +978,7 @@ function seekToHookIfNeeded(videoEl, episode) {
 }
 
 function detachVideoSource(videoEl) {
-    if (!videoEl || videoEl.dataset.loaded !== 'true') return;
+    if (!videoEl) return;
     try {
         videoEl.pause();
         if (videoEl._hls) {
@@ -862,27 +988,62 @@ function detachVideoSource(videoEl) {
         videoEl.removeAttribute('src');
         videoEl.preload = 'none';
         delete videoEl.dataset.loaded;
+        delete videoEl.dataset.candidateIndex;
+        updateFeedPlayTriggerState(videoEl, false);
         videoEl.load();
     } catch (e) {}
 }
 
-function attachVideoSource(videoEl, episode = null) {
-    if (!videoEl || videoEl.dataset.loaded === 'true') return;
-    const mode = window.dataController?.getMode?.() || 'ultra';
-    const rawMediaUrl = (mode === 'ultra' && (episode?.hls240Url || episode?.lowResUrl))
-        ? (episode.hls240Url || episode.lowResUrl)
-        : (videoEl.dataset.mediaUrl || '');
-    const actualMediaUrl = getCleanMediaUrl(rawMediaUrl);
-    if (!actualMediaUrl) return;
+function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0, autoPlayAfterLoad = false) {
+    if (!videoEl || !Array.isArray(candidates) || candidates.length === 0) return;
 
+    const mode = window.dataController?.getMode?.() || 'ultra';
+    const canPlayNativeHls = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
+    const canPlayHlsJs = Boolean(window.Hls && window.Hls.isSupported());
+
+    let idx = startIndex;
+    while (idx < candidates.length) {
+        const url = candidates[idx];
+        if (url.includes('.m3u8') && !canPlayNativeHls && !canPlayHlsJs) {
+            idx += 1;
+            continue;
+        }
+        break;
+    }
+
+    if (idx >= candidates.length) {
+        delete videoEl.dataset.loaded;
+        updateFeedPlayTriggerState(videoEl, false);
+        toast('Video file is unavailable for this episode.', 'error');
+        return;
+    }
+
+    const actualMediaUrl = candidates[idx];
     videoEl.dataset.loaded = 'true';
+    videoEl.dataset.candidateIndex = String(idx);
     videoEl.preload = 'metadata';
-    window.dataController?.registerMediaElement?.(videoEl);
+
+    if (videoEl._hls) {
+        videoEl._hls.destroy();
+        videoEl._hls = null;
+    }
+
+    const tryNextCandidate = () => {
+        const nextIndex = idx + 1;
+        if (nextIndex < candidates.length) {
+            applyMediaCandidateToVideo(videoEl, episode, candidates, nextIndex, !videoEl.paused || autoPlayAfterLoad);
+        } else {
+            delete videoEl.dataset.loaded;
+            updateFeedPlayTriggerState(videoEl, false);
+        }
+    };
+
+    videoEl.onerror = () => tryNextCandidate();
 
     if (actualMediaUrl.includes('.m3u8')) {
-        if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        if (canPlayNativeHls) {
             videoEl.src = actualMediaUrl;
-        } else if (window.Hls && window.Hls.isSupported()) {
+        } else if (canPlayHlsJs) {
             const maxHeight = mode === 'ultra' ? 240 : mode === 'balanced' ? 480 : 720;
             const hls = new window.Hls({
                 capLevelToPlayerSize: true,
@@ -894,20 +1055,25 @@ function attachVideoSource(videoEl, episode = null) {
             hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
                 const levels = data?.levels || [];
                 let capIndex = -1;
-                levels.forEach((lvl, idx) => {
-                    if ((lvl.height || 0) <= maxHeight) capIndex = idx;
+                levels.forEach((lvl, levelIdx) => {
+                    if ((lvl.height || 0) <= maxHeight) capIndex = levelIdx;
                 });
                 if (capIndex >= 0) {
                     hls.autoLevelCapping = capIndex;
                     if (mode === 'ultra') hls.currentLevel = capIndex;
                 }
             });
+            hls.on(window.Hls.Events.ERROR, (_, data) => {
+                if (data?.fatal) {
+                    hls.destroy();
+                    videoEl._hls = null;
+                    tryNextCandidate();
+                }
+            });
             window.dataController?.configureHls?.(hls);
             hls.loadSource(actualMediaUrl);
             hls.attachMedia(videoEl);
             videoEl._hls = hls;
-        } else {
-            videoEl.src = actualMediaUrl;
         }
     } else {
         videoEl.src = actualMediaUrl;
@@ -916,6 +1082,40 @@ function attachVideoSource(videoEl, episode = null) {
     if (episode) {
         videoEl.addEventListener('loadedmetadata', () => seekToHookIfNeeded(videoEl, episode), { once: true });
     }
+
+    if (autoPlayAfterLoad) {
+        safePlay(videoEl);
+    }
+}
+
+async function attachVideoSource(videoEl, episode = null, autoPlayAfterLoad = false) {
+    if (!videoEl || videoEl.dataset.loaded === 'true') return;
+    const mode = window.dataController?.getMode?.() || 'ultra';
+    let targetEpisode = episode || videoEl._episodeData || null;
+    let candidates = getEpisodeCandidateMediaUrls(targetEpisode, mode);
+
+    if (candidates.length === 0 && videoEl.dataset.mediaUrl) {
+        candidates = [getCleanMediaUrl(videoEl.dataset.mediaUrl)];
+    }
+
+    if (candidates.length === 0 && targetEpisode?._id) {
+        videoEl.dataset.loaded = 'loading';
+        const fullRes = await api(`/episodes/${targetEpisode._id}`, { skipCache: true }).catch(() => null);
+        const fullEp = fullRes?.episode || fullRes;
+        if (fullEp && typeof fullEp === 'object') {
+            targetEpisode = { ...targetEpisode, ...fullEp };
+            videoEl._episodeData = targetEpisode;
+            candidates = getEpisodeCandidateMediaUrls(targetEpisode, mode);
+        }
+    }
+
+    if (candidates.length === 0) {
+        delete videoEl.dataset.loaded;
+        toast('No playable video URL found for this episode.', 'error');
+        return;
+    }
+
+    applyMediaCandidateToVideo(videoEl, targetEpisode, candidates, 0, autoPlayAfterLoad);
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -945,11 +1145,6 @@ const feedObserver = new IntersectionObserver((entries) => {
             }
             const epId = entry.target.dataset.episodeId;
             const epData = state.feedEpisodes.find(e => String(e._id) === String(epId)) || {};
-            // Visibility alone must never start a media download or playback.
-            // Playback is initiated only by the explicit click handler below.
-            if (currentlyPlaying && currentlyPlaying !== video) {
-                currentlyPlaying.pause();
-            }
 
             const allCards = [...$$('#tiktok-feed .feed-video-card')];
             const activeIndex = allCards.indexOf(entry.target);
@@ -1001,7 +1196,7 @@ async function openSeries(id, options = {}) {
         const episodes = sortSeriesEpisodes(episodesData.episodes || []).map(ep => ({
             ...ep,
             seriesId: (ep.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId : seriesInfo
-        })).filter(ep => getEpisodeCardVideoUrl(ep));
+        }));
 
         state.currentSeries = seriesInfo;
         state.viewingSeriesId = String(seriesInfo._id);
@@ -1033,7 +1228,7 @@ async function openSeries(id, options = {}) {
         if (featured) {
             featured.classList.remove('hidden');
             featured.innerHTML = `
-                <article class="featured-card" style="background-image: linear-gradient(to top, rgba(17,17,17,1) 0%, rgba(17,17,17,0.45) 100%), url('${image(seriesInfo.coverImage)}')">
+                <article class="featured-card" style="background-image: linear-gradient(to top, rgba(17,17,17,1) 0%, rgba(17,17,17,0.45) 100%), url('${image(getRawSeriesCover(seriesInfo))}')">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; position:relative; z-index:10;">
                         <button class="button button-quiet" data-action="back-to-discover">← Back to Series</button>
                         ${completed ? '<span style="background:rgba(34,197,94,0.2); border:1px solid #22c55e; color:#22c55e; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px;">✓ Completed Series</span>' : '<span style="background:rgba(212,160,23,0.16); border:1px solid rgba(212,160,23,0.5); color:#ffd24c; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px;">● Ongoing Series</span>'}
@@ -1170,7 +1365,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
         feedContainer.innerHTML = '';
 
         episodes.forEach((episode, index) => {
-            const actualMediaUrl = episode.mediaUrl || episode.videoUrl || episode.hlsUrl || '';
+            const actualMediaUrl = getEpisodeCardVideoUrl(episode);
             const hookStart = getEpisodeHookStart(episode);
             const previewEnd = hookStart + PREVIEW_LIMIT;
 
@@ -1210,9 +1405,19 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const epNumText = episode.episodeNumber ? `Episode ${episode.episodeNumber} · ` : '';
             const isFollowing = Boolean(episode.isFollowing);
             const followIconBadge = buildFollowBadgeMarkup(isFollowing, creatorId);
+            const posterUrl = seriesCoverImage(
+                episode.thumbnailUrl ||
+                episode.thumbnail ||
+                episode.posterUrl ||
+                getRawSeriesCover(episode.seriesId) ||
+                ''
+            );
 
             cardEl.innerHTML = `
-                <video preload="none" poster="${esc(seriesCoverImage(episode.thumbnailUrl || episode.thumbnail || episode.posterUrl || episode.seriesId?.coverImage || ''))}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
+                <video preload="none" poster="${esc(posterUrl)}" loop playsinline ${episode.hasAccess ? 'controls' : ''}></video>
+                <button type="button" class="feed-play-trigger" aria-label="Play episode video" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:68px; height:68px; border-radius:50%; background:rgba(15,15,18,0.78); border:2px solid #ffd24c; color:#ffd24c; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:25; box-shadow:0 8px 28px rgba(0,0,0,0.65);">
+                    <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                </button>
                 ${lockScreen}
                 <div class="feed-overlay">
                     <h3 style="margin:2px 0 0; font-size:18px; font-weight:700;">${esc(episode.title)}</h3>
@@ -1249,25 +1454,46 @@ async function openEpisode(id, preloadedEpisodes = null) {
                 </div>`;
 
             const videoEl = cardEl.querySelector('video');
+            const playTriggerBtn = cardEl.querySelector('.feed-play-trigger');
             videoEl.dataset.mediaUrl = actualMediaUrl;
-
-            // Do not attach a media URL while rendering the feed.
-            // The first network request for video happens only after the user taps Play.
+            videoEl._episodeData = episode;
             videoEl.preload = 'none';
+
+            const triggerPlayback = async () => {
+                if (currentlyPlaying && currentlyPlaying !== videoEl) {
+                    currentlyPlaying.pause();
+                }
+                currentlyPlaying = videoEl;
+                if (videoEl.dataset.loaded !== 'true') {
+                    await attachVideoSource(videoEl, episode, true);
+                    seekToHookIfNeeded(videoEl, episode);
+                } else {
+                    safePlay(videoEl);
+                }
+            };
+
+            playTriggerBtn?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerPlayback();
+            });
+
             videoEl.addEventListener('click', () => {
                 if (videoEl.dataset.loaded === 'true' && !videoEl.paused) {
                     videoEl.pause();
                     return;
                 }
-                if (currentlyPlaying && currentlyPlaying !== videoEl) {
-                    currentlyPlaying.pause();
-                }
+                triggerPlayback();
+            });
+
+            videoEl.addEventListener('play', () => {
+                updateFeedPlayTriggerState(videoEl, true);
                 if (videoEl.dataset.loaded !== 'true') {
-                    attachVideoSource(videoEl, episode);
-                    seekToHookIfNeeded(videoEl, episode);
+                    triggerPlayback();
                 }
-                currentlyPlaying = videoEl;
-                safePlay(videoEl);
+            });
+
+            videoEl.addEventListener('playing', () => {
+                updateFeedPlayTriggerState(videoEl, true);
             });
 
             let hasTrackedView = false;
@@ -1317,11 +1543,21 @@ async function openEpisode(id, preloadedEpisodes = null) {
                 }
             });
 
-            videoEl.addEventListener('pause', () => saveProgressFeed(episode, videoEl, false, true));
-            videoEl.addEventListener('ended', () => saveProgressFeed(episode, videoEl, true, true));
+            videoEl.addEventListener('pause', () => {
+                updateFeedPlayTriggerState(videoEl, false);
+                saveProgressFeed(episode, videoEl, false, true);
+            });
+            videoEl.addEventListener('ended', () => {
+                updateFeedPlayTriggerState(videoEl, false);
+                saveProgressFeed(episode, videoEl, true, true);
+            });
 
             feedContainer.appendChild(cardEl);
             feedObserver.observe(cardEl);
+
+            if (index === 0) {
+                triggerPlayback();
+            }
         });
 
         refreshAdsBridge();
@@ -1393,7 +1629,7 @@ function watchProgressRow(item, extraClass = '') {
     const seriesId = item.seriesId?._id || item.seriesId;
     const seriesTitle = item.seriesId?.title || 'Series';
     const episodeTitle = item.episodeId?.title || 'Episode';
-    const thumbnail = image(item.seriesId?.coverImage);
+    const thumbnail = image(getRawSeriesCover(item.seriesId));
 
     return `<button type="button" class="profile-list-row watch-progress-row ${extraClass}" data-history-episode="${esc(episodeId)}" data-history-series="${esc(seriesId)}">
         <img class="watch-history-thumbnail" src="${esc(thumbnail)}" alt="" loading="lazy" decoding="async">
@@ -2090,7 +2326,6 @@ async function loadWallet() {
             return true;
         });
 
-        // Merge any Direct Watch-Ad unlocked episodes from profile if not already present in wallet transactions
         const existingAdUnlockEpisodeIds = new Set(
             txArray
                 .filter(tx => String(tx?.type || '').toUpperCase() === 'AD_UNLOCK')
