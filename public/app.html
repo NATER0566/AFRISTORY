@@ -847,6 +847,12 @@
       transition: border-radius 0.25s ease, box-shadow 0.25s ease, width 0.25s ease, height 0.25s ease;
     }
 
+    /* Hide any residual native media controls */
+    .feed-video-card video::-webkit-media-controls,
+    .feed-video-card video::-webkit-media-controls-enclosure {
+      display: none !important;
+    }
+
     @media (orientation: portrait) {
       .feed-video-card.is-landscape-video video {
         width: 100%;
@@ -927,7 +933,6 @@
       }
     }
 
-    /* Clean Back Pill (No Rotate or Fit/Fill clutter) */
     .watch-floating-bar {
       position: absolute;
       top: 60px;
@@ -967,7 +972,6 @@
       color: var(--gold-bright);
     }
 
-    /* Hide any duplicate "Profile ->" pill; users tap the circular creator avatar on the right instead */
     .feed-creator-trigger {
       display: none !important;
     }
@@ -2305,6 +2309,15 @@
             <option>Short Film</option>
           </select>
         </label>
+        <label>Culture
+          <select id="culture-filter">
+            <option value="">All cultures</option>
+            <option>Tiv</option><option>Igbo</option><option>Yoruba</option><option>Hausa</option>
+            <option>Benin / Edo</option><option>Ibibio / Efik</option><option>Fulani</option><option>Ijaw</option>
+            <option>Urhobo</option><option>Zulu</option><option>Swahili</option><option>Akan / Ashanti</option>
+            <option>Kikuyu</option><option>Pan-African</option>
+          </select>
+        </label>
         <label>Language
           <select id="language-filter">
             <option value="">All languages</option>
@@ -2957,13 +2970,19 @@
             <input name="genre" maxlength="80" placeholder="Drama, Romance...">
           </div>
           <div class="studio-field">
+            <label class="studio-field-label"><span>Culture</span></label>
+            <input name="culturalCategory" maxlength="80" placeholder="e.g. Tiv, Yoruba, Igbo...">
+          </div>
+        </div>
+        <div class="studio-form-row">
+          <div class="studio-field">
             <label class="studio-field-label"><span>Language</span></label>
             <input name="language" value="English" maxlength="40">
           </div>
-        </div>
-        <div class="studio-field">
-          <label class="studio-field-label"><span>Tags</span></label>
-          <input name="tags" placeholder="culture, family, Lagos">
+          <div class="studio-field">
+            <label class="studio-field-label"><span>Tags</span></label>
+            <input name="tags" placeholder="culture, family, Lagos">
+          </div>
         </div>
         <div class="studio-field">
           <label class="studio-field-label"><span>Cover Image</span></label>
@@ -3015,7 +3034,6 @@
       const tiktokFeed = document.getElementById('tiktok-feed');
       const modalRoot = document.getElementById('modal-root');
 
-      // Remove any stray Fit/Fill or Rotate buttons if injected dynamically
       function purgeUnwantedWatchButtons() {
         document.querySelectorAll('#watch-fit-btn, #watch-rotate-btn, [data-action="toggle-fit"], [data-action="toggle-fill"], [data-action="rotate-screen"]').forEach((el) => el.remove());
       }
@@ -3133,6 +3151,8 @@
       const episodeGridEl = document.getElementById('dramabox-episode-grid');
 
       let isScrubbing = false;
+      let pendingSeekTime = null;
+      let seekLockUntil = 0;
       let activeCard = null;
       let activeVideo = null;
       let seriesEpisodesCache = new Map();
@@ -3196,6 +3216,10 @@
         const card = detectActiveFeedCard();
         activeCard = card;
         const video = card?.querySelector('video') || null;
+        if (video !== activeVideo) {
+          pendingSeekTime = null;
+          seekLockUntil = 0;
+        }
         activeVideo = video;
 
         const cards = getAllFeedCards();
@@ -3224,7 +3248,7 @@
           seriesTitleEl.textContent = sTitle;
         }
 
-        if (video && !isScrubbing) {
+        if (video && !isScrubbing && Date.now() >= seekLockUntil) {
           let bufEnd = 0;
           try {
             if (video.buffered && video.buffered.length > 0) {
@@ -3243,7 +3267,7 @@
         }
       }, 250);
 
-      function seekFromClientX(clientX, commitVideo = true) {
+      function seekFromClientX(clientX, commitVideo = false) {
         if (!scrubTrack || !activeVideo) return;
         const rect = scrubTrack.getBoundingClientRect();
         if (!rect.width) return;
@@ -3251,8 +3275,10 @@
         const dur = activeVideo.duration;
         if (Number.isFinite(dur) && dur > 0) {
           const targetTime = ratio * dur;
+          pendingSeekTime = targetTime;
           updateScrubberVisuals(targetTime, dur);
           if (commitVideo) {
+            seekLockUntil = Date.now() + 1200;
             try {
               activeVideo.currentTime = targetTime;
             } catch (_) {}
@@ -3268,13 +3294,13 @@
           isScrubbing = true;
           scrubTrack.classList.add('is-dragging');
           try { scrubTrack.setPointerCapture(e.pointerId); } catch (_) {}
-          seekFromClientX(e.clientX, true);
+          seekFromClientX(e.clientX, false);
         });
 
         scrubTrack.addEventListener('pointermove', (e) => {
           if (!isScrubbing) return;
           e.stopPropagation();
-          seekFromClientX(e.clientX, true);
+          seekFromClientX(e.clientX, false);
         });
 
         const endScrub = (e) => {
@@ -3322,12 +3348,15 @@
         const rm = window.AfriStoryRequestManager;
         const fetcher = rm && typeof rm.fetch === 'function'
           ? (url) => rm.fetch(url, { dedupe: true, dedupeKey: `drawer:eps:${seriesId}` })
-          : (url) => fetch(url);
+          : (url) => fetch(url, { credentials: 'include' });
 
         try {
-          const res = await fetcher(`/api/episodes?seriesId=${encodeURIComponent(seriesId)}&limit=50`);
+          const res = await fetcher(`/api/series/${encodeURIComponent(seriesId)}/episodes?limit=20`);
           const json = await res.json().catch(() => ({}));
-          const list = Array.isArray(json?.episodes) ? json.episodes : (Array.isArray(json?.data) ? json.data : []);
+          const payload = json?.data || json;
+          const list = Array.isArray(payload?.episodes)
+            ? payload.episodes
+            : (Array.isArray(payload) ? payload : []);
           if (list.length) {
             seriesEpisodesCache.set(seriesId, list);
           }
@@ -3361,8 +3390,8 @@
           const epId = String(ep._id || ep.id || '');
           const epNum = ep.episodeNumber || (rangeStart + i + 1);
           const isCurrent = activeEpisodeId && epId === String(activeEpisodeId);
-          const isLocked = Boolean(ep.isLocked || ep.locked);
-          const access = String(ep.access || 'Free').toLowerCase();
+          const isLocked = ep.hasAccess === false || Boolean(ep.isLocked || ep.locked);
+          const access = String(ep.access || (ep.isFree ? 'Free' : 'Premium')).toLowerCase();
 
           const tile = document.createElement('button');
           tile.type = 'button';
@@ -3372,7 +3401,7 @@
           if (isLocked) {
             badge.className = 'dramabox-tile-tag is-locked';
             badge.textContent = `🔒 ${ep.coinCost || 15}`;
-          } else if (access === 'ad') {
+          } else if (access === 'ad' || ep.adUnlockable) {
             badge.className = 'dramabox-tile-tag is-ad';
             badge.textContent = 'AD';
           } else {
@@ -3404,7 +3433,7 @@
               setTimeout(syncActiveDramaBoxState, 320);
             } else {
               window.dispatchEvent(new CustomEvent('afristory:select-episode', {
-                detail: { seriesId: ep.seriesId || activeCard?.dataset?.seriesId, episodeId: epId, episodeNumber: epNum }
+                detail: { seriesId: ep.seriesId?._id || ep.seriesId || activeCard?.dataset?.seriesId, episodeId: epId, episodeNumber: epNum }
               }));
             }
           });
@@ -3463,6 +3492,14 @@
         if (!video) return;
         card.dataset.ambientEnhanced = '1';
 
+        video.controls = false;
+        video.removeAttribute('controls');
+        video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.setAttribute('controlsList', 'nodownload');
+        video.setAttribute('disablePictureInPicture', 'true');
+
         const backdrop = document.createElement('div');
         backdrop.className = 'feed-ambient-backdrop';
         const posterUrl = video.getAttribute('poster') || card.dataset.poster || '';
@@ -3520,9 +3557,18 @@
           paintAmbientFrame();
           syncActiveDramaBoxState();
         });
-        video.addEventListener('loadeddata', paintAmbientFrame);
-        video.addEventListener('seeked', paintAmbientFrame);
+        video.addEventListener('loadeddata', () => {
+          video.removeAttribute('poster');
+          paintAmbientFrame();
+        });
+        video.addEventListener('seeked', () => {
+          seekLockUntil = 0;
+          pendingSeekTime = null;
+          paintAmbientFrame();
+          syncActiveDramaBoxState();
+        });
         video.addEventListener('play', () => {
+          video.removeAttribute('poster');
           classifyAspectRatio();
           paintAmbientFrame();
           startAmbientLoop();
@@ -3541,6 +3587,11 @@
         tiktokFeed.querySelectorAll('.feed-creator-trigger').forEach((pill) => pill.remove());
         tiktokFeed.querySelectorAll('a[download], [data-action="download-episode"], [data-action="export-episode"]').forEach((el) => el.remove());
         tiktokFeed.querySelectorAll('video').forEach((v) => {
+          v.controls = false;
+          v.removeAttribute('controls');
+          v.playsInline = true;
+          v.setAttribute('playsinline', '');
+          v.setAttribute('webkit-playsinline', '');
           v.setAttribute('controlsList', 'nodownload');
           v.setAttribute('disablePictureInPicture', 'true');
         });
@@ -3549,121 +3600,4 @@
       }
 
       function injectCreatorModalExportButtons() {
-        if (!modalRoot || modalRoot.classList.contains('hidden')) return;
-        const isCreatorActive = Boolean(creatorSection && !creatorSection.classList.contains('hidden'));
-        if (!isCreatorActive) return;
-
-        modalRoot.querySelectorAll('[data-episode-id]').forEach((node) => {
-          const epId = node.getAttribute('data-episode-id');
-          if (!epId) return;
-          const row = node.closest('.profile-list-row, .episode-row, .data-row, li, div') || node;
-          if (row.querySelector('[data-action="export-episode"]')) return;
-
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'af-creator-export-btn';
-          btn.setAttribute('data-action', 'export-episode');
-          btn.setAttribute('data-episode-id', epId);
-          btn.textContent = 'Export MP4';
-          row.appendChild(btn);
-        });
-      }
-
-      if (modalRoot) {
-        new MutationObserver(injectCreatorModalExportButtons).observe(modalRoot, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['class']
-        });
-      }
-
-      document.addEventListener('click', (event) => {
-        const exportBtn = event.target.closest(
-          '[data-action="export-episode"], [data-action="open-export-studio"], [data-action="creator-export"], [data-export-episode]'
-        );
-        if (exportBtn) {
-          event.preventDefault();
-          event.stopPropagation();
-          const epId =
-            exportBtn.getAttribute('data-export-episode') ||
-            exportBtn.getAttribute('data-episode-id') ||
-            exportBtn.dataset.episodeId ||
-            undefined;
-          const studio = window.AfristoryExportStudio || window.AfriStoryExportStudio;
-          if (studio && typeof studio.open === 'function') {
-            studio.open(epId);
-          }
-          return;
-        }
-
-        const isFollowBadge = event.target.closest(
-          '[data-action="follow"], [data-action="toggle-follow"], .follow-badge, .feed-follow-btn, .avatar-plus'
-        );
-        if (isFollowBadge) return;
-
-        const avatarCircle = event.target.closest(
-          '.feed-sidebar .feed-avatar, .feed-sidebar .creator-avatar, .feed-sidebar [data-creator-id], .feed-sidebar [data-open-creator-profile], .feed-avatar-wrap'
-        );
-        if (!avatarCircle) return;
-
-        const card = avatarCircle.closest('.feed-video-card');
-        const creatorId =
-          avatarCircle.getAttribute('data-open-creator-profile') ||
-          avatarCircle.getAttribute('data-creator-id') ||
-          card?.getAttribute('data-creator-id') ||
-          card?.dataset?.creatorId;
-
-        if (!creatorId) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-        openCreatorProfileById(creatorId);
-      }, true);
-
-      if (tiktokFeed) {
-        cleanFeedCreatorControls();
-        new MutationObserver(cleanFeedCreatorControls).observe(tiktokFeed, {
-          childList: true,
-          subtree: true
-        });
-        tiktokFeed.addEventListener('scroll', () => {
-          window.requestAnimationFrame(syncActiveDramaBoxState);
-        }, { passive: true });
-      }
-
-      const libForm = document.getElementById('library-search-form');
-      const libInput = document.getElementById('library-search-input');
-      document.querySelectorAll('[data-quick-search]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const q = btn.getAttribute('data-quick-search') || '';
-          if (libInput && libForm) {
-            libInput.value = q;
-            libForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-          }
-        });
-      });
-
-      const videoInput = document.getElementById('upload-video-input');
-      const videoDropzone = document.getElementById('upload-video-dropzone');
-      const videoFilename = document.getElementById('upload-video-filename');
-      const videoFilesize = document.getElementById('upload-video-filesize');
-      const videoBadge = document.getElementById('upload-video-badge');
-
-      videoInput?.addEventListener('change', () => {
-        const file = videoInput.files && videoInput.files[0];
-        if (!file) return;
-        videoDropzone?.classList.add('has-file');
-        if (videoFilename) videoFilename.textContent = file.name;
-        if (videoFilesize) videoFilesize.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB ready`;
-        if (videoBadge) videoBadge.textContent = 'Selected ✓';
-      });
-    })();
-  </script>
-
-  <!-- Load Ads + Both main.js & main1.js in exact shared global defer order -->
-  <script defer src="/js/ads.js?v=25"></script>
-  <script defer src="/js/main.js?v=25"></script>
-  <script defer src="/js/main1.js?v=25"></script>
-</body>
-</html>
+        if (!modalRoot || modal
