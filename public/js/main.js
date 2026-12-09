@@ -98,29 +98,53 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 /* ============================================================================ */
-/* NON-BLOCKING API WRAPPER */
+/* NON-BLOCKING, DEDUPLICATED & CACHE-AWARE API WRAPPER */
 /* ============================================================================ */
+const CACHEABLE_GET_PREFIXES = ['/series/discover', '/series/', '/episodes/feed', '/episodes/'];
+
+function isCacheableGetPath(path) {
+    if (!CACHEABLE_GET_PREFIXES.some(prefix => path.startsWith(prefix))) return false;
+    return !/\/(watch|record-view|comments|unlock|like|rate)/.test(path);
+}
+
 const api = async (path, options = {}) => {
     const controller = new AbortController();
     const timeoutMs = Number(options.timeout) > 0 ? Number(options.timeout) : 15000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const method = (options.method || 'GET').toUpperCase();
-
+    const dataMode = window.dataController?.getMode?.() || 'ultra';
+    const cacheKey = `api:${dataMode}:${path}`;
     const startTime = performance.now();
 
     try {
-        const { timeout, isExplicitLogout, ...restOptions } = options;
+        if (method === 'GET' && !options.skipCache && isCacheableGetPath(path) && window.cacheManager?.get) {
+            const cached = await window.cacheManager.get(cacheKey).catch(() => null);
+            if (cached !== null && cached !== undefined) return cached;
+        }
+
+        const { timeout, isExplicitLogout, skipCache, ...restOptions } = options;
+        const headers = new Headers(restOptions.headers || {});
+        if (!headers.has('X-Data-Mode')) {
+            headers.set('X-Data-Mode', dataMode);
+        }
+
         const fetchOptions = {
             credentials: 'include',
             signal: controller.signal,
-            ...restOptions
+            ...restOptions,
+            headers
         };
 
         if (method === 'GET' && !fetchOptions.cache) {
             fetchOptions.cache = 'no-cache'; // Revalidate with ETag; private responses must send Cache-Control: no-store from the server.
         }
 
-        const response = await fetch(`${API}${path}`, fetchOptions);
+        const runner = window.requestManager?.fetch
+            ? () => window.requestManager.fetch(`${API}${path}`, fetchOptions)
+            : () => fetch(`${API}${path}`, fetchOptions);
+
+        const response = await runner();
+        window.dataMonitor?.recordResponse?.(path, response);
 
         const duration = performance.now() - startTime;
         if (duration > 3000) {
@@ -138,7 +162,16 @@ const api = async (path, options = {}) => {
             throw new Error(data.message || 'Request failed');
         }
 
-        return data.data !== undefined ? data.data : data;
+        const result = data.data !== undefined ? data.data : data;
+
+        if (method === 'GET' && isCacheableGetPath(path) && window.cacheManager?.set) {
+            window.cacheManager.set(cacheKey, result, 120000).catch(() => {});
+        } else if (method !== 'GET' && window.cacheManager?.invalidatePrefix) {
+            window.cacheManager.invalidatePrefix(`api:${dataMode}:/series`).catch(() => {});
+            window.cacheManager.invalidatePrefix(`api:${dataMode}:/episodes`).catch(() => {});
+        }
+
+        return result;
     } catch (error) {
         if (error.name === 'AbortError') throw new Error('Request timeout');
         throw error;
@@ -161,6 +194,9 @@ const image = value => {
     if (!value || typeof value !== 'string') {
         return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=400&q=70';
     }
+    if (window.dataController?.optimizeImageUrl) {
+        return window.dataController.optimizeImageUrl(value, 360);
+    }
     if (value.includes('unsplash.com')) {
         try {
             const url = new URL(value);
@@ -180,6 +216,9 @@ const image = value => {
 function seriesCoverImage(value) {
     if (!value || typeof value !== 'string') {
         return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=600&q=75';
+    }
+    if (window.dataController?.optimizeImageUrl) {
+        return window.dataController.optimizeImageUrl(value, 480);
     }
     if (value.includes('unsplash.com')) {
         try {
@@ -219,7 +258,7 @@ function getCleanMediaUrl(rawUrl) {
 }
 
 function getEpisodeCardVideoUrl(episode) {
-    return getCleanMediaUrl(episode?.hlsUrl || episode?.videoUrl || episode?.mediaUrl || '');
+    return getCleanMediaUrl(episode?.hls240Url || episode?.lowResUrl || episode?.hlsUrl || episode?.videoUrl || episode?.mediaUrl || '');
 }
 
 function sortSeriesEpisodes(episodes) {
@@ -309,7 +348,7 @@ function renderHeaderUser(user = state.user) {
         nameEl.title = displayName;
     }
     if (avatarUrl) {
-        avatarWrap.innerHTML = `<img src="${image(avatarUrl)}" alt="${esc(displayName)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"/>`;
+        avatarWrap.innerHTML = `<img src="${image(avatarUrl)}" alt="${esc(displayName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"/>`;
     } else {
         const initial = (displayName || 'A').trim().charAt(0).toUpperCase() || 'A';
         avatarWrap.innerHTML = `<span class="profile-initial">${esc(initial)}</span>`;
@@ -367,6 +406,7 @@ function setSection(name) {
         if (activeVideo) {
             saveProgressFeed(state.currentEpisode, activeVideo, false, true);
             activeVideo.pause();
+            activeVideo._hls?.stopLoad?.();
         }
     }
 
@@ -449,7 +489,7 @@ function ensureClassificationControls() {
 }
 
 /* ============================================================================ */
-/* SERIES & EPISODE CARDS (DATA-SMART PREVIEW ON INTERACTION) */
+/* SERIES & EPISODE CARDS (POSTER-ONLY IN CATALOGUE GRIDS — 0 KB VIDEO DATA) */
 /* ============================================================================ */
 function setSeriesCoverAspect(img) {
     if (!img || !img.naturalWidth) return;
@@ -487,7 +527,7 @@ function card(series, opts = {}) {
     return `<article class="series-card" data-series-id="${esc(series._id)}">
         <div class="card-image">
             <div class="card-image-backdrop" style="background-image: url('${safeCoverUrl}')"></div>
-            <img class="card-image-main" src="${safeCoverUrl}" alt="${safeTitle}" loading="lazy" />
+            <img class="card-image-main" src="${safeCoverUrl}" alt="${safeTitle}" loading="lazy" decoding="async" />
             ${statusBadge}
         </div>
         <div class="card-body">
@@ -504,7 +544,6 @@ function card(series, opts = {}) {
 function episodeCard(episode, tagOverride = null) {
     const series = (episode.seriesId && typeof episode.seriesId === 'object') ? episode.seriesId : {};
     const creator = (series.creatorId && typeof series.creatorId === 'object') ? series.creatorId : {};
-    const previewVideoUrl = getEpisodeCardVideoUrl(episode);
     const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
 
@@ -744,7 +783,7 @@ async function toggleSeriesCompletion(seriesId, currentCompleted) {
 });
 
 /* ============================================================================ */
-/* TIKTOK STYLE FEED, CREATOR PROFILE LINK & LOW-DATA STREAMING */
+/* TIKTOK STYLE FEED, CREATOR PROFILE LINK & ULTRA LOW-DATA STREAMING */
 /* ============================================================================ */
 function buildFollowBadgeMarkup(isFollowing, creatorId = '') {
     if (isFollowing) {
@@ -829,23 +868,41 @@ function detachVideoSource(videoEl) {
 
 function attachVideoSource(videoEl, episode = null) {
     if (!videoEl || videoEl.dataset.loaded === 'true') return;
-    const rawMediaUrl = videoEl.dataset.mediaUrl || '';
+    const mode = window.dataController?.getMode?.() || 'ultra';
+    const rawMediaUrl = (mode === 'ultra' && (episode?.hls240Url || episode?.lowResUrl))
+        ? (episode.hls240Url || episode.lowResUrl)
+        : (videoEl.dataset.mediaUrl || '');
     const actualMediaUrl = getCleanMediaUrl(rawMediaUrl);
     if (!actualMediaUrl) return;
+
     videoEl.dataset.loaded = 'true';
     videoEl.preload = 'metadata';
+    window.dataController?.registerMediaElement?.(videoEl);
 
     if (actualMediaUrl.includes('.m3u8')) {
         if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
             videoEl.src = actualMediaUrl;
         } else if (window.Hls && window.Hls.isSupported()) {
+            const maxHeight = mode === 'ultra' ? 240 : mode === 'balanced' ? 480 : 720;
             const hls = new window.Hls({
                 capLevelToPlayerSize: true,
-                startLevel: -1,
-                maxBufferLength: 8,
-                maxMaxBufferLength: 16,
+                startLevel: mode === 'ultra' ? 0 : -1,
+                maxBufferLength: mode === 'ultra' ? 4 : 8,
+                maxMaxBufferLength: mode === 'ultra' ? 8 : 16,
                 backBufferLength: 0
             });
+            hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
+                const levels = data?.levels || [];
+                let capIndex = -1;
+                levels.forEach((lvl, idx) => {
+                    if ((lvl.height || 0) <= maxHeight) capIndex = idx;
+                });
+                if (capIndex >= 0) {
+                    hls.autoLevelCapping = capIndex;
+                    if (mode === 'ultra') hls.currentLevel = capIndex;
+                }
+            });
+            window.dataController?.configureHls?.(hls);
             hls.loadSource(actualMediaUrl);
             hls.attachMedia(videoEl);
             videoEl._hls = hls;
@@ -860,6 +917,17 @@ function attachVideoSource(videoEl, episode = null) {
         videoEl.addEventListener('loadedmetadata', () => seekToHookIfNeeded(videoEl, episode), { once: true });
     }
 }
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (currentlyPlaying && !currentlyPlaying.paused) {
+        currentlyPlaying.pause();
+    }
+    $$('#tiktok-feed video').forEach(v => {
+        if (!v.paused) v.pause();
+        v._hls?.stopLoad?.();
+    });
+});
 
 function cleanupFeedVideos() {
     $$('#tiktok-feed video').forEach(video => detachVideoSource(video));
@@ -1136,7 +1204,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const creatorImgUrl = creatorObj.profileImage || creatorObj.userId?.profileImage;
             const fallbackInitial = esc((creatorName || 'A')[0].toUpperCase());
             const profileDisplayHtml = creatorImgUrl
-                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
+                ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
                 : `<span style="font-weight:800; color:#fff; font-size:18px; line-height:1;">${fallbackInitial}</span>`;
 
             const epNumText = episode.episodeNumber ? `Episode ${episode.episodeNumber} · ` : '';
@@ -1442,7 +1510,7 @@ async function loadComments(id, force = false) {
     if (!id || (!force && lastCommentsEpisodeId === id)) return;
     lastCommentsEpisodeId = id;
     try {
-        const result = await api(`/comments/episode/${id}?limit=50`) || {};
+        const result = await api(`/comments/episode/${id}?limit=20`) || {};
         const render = comment => {
             const username = comment.userId?.username || 'Story lover';
             return `<article class="comment"><span class="comment-meta">${esc(username)}</span><p>${esc(comment.text)}</p><button type="button" class="text-button" data-reply-comment="${esc(comment._id)}" data-reply-user="${esc(username)}">Reply</button>${comment.replies?.length ? `<div class="comment-replies">${comment.replies.map(render).join('')}</div>` : ''}</article>`;
@@ -1962,7 +2030,7 @@ async function loadWallet() {
     try {
         const [rawWallet = {}, rawTransactions = {}, rawPackages = null, rawProfile = null, rawCreatorUnlocks = null] = await Promise.all([
             api('/wallet/me/balance').catch(() => ({})),
-            api('/wallet/me/transactions?limit=30').catch(() => ({})),
+            api('/wallet/me/transactions?limit=20').catch(() => ({})),
             api('/payment/packages').catch(() => null),
             api('/users/me/profile').catch(() => null),
             api('/wallet/me/creator-unlocks?limit=20').catch(() => null)
@@ -2243,7 +2311,7 @@ async function loadFollowersList() {
         if (modalList) {
             modalList.innerHTML = followers.map(f => {
                 const avatar = f.profileImage
-                    ? `<img src="${image(f.profileImage)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+                    ? `<img src="${image(f.profileImage)}" alt="${esc(f.displayName || f.username || 'Follower')}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
                     : `<span style="font-weight:bold;color:#fff;font-size:18px;">${esc((f.displayName || f.username || 'U')[0].toUpperCase())}</span>`;
 
                 const mutualBadge = f.isMutual
