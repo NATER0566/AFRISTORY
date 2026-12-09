@@ -1,52 +1,87 @@
 <!doctype html>
 <html lang="en">
 <head>
-
-
-<meta property="og:type" content="website">
-<meta property="og:image" content="https://afristory.live/logo.png.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:image" content="https://afristory.live/logo.png.jpg">
-
-  
-  <script src="https://robinsads.com/ads.js" data-website-id="6b06e5d10354f7305a5bc51b"></script>
-
-  <meta name="8d88086ab803e8ce6e903cbf141dcd2916a84f9e" content="8d88086ab803e8ce6e903cbf141dcd2916a84f9e" />
-  <meta name="referrer" content="no-referrer-when-downgrade" />
-  
-  <!-- WebPushr Tracking Code --> 
-  <script>(function(w,d, s, id) {if(typeof(w.webpushr)!=='undefined') return;w.webpushr=w.webpushr||function(){(w.webpushr.q=w.webpushr.q||[]).push(arguments)};var js, fjs = d.getElementsByTagName(s)[0];js = d.createElement(s); js.id = id;js.async=1;js.src = "https://cdn.webpushr.com/app.min.js";
-  fjs.parentNode.appendChild(js);}(window,document, 'script', 'webpushr-jssdk'));
-  webpushr('setup',{'key':'BNU5SGkr0e0hblBnGp11dDoVaxpXaOk7ErjAHxRhg8SsMEhJAwONUM4GZnLNpMUBg35mzdNgBSOcMQ4YlZaZ0SY' });</script>
-
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  
+  <meta name="referrer" content="no-referrer-when-downgrade">
+  <meta name="8d88086ab803e8ce6e903cbf141dcd2916a84f9e" content="8d88086ab803e8ce6e903cbf141dcd2916a84f9e">
+
   <!-- SEO & META TAGS -->
   <title>AfroStory | Premium African Digital Storytelling</title>
   <meta name="description" content="AfroStory is the premier digital streaming platform dedicated to authentic African narratives. Watch premium original series, short films, and documentaries made directly by African creators.">
   <link rel="canonical" href="https://afristory.live/">
+  <meta property="og:type" content="website">
   <meta property="og:title" content="AfroStory | Premium African Digital Storytelling">
   <meta property="og:description" content="Watch premium original series, short films, and documentaries made by African creators.">
   <meta property="og:url" content="https://afristory.live/">
-  <meta property="og:image" content="/images/og-image.jpg">
+  <meta property="og:image" content="https://afristory.live/logo.png.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://afristory.live/logo.png.jpg">
   <meta name="theme-color" content="#0B0B0D">
   <meta name="csrf-token" content="{{ csrfToken }}">
-  
-  <!-- FONTS & EXTERNAL LIBS -->
+
+  <!-- NON-BLOCKING THIRD-PARTY ADS & PUSH (DEFERRED IN ULTRA DATA SAVER) -->
+  <script src="https://robinsads.com/ads.js" data-website-id="6b06e5d10354f7305a5bc51b" async></script>
+  <script>
+    (function () {
+      function bootWebPushr() {
+        if (typeof window.webpushr !== 'undefined') return;
+        window.webpushr = window.webpushr || function () {
+          (window.webpushr.q = window.webpushr.q || []).push(arguments);
+        };
+        var js = document.createElement('script');
+        var fjs = document.getElementsByTagName('script')[0];
+        js.id = 'webpushr-jssdk';
+        js.async = true;
+        js.src = 'https://cdn.webpushr.com/app.min.js';
+        fjs.parentNode.insertBefore(js, fjs);
+        window.webpushr('setup', {
+          key: 'BNU5SGkr0e0hblBnGp11dDoVaxpXaOk7ErjAHxRhg8SsMEhJAwONUM4GZnLNpMUBg35mzdNgBSOcMQ4YlZaZ0SY'
+        });
+      }
+      var profile = null;
+      try { profile = localStorage.getItem('afro_data_profile'); } catch (_) {}
+      if (profile && profile !== 'ultra') {
+        window.addEventListener('load', bootWebPushr, { once: true });
+      } else {
+        ['pointerdown', 'keydown', 'scroll'].forEach(function (evt) {
+          window.addEventListener(evt, bootWebPushr, { once: true, passive: true });
+        });
+      }
+    })();
+  </script>
+
+  <!-- FONTS & EXTERNAL LIBS (TRIMMED WEIGHTS + DEFERRED SCRIPTS) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@600;700;800;900&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700;800;900&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/zxcvbn/4.4.2/zxcvbn.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  
+
   <script>
-    tailwind.config={theme:{extend:{fontFamily:{sans:['Inter','sans-serif'], display:['Space Grotesk', 'sans-serif']},colors:{background:'#0B0B0D',surface:'#16161A',accent:'#F5B82E',action:'#F97316',success:'#2ECC71',danger:'#E74C3C'}}}};
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Space Grotesk', 'sans-serif']
+          },
+          colors: {
+            background: '#0B0B0D',
+            surface: '#16161A',
+            accent: '#F5B82E',
+            action: '#F97316',
+            success: '#2ECC71',
+            danger: '#E74C3C'
+          }
+        }
+      }
+    };
   </script>
 
   <style>
@@ -156,7 +191,7 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       gap: 14px;
     }
-    
+
     .brand-logo-container { display: flex; align-items: center; gap: 12px; text-decoration: none; min-width: 0; flex-shrink: 1; }
     .brand-mark-box {
       width: 46px; height: 46px; font-size: 27px; flex-shrink: 0;
@@ -169,7 +204,7 @@
     .brand-text { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 900; letter-spacing: 0.8px; line-height: 1.05; }
     .brand-text-afro { color: #ffffff; }
     .brand-text-story { color: var(--gold); }
-    
+
     .header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
     .btn-outline, .btn-solid {
       min-height: 46px; padding: 0 22px; border-radius: 10px;
@@ -257,7 +292,7 @@
       color: var(--gold); font-size: 12px; font-weight: 900; letter-spacing: 0.14em;
       text-transform: uppercase; margin-bottom: 20px;
     }
-    
+
     .hero-copy h1 {
       margin: 0 0 20px;
       font-family: 'Space Grotesk', sans-serif;
@@ -302,11 +337,31 @@
     .hero-secondary svg { width: 17px; height: 17px; }
 
     .hero-proof-strip {
-      margin-top: 24px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+      margin-top: 24px; display: flex; align-items: center; gap: 14px 18px; flex-wrap: wrap;
       font-size: 13px; font-weight: 700; color: #CBD5E1;
     }
     .hero-proof-strip span { display: inline-flex; align-items: center; gap: 6px; }
     .hero-proof-strip i { color: var(--gold); }
+
+    .data-mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(46, 204, 113, 0.45);
+      background: rgba(46, 204, 113, 0.12);
+      color: #A7F3D0;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      transition: all 0.2s ease;
+    }
+    .data-mode-pill:hover {
+      border-color: var(--gold);
+      color: #FEF3C7;
+      background: rgba(245, 184, 46, 0.16);
+    }
 
     .hero-brand-panel {
       width: 360px; min-width: 360px; display: flex; flex-direction: column; gap: 20px;
@@ -418,7 +473,7 @@
     .carousel-nav:hover { background: var(--gold); color: #0B0B0D; border-color: var(--gold); }
     .carousel-nav.prev { right: 58px; left: auto; }
     .carousel-nav.next { right: 12px; }
-    
+
     .carousel-indicators { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; gap: 8px; }
     .carousel-dot { width: 9px; height: 9px; border-radius: 999px; background: rgba(255,255,255,0.45); cursor: pointer; transition: 0.3s; }
     .carousel-dot.active { width: 24px; background: var(--gold); }
@@ -688,13 +743,12 @@
     .video-showcase-nav:hover { background: var(--gold); color: #0B0B0D; border-color: var(--gold); }
     .video-showcase-nav.prev { left: 12px; }
     .video-showcase-nav.next { left: 56px; right: auto; }
-    
+
     .video-showcase-dots { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; }
 
     @media (max-width: 820px) {
       .video-showcase-section { padding: 30px 10px; }
       .video-showcase { border-radius: 14px; }
-      /* Locked compact preview height on mobile: fits cleanly on screen, never expands, zero side spaces */
       .video-media-stage {
         width: 100%;
         height: 300px;
@@ -722,24 +776,24 @@
       color: #FFFFFF; letter-spacing: -0.01em;
     }
     .scroll-hint { font-size: 13.5px; font-weight: 600; color: #CBD5E1; margin-bottom: 18px; display: flex; align-items: center; gap: 6px; }
-    
+
     .horizontal-scroll { display: flex; align-items: stretch; gap: 12px; overflow-x: auto; padding-bottom: 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
     .horizontal-scroll::-webkit-scrollbar { display: none; }
-    
-    .content-card { 
-      flex: 0 0 220px; 
-      scroll-snap-align: start; 
-      cursor: pointer; 
-      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease; 
-      position: relative; 
-      border-radius: 14px; 
+
+    .content-card {
+      flex: 0 0 220px;
+      scroll-snap-align: start;
+      cursor: pointer;
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+      position: relative;
+      border-radius: 14px;
       overflow: hidden;
-      border: 1.5px solid rgba(255, 255, 255, 0.15); 
-      display: flex; 
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      display: flex;
       flex-direction: column;
-      background: #141418; 
-      padding: 0; 
-      text-align: left; 
+      background: #141418;
+      padding: 0;
+      text-align: left;
     }
     .content-card:hover { transform: translateY(-5px); border-color: var(--gold); box-shadow: 0 14px 28px rgba(0,0,0,0.7); }
     .card-media-box {
@@ -765,10 +819,10 @@
       display: none !important;
     }
 
-    .card-overlay { 
+    .card-overlay {
       position: relative;
-      background: #141418; 
-      display: flex; flex-direction: column; justify-content: space-between; 
+      background: #141418;
+      display: flex; flex-direction: column; justify-content: space-between;
       padding: 12px 13px 14px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
       flex: 1;
@@ -780,7 +834,7 @@
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     }
     .card-meta { font-size: 12px; font-weight: 700; color: #CBD5E1; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    
+
     .card-play-btn {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
       z-index: 5;
@@ -853,10 +907,10 @@
       max-height: 92vh;
       max-height: 92dvh;
     }
-    
+
     .auth-modal-left { width: 42%; background: linear-gradient(160deg, #1E170A 0%, #0B0B0D 100%); position: relative; padding: 40px; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; border-right: 1px solid rgba(255,255,255,0.08); }
     .auth-modal-left::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 20% 20%, rgba(245, 184, 46, 0.18), transparent 60%); }
-    
+
     .auth-modal-right {
       width: 58%;
       padding: 32px 40px;
@@ -891,7 +945,7 @@
     .link{background:none;border:0;color:var(--gold);font-weight:800}
     .code{letter-spacing:.7em;text-align:center;font-size:1.5rem;font-weight:800}
     .bar{height:5px;flex:1;background:#333;border-radius:9px}
-    
+
     /* MOBILE-SAFE SWEETALERT2 POPUPS */
     .swal2-container { z-index: 9999 !important; padding: 12px !important; }
     .swal2-popup, .swal2-popup.big-alert {
@@ -911,7 +965,7 @@
     .footer-grid { width: 100%; max-width: 1360px; margin: 0 auto 44px; display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 40px; }
     .footer-col { min-width: 0; }
     .footer-col h4 { color: #fff; margin: 0 0 20px; font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.2px; }
-    
+
     .footer-links-box { display: flex; flex-direction: column; gap: 10px; }
     .footer-links-box a, .footer-links-box button { width: 100%; display: flex; align-items: center; justify-content: center; background: #121216; border: 1px solid #2A2A32; padding: 13px 14px; border-radius: 8px; color: #E2E8F0; font-size: 13px; font-weight: 700; text-align: center; transition: all 0.2s ease; cursor: pointer; }
     .footer-links-box a:hover, .footer-links-box button:hover { background: rgba(245,184,46,0.12); color: var(--gold); border-color: var(--gold); transform: translateY(-2px); }
@@ -978,9 +1032,13 @@
           <span><i data-lucide="check-circle-2" width="16"></i> Free Registration</span>
           <span><i data-lucide="coins" width="16"></i> Daily Story Coin Rewards</span>
           <span><i data-lucide="film" width="16"></i> New Episodes Weekly</span>
+          <button type="button" class="data-mode-pill" id="landing-data-mode-btn" title="Switch streaming data mode">
+            <i data-lucide="gauge" width="14" height="14"></i>
+            <span id="landing-data-mode-label">Data Saver: Ultra (240p)</span>
+          </button>
         </div>
       </div>
-      
+
       <div class="hero-brand-panel hidden md:flex">
         <div class="hero-brand-top">
           <div class="brand-mark-box" style="width: 72px; height: 72px; font-size: 44px;">A</div>
@@ -1012,7 +1070,7 @@
       <button class="btn-outline" data-open-auth="register">Explore Full Catalog →</button>
     </div>
 
-    <div class="video-showcase" id="trending-video-slideshow">
+    <div class="video-showcase" id="trending-video-slideshow" data-low-data-container="true">
       <div id="trending-video-track" class="video-showcase-track">
         <div class="video-showcase-slide active">
           <div class="video-media-stage">
@@ -1043,12 +1101,19 @@
   <!-- ================= 2. PROMOTIONAL IMAGE SLIDESHOW ================= -->
   <section class="carousel-section pt-4 pb-3">
     <h2 class="carousel-header"><i data-lucide="sparkles" class="text-accent"></i> Discover AfroStory</h2>
-    <div class="carousel-wrapper" id="promo-image-slideshow">
-      
+    <div class="carousel-wrapper" id="promo-image-slideshow" data-low-data-container="true">
+
       <div id="image-slides-track" class="carousel-track">
         <div class="carousel-slide active">
           <div class="carousel-img-stage">
-            <img class="carousel-stage-img" src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=960&q=65" alt="Explore African Stories">
+            <img
+              class="carousel-stage-img"
+              src="https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&w=720&q=60&fm=webp"
+              alt="Explore African Stories"
+              loading="lazy"
+              decoding="async"
+              fetchpriority="low"
+            >
           </div>
           <div class="carousel-content text-left">
             <span class="inline-block w-fit mb-2 px-3 py-1 rounded bg-accent/20 border border-accent/50 text-accent text-xs font-black tracking-widest uppercase">EXCLUSIVE ORIGINALS</span>
@@ -1058,7 +1123,7 @@
           </div>
         </div>
       </div>
-      
+
       <button class="carousel-nav prev" id="img-slide-prev" aria-label="Previous image"><i data-lucide="chevron-left"></i></button>
       <button class="carousel-nav next" id="img-slide-next" aria-label="Next image"><i data-lucide="chevron-right"></i></button>
       <div class="carousel-indicators" id="img-slide-dots"><div class="carousel-dot active"></div></div>
@@ -1075,7 +1140,7 @@
       </div>
     </div>
 
-    <div class="video-showcase" id="promo-video-slideshow">
+    <div class="video-showcase" id="promo-video-slideshow" data-low-data-container="true">
       <div id="video-slides-track" class="video-showcase-track">
         <div class="video-showcase-slide active">
           <div class="video-media-stage">
@@ -1112,8 +1177,8 @@
       </div>
       <button class="btn-solid mb-3" data-open-auth="register">Browse All Episodes →</button>
     </div>
-    
-    <div class="horizontal-scroll" id="trending-feed">
+
+    <div class="horizontal-scroll" id="trending-feed" data-low-data-container="true">
       <div class="content-card text-left" data-open-auth="register">
         <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
@@ -1125,7 +1190,7 @@
           </div>
         </div>
       </div>
-      
+
       <div class="content-card text-left" data-open-auth="register">
         <div class="card-media-box cinema-skeleton"></div>
         <div class="card-overlay">
@@ -1264,7 +1329,7 @@
   <div class="auth-modal-overlay" id="auth-modal">
     <div class="auth-modal-box">
       <button class="modal-close" id="close-modal-btn" aria-label="Close modal"><i data-lucide="x"></i></button>
-      
+
       <!-- LEFT SIDE: BRANDING -->
       <div class="auth-modal-left hidden md:flex">
         <div class="relative z-10">
@@ -1286,7 +1351,7 @@
 
       <!-- RIGHT SIDE: FORMS -->
       <div class="auth-modal-right w-full md:w-3/5 p-6 md:p-10 bg-surface flex flex-col">
-        
+
         <div class="flex items-center gap-3 mb-6 md:hidden">
           <div class="brand-mark-box" style="width: 36px; height: 36px; min-width: 36px; font-size: 20px; border-radius: 4px;">A</div>
           <div class="brand-text" style="font-size: 22px;">
@@ -1310,8 +1375,21 @@
           <button class="primary mt-4" type="submit">Sign in</button>
           <div class="border-t border-gray-700 pt-4 mt-4 text-center text-sm text-slate-300">New to AfroStory? <button class="link" type="button" data-mode="register">Create a free account</button></div>
           <div class="grid grid-cols-2 gap-2 mt-4">
-            <button class="field hover:border-accent transition-colors flex justify-center items-center cursor-pointer font-bold" type="button" data-sso="google"><img src="https://www.svgrepo.com/show/475656/google-color.svg" class="w-5 h-5 mr-2" alt="Google"> Google</button>
-            <button class="field hover:border-accent transition-colors flex justify-center items-center cursor-pointer font-bold" type="button" data-sso="github"><img src="https://www.svgrepo.com/show/512317/github-142.svg" class="w-5 h-5 invert mr-2" alt="GitHub"> GitHub</button>
+            <button class="field hover:border-accent transition-colors flex justify-center items-center cursor-pointer font-bold" type="button" data-sso="google">
+              <svg class="w-5 h-5 mr-2 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.79 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.91 6.16-4.91z"/>
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                <path fill="#34A853" d="M12 23c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              </svg>
+              Google
+            </button>
+            <button class="field hover:border-accent transition-colors flex justify-center items-center cursor-pointer font-bold" type="button" data-sso="github">
+              <svg class="w-5 h-5 mr-2 shrink-0 fill-white" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+              </svg>
+              GitHub
+            </button>
           </div>
         </form>
 
@@ -1333,7 +1411,7 @@
           </div>
           <div class="bg-black/40 border border-gray-800 p-3 rounded-lg mt-4">
             <label class="text-sm text-slate-300 flex items-center gap-2 cursor-pointer">
-              <input id="reg-terms" type="checkbox" required> 
+              <input id="reg-terms" type="checkbox" required>
               <span>I agree to the <a href="/terms.html" class="text-accent hover:underline font-bold" target="_blank">Terms of Service</a> and <a href="/privacy.html" class="text-accent hover:underline font-bold" target="_blank">Privacy Policy</a>.</span>
             </label>
           </div>
@@ -1381,9 +1459,92 @@
       </div>
     </div>
   </div>
-  
-  <!-- LOAD SEPARATE JS LOGIC -->
+
+  <!-- ================= CORE ULTRA LOW-DATA ENGINE ================= -->
+  <script src="/js/core/data-controller.js"></script>
+  <script src="/js/core/request-manager.js"></script>
+  <script src="/js/core/cache-manager.js"></script>
+  <script src="/js/core/data-monitor.js"></script>
+
+  <!-- ================= AUTH & LANDING SHOWCASE LOGIC ================= -->
   <script src="/js/auth.js"></script>
 
+  <!-- ================= SERVICE WORKER, MEDIA GUARD & DATA MODE PILL ================= -->
+  <script>
+    (function () {
+      // 1. Register Service Worker for 0 KB repeat asset & metadata caching
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js').catch(function () {});
+        }, { once: true });
+      }
+
+      // 2. Enforce preload="none" & lazy attributes on dynamically inserted showcase/feed media
+      function guardLandingMedia(root) {
+        if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('video').forEach(function (v) {
+          if (v.getAttribute('preload') !== 'none') v.setAttribute('preload', 'none');
+          v.preload = 'none';
+          v.playsInline = true;
+        });
+        root.querySelectorAll('img').forEach(function (img) {
+          if (!img.hasAttribute('loading')) img.setAttribute('loading', 'lazy');
+          if (!img.hasAttribute('decoding')) img.setAttribute('decoding', 'async');
+        });
+      }
+
+      guardLandingMedia(document);
+      var observer = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var nodes = mutations[i].addedNodes;
+          for (var j = 0; j < nodes.length; j++) {
+            if (nodes[j].nodeType === 1) guardLandingMedia(nodes[j]);
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+
+      // 3. Wire Hero Data Saver Pill to AfroDataController
+      var PROFILE_LABELS = {
+        ultra: 'Data Saver: Ultra (240p)',
+        balanced: 'Data Saver: Balanced (480p)',
+        high: 'Data Quality: High (720p)'
+      };
+      var PROFILE_ORDER = ['ultra', 'balanced', 'high'];
+
+      function syncDataModeBadge() {
+        var labelEl = document.getElementById('landing-data-mode-label');
+        if (!labelEl) return;
+        var current = (window.AfroDataController && typeof window.AfroDataController.getProfile === 'function')
+          ? window.AfroDataController.getProfile()
+          : (localStorage.getItem('afro_data_profile') || 'ultra');
+        labelEl.textContent = PROFILE_LABELS[current] || PROFILE_LABELS.ultra;
+      }
+
+      var modeBtn = document.getElementById('landing-data-mode-btn');
+      if (modeBtn) {
+        modeBtn.addEventListener('click', function () {
+          var current = (window.AfroDataController && typeof window.AfroDataController.getProfile === 'function')
+            ? window.AfroDataController.getProfile()
+            : (localStorage.getItem('afro_data_profile') || 'ultra');
+          var next = PROFILE_ORDER[(PROFILE_ORDER.indexOf(current) + 1) % PROFILE_ORDER.length];
+          if (window.AfroDataController && typeof window.AfroDataController.setProfile === 'function') {
+            window.AfroDataController.setProfile(next);
+          } else {
+            try { localStorage.setItem('afro_data_profile', next); } catch (_) {}
+          }
+          syncDataModeBadge();
+        });
+      }
+
+      window.addEventListener('afro:data-profile-changed', syncDataModeBadge);
+      document.addEventListener('DOMContentLoaded', function () {
+        syncDataModeBadge();
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
