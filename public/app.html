@@ -24,14 +24,14 @@
   <link rel="stylesheet" href="/css/export-studio.css">
 
   <!-- Ultra Low-Data Core Engine (Loaded before page modules) -->
-  <script defer src="/js/core/data-controller.js"></script>
-  <script defer src="/js/core/request-manager.js"></script>
-  <script defer src="/js/core/cache-manager.js"></script>
-  <script defer src="/js/core/data-monitor.js"></script>
+  <script defer src="/js/core/data-controller.js?v=25"></script>
+  <script defer src="/js/core/request-manager.js?v=25"></script>
+  <script defer src="/js/core/cache-manager.js?v=25"></script>
+  <script defer src="/js/core/data-monitor.js?v=25"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script defer src="/js/export-studio.js"></script>
+  <script defer src="/js/export-studio.js?v=25"></script>
 
   <style>
     /* ==============================================================
@@ -549,6 +549,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       padding: 0 3.5vw;
       height: 72px;
       background: rgba(14, 14, 17, 0.88);
@@ -557,18 +558,25 @@
       position: sticky;
       top: 0;
       z-index: 560;
+      width: 100%;
+    }
+
+    .topbar .brand {
+      min-width: 0;
+      flex-shrink: 1;
     }
 
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      flex-shrink: 0;
     }
 
     .data-mode-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       height: 34px;
       padding: 0 11px;
       border-radius: 999px;
@@ -580,6 +588,7 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .data-mode-pill:hover {
@@ -602,6 +611,7 @@
       border: 1px solid var(--border-subtle);
       color: var(--text-primary);
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     .notification-badge {
@@ -626,6 +636,7 @@
       border: 0;
       background: transparent;
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     .header-avatar-container {
@@ -670,6 +681,44 @@
       border-radius: 50%;
       background: var(--success);
       border: 2px solid #111;
+    }
+
+    @media (max-width: 800px) {
+      .topbar {
+        padding: 0 12px;
+        height: 62px;
+      }
+
+      .topbar-actions {
+        gap: 6px;
+      }
+
+      .data-mode-pill {
+        height: 30px;
+        padding: 0 8px;
+        font-size: 10.5px;
+      }
+
+      .notification-button {
+        width: 36px;
+        height: 36px;
+      }
+
+      .header-profile-btn {
+        width: 38px;
+        height: 38px;
+      }
+
+      .header-avatar-container {
+        width: 36px;
+        height: 36px;
+      }
+
+      .header-avatar-img {
+        width: 30px;
+        height: 30px;
+        font-size: 14px;
+      }
     }
 
     body.watch-mode-active .topbar {
@@ -2195,7 +2244,7 @@
     </a>
     <div class="topbar-actions">
       <button id="topbar-data-mode-btn" class="data-mode-pill" data-section="settings" type="button" title="Data Saver Mode">
-        ⚡ <span id="topbar-data-mode-label">Ultra Saver (240p)</span>
+        ⚡ <span id="topbar-data-mode-label">240p</span>
       </button>
 
       <button class="notification-button" data-action="notifications" type="button" aria-label="Open notifications" title="Notifications">
@@ -2992,7 +3041,10 @@
       }
 
       syncSectionFlags();
-      window.addEventListener('resize', syncSectionFlags, { passive: true });
+      window.addEventListener('resize', () => {
+        syncSectionFlags();
+        refreshDataSaverUI();
+      }, { passive: true });
       window.addEventListener('orientationchange', () => setTimeout(syncSectionFlags, 80), { passive: true });
 
       [watchSection, discoverSection].forEach((el) => {
@@ -3009,17 +3061,27 @@
       const topbarModeLabel = document.getElementById('topbar-data-mode-label');
       const sessionMbEl = document.getElementById('settings-session-mb');
 
-      const MODE_LABELS = {
+      const MODE_LABELS_DESKTOP = {
         ultra: 'Ultra Saver (240p)',
         balanced: 'Balanced (480p)',
         high: 'High (720p)'
+      };
+
+      const MODE_LABELS_MOBILE = {
+        ultra: '240p',
+        balanced: '480p',
+        high: '720p'
       };
 
       function refreshDataSaverUI() {
         const dc = window.AfriStoryDataController;
         const mode = dc && typeof dc.getMode === 'function' ? dc.getMode() : 'ultra';
         if (dataModeSelect) dataModeSelect.value = mode;
-        if (topbarModeLabel) topbarModeLabel.textContent = MODE_LABELS[mode] || MODE_LABELS.ultra;
+        if (topbarModeLabel) {
+          const isNarrow = window.innerWidth <= 520;
+          const map = isNarrow ? MODE_LABELS_MOBILE : MODE_LABELS_DESKTOP;
+          topbarModeLabel.textContent = map[mode] || map.ultra;
+        }
 
         const dm = window.AfriStoryDataMonitor;
         if (sessionMbEl && dm && typeof dm.getReport === 'function') {
@@ -3039,6 +3101,7 @@
 
       window.addEventListener('afristory:data-mode-changed', refreshDataSaverUI);
       window.addEventListener('DOMContentLoaded', refreshDataSaverUI);
+      refreshDataSaverUI();
       setInterval(() => {
         const settingsSec = document.getElementById('section-settings');
         if (settingsSec && !settingsSec.classList.contains('hidden')) {
@@ -3090,14 +3153,12 @@
         const cards = getAllFeedCards();
         if (!cards.length || !tiktokFeed) return null;
 
-        // 1. Prefer whichever card has an actively playing video
         const playingCard = cards.find((c) => {
           const v = c.querySelector('video');
           return v && !v.paused && !v.ended;
         });
         if (playingCard) return playingCard;
 
-        // 2. Otherwise pick the card closest to current scrollTop
         const feedRect = tiktokFeed.getBoundingClientRect();
         const centerY = feedRect.top + feedRect.height / 2;
         let best = cards[0];
@@ -3176,14 +3237,12 @@
         }
       }
 
-      // Live scrubber progress loop
       setInterval(() => {
         if (watchSection && !watchSection.classList.contains('hidden')) {
           syncActiveDramaBoxState();
         }
       }, 250);
 
-      // Draggable Timeline Scrubber Pointer + Touch + Mouse Handlers
       function seekFromClientX(clientX, commitVideo = true) {
         if (!scrubTrack || !activeVideo) return;
         const rect = scrubTrack.getBoundingClientRect();
@@ -3231,7 +3290,6 @@
         scrubTrack.addEventListener('pointercancel', endScrub);
       }
 
-      // Prev & Next Episode Forward Controls
       prevEpBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         const cards = getAllFeedCards();
@@ -3253,10 +3311,8 @@
           cards[idx + 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
           setTimeout(syncActiveDramaBoxState, 320);
         }
-        // If at the end of loaded cards, allow data-action="next-episode" in main.js/main1.js to load next!
       });
 
-      // DramaBox Slide-Up Episode Grid Drawer
       async function loadEpisodesForDrawer(seriesId) {
         if (!seriesId) return [];
         if (seriesEpisodesCache.has(seriesId)) {
@@ -3286,7 +3342,6 @@
         const pageSize = 20;
         const total = episodes.length;
 
-        // Range Tabs (1-20, 21-40, ...)
         rangeTabsEl.innerHTML = '';
         if (total > pageSize) {
           for (let start = 0; start < total; start += pageSize) {
@@ -3369,7 +3424,6 @@
         if (drawerTitleEl) drawerTitleEl.textContent = title;
         epSheet?.classList.remove('hidden');
 
-        // Fallback to loaded feed cards if seriesId is unavailable
         const cards = getAllFeedCards();
         let episodes = seriesId ? await loadEpisodesForDrawer(seriesId) : [];
         if (!episodes.length && cards.length) {
@@ -3403,7 +3457,6 @@
         }));
       }
 
-      // Attach Ambient Blurred Backdrop + Aspect Ratio Detection to every feed video card
       function enhanceFeedCard(card) {
         if (!card || card.dataset.ambientEnhanced === '1') return;
         const video = card.querySelector('video');
@@ -3608,9 +3661,9 @@
     })();
   </script>
 
-  <!-- Load Ads + Both main.js & main1.js in exact module order -->
-  <script type="module" src="/js/ads.js?v=24"></script>
-  <script type="module" src="/js/main.js?v=24"></script>
-  <script type="module" src="/js/main1.js?v=24"></script>
+  <!-- Load Ads + Both main.js & main1.js in exact shared global defer order -->
+  <script defer src="/js/ads.js?v=25"></script>
+  <script defer src="/js/main.js?v=25"></script>
+  <script defer src="/js/main1.js?v=25"></script>
 </body>
 </html>
