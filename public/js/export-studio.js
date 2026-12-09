@@ -1,10 +1,11 @@
 /* ==========================================================================
-   AFRISTORY CREATOR & ADMIN EXPORT STUDIO — ULTRA LOW-DATA MP4 ENGINE
-   • 0 Bytes video/HLS downloaded on open or episode selection
-   • PLAY-gated low-resolution HLS preview (240p cap in Ultra Data Saver)
-   • Automatic media/HLS destruction on close, episode switch, or page hide
-   • Explicit ANALYZE AI Hook with server-first extraction & job deduplication
-   • Idempotent EXPORT with unique job IDs, cancellation & explicit save
+   AFRISTORY CREATOR & ADMIN EXPORT STUDIO — CRYSTAL-CLEAR LOW-DATA MP4 ENGINE
+   • Series poster strictly isolated to top Series Details card
+   • Live Video Preview always shows actual video (first frame cued via metadata,
+     full playback on PLAY) — never the series cover image
+   • Native hardware-accelerated <video> preview + crisp vector/HTML brand overlays
+   • Full-fill AI Hook cards matching video aspect ratio (no chopped heads)
+   • Idempotent MP4 export with unique job IDs, cancellation & explicit save
    ========================================================================== */
 
 (function (global) {
@@ -29,8 +30,10 @@
   const state = {
     isOpen: false,
     isProcessing: false,
+    isPreviewLoaded: false,
     isPreviewPlaying: false,
     isLoadingPreview: false,
+    previewSourceUrl: '',
     abortController: null,
     previewAbortController: null,
     previewHls: null,
@@ -46,8 +49,8 @@
     previewMode: 'branded', // 'branded' | 'original' | 'intro' | 'outro'
     aiHighlights: [],
     selectedHighlightIdx: -1,
-    aiAnalysisJobs: new Map(), // episodeId -> Promise | result
-    activeExportJobs: new Map(), // idempotencyKey -> active job metadata
+    aiAnalysisJobs: new Map(),
+    activeExportJobs: new Map(),
     currentJobStatus: null,
     outputBlob: null,
     outputUrl: null,
@@ -63,20 +66,210 @@
   };
 
   /* ------------------------------------------------------------------------
-     0. LINK EXTERNAL STYLESHEET WITH VERSIONED CACHE BUSTER
+     0. LINK EXTERNAL STYLESHEET & INJECT CRISP STAGE / AI HOOK LAYOUT RULES
      ------------------------------------------------------------------------ */
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261209d')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209d`;
+      if (!existingLink.href.includes('v=20261209e')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209e`;
       }
-      return;
+    } else {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `${EXPORT_CSS_HREF}?v=20261209e`;
+      document.head.appendChild(link);
     }
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `${EXPORT_CSS_HREF}?v=20261209d`;
-    document.head.appendChild(link);
+
+    if (!document.getElementById('afExportStudioPrecisionCSS')) {
+      const style = document.createElement('style');
+      style.id = 'afExportStudioPrecisionCSS';
+      style.textContent = `
+        #afExportStage {
+          position: relative;
+          width: 100%;
+          aspect-ratio: var(--af-stage-ratio, 9 / 16);
+          max-height: 62vh;
+          margin: 0 auto;
+          background: radial-gradient(circle at 50% 35%, #102142 0%, #050a14 75%, #03060d 100%);
+          border-radius: 14px;
+          overflow: hidden;
+          border: 1px solid rgba(245, 207, 91, 0.28);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        #afExportStage.is-portrait-stage {
+          max-width: 340px;
+        }
+        #afExportStage:not(.is-portrait-stage) {
+          max-width: 100%;
+          max-height: 46vh;
+        }
+        #afExportPreviewVideo {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center 20%;
+          display: block;
+          background: #040812;
+        }
+        #afExportPreviewCanvas {
+          width: 100%;
+          height: 100%;
+          display: block;
+        }
+        .af-live-brand-overlay {
+          position: absolute;
+          inset: 0;
+          z-index: 3;
+          pointer-events: none;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          padding: 12px;
+        }
+        .af-live-wm-pill {
+          align-self: flex-end;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: rgba(6, 11, 22, 0.78);
+          border: 1px solid rgba(245, 207, 91, 0.65);
+          border-radius: 9px;
+          padding: 4px 10px 4px 6px;
+          color: #ffffff;
+          font-weight: 800;
+          font-size: 0.72rem;
+          letter-spacing: 0.04em;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+        .af-live-wm-emblem {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: #070c17;
+          border: 1.5px solid #f5cf5b;
+          color: #f5cf5b;
+          font-weight: 900;
+          font-size: 0.68rem;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .af-live-ep-banner {
+          align-self: center;
+          width: 88%;
+          max-width: 300px;
+          margin-bottom: 26px;
+          text-align: center;
+          filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.65));
+        }
+        .af-live-ep-banner-top {
+          background: rgba(7, 12, 23, 0.95);
+          border: 1.5px solid #f5cf5b;
+          border-radius: 6px 6px 2px 2px;
+          padding: 5px 10px;
+          color: #ffffff;
+          font-weight: 900;
+          font-size: 0.78rem;
+          letter-spacing: 0.03em;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .af-live-ep-banner-sub {
+          width: 74%;
+          margin: 0 auto;
+          background: linear-gradient(90deg, #f5cf5b, #ffe89e, #c69314);
+          color: #060b16;
+          font-weight: 900;
+          font-size: 0.66rem;
+          letter-spacing: 0.05em;
+          padding: 2px 8px;
+          border-radius: 0 0 6px 6px;
+        }
+        .af-stage-empty-cue {
+          position: absolute;
+          inset: 0;
+          z-index: 2;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          color: #cbd5e1;
+          font-size: 0.78rem;
+          font-weight: 600;
+          text-align: center;
+          padding: 16px;
+          pointer-events: none;
+        }
+        .af-export-candidates {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          margin-top: 10px;
+        }
+        .af-export-candidates.is-portrait-cards {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 8px;
+        }
+        @media (max-width: 420px) {
+          .af-export-candidates.is-portrait-cards {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+          }
+        }
+        .af-export-candidate-card {
+          position: relative;
+          width: 100%;
+          aspect-ratio: 16 / 9;
+          padding: 0 !important;
+          margin: 0;
+          overflow: hidden !important;
+          border-radius: 10px;
+          background: #050a14;
+          border: 1.5px solid rgba(245, 207, 91, 0.25);
+          cursor: pointer;
+          display: block;
+        }
+        .af-export-candidates.is-portrait-cards .af-export-candidate-card {
+          aspect-ratio: 9 / 16;
+        }
+        .af-export-candidate-card.is-selected {
+          border-color: #f5cf5b;
+          box-shadow: 0 0 0 2px rgba(245, 207, 91, 0.35);
+        }
+        .af-export-candidate-card img,
+        .af-export-candidate-card video {
+          position: absolute;
+          inset: 0;
+          width: 100% !important;
+          height: 100% !important;
+          max-width: none !important;
+          max-height: none !important;
+          object-fit: cover !important;
+          object-position: center 20% !important;
+          display: block;
+          pointer-events: none;
+        }
+        .af-export-candidate-time {
+          position: absolute;
+          left: 6px;
+          bottom: 6px;
+          z-index: 2;
+          background: rgba(6, 11, 22, 0.88);
+          color: #f5cf5b;
+          border: 1px solid rgba(245, 207, 91, 0.45);
+          border-radius: 6px;
+          padding: 2px 6px;
+          font-size: 0.7rem;
+          font-weight: 800;
+        }
+      `;
+      document.head.appendChild(style);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -95,8 +288,8 @@
 
   function getMaxAllowedPreviewHeight() {
     const profile = getDataProfile();
-    if (profile === 'ultra') return 240;
-    if (profile === 'balanced') return 480;
+    // Ensure video is always clear enough to inspect details cleanly
+    if (profile === 'ultra') return 480;
     return 720;
   }
 
@@ -144,18 +337,14 @@
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }
 
-  function resolveEpisodeThumbnailUrl(episode) {
+  // Used strictly for the top SERIES DETAILS card poster ONLY
+  function resolveSeriesCardPosterUrl(episode) {
     if (!episode) return '';
     const seriesObj = episode.series || {};
     const seriesId = String(seriesObj._id || seriesObj.id || episode.seriesId || '');
     const catalogMatch = getActiveSeriesList().find((s) => String(s._id || s.id) === seriesId) || {};
 
     const candidates = [
-      episode.thumbnailUrl,
-      episode.posterUrl,
-      episode.coverImage,
-      episode.coverUrl,
-      episode.poster,
       seriesObj.coverImage,
       seriesObj.coverUrl,
       seriesObj.thumbnailUrl,
@@ -164,7 +353,12 @@
       catalogMatch.coverImage,
       catalogMatch.coverUrl,
       catalogMatch.thumbnailUrl,
-      catalogMatch.poster
+      catalogMatch.poster,
+      episode.thumbnailUrl,
+      episode.posterUrl,
+      episode.coverImage,
+      episode.coverUrl,
+      episode.poster
     ];
 
     for (const url of candidates) {
@@ -323,12 +517,14 @@
   }
 
   /* ------------------------------------------------------------------------
-     2. MEDIA LIFECYCLE & RESOURCE RELEASE (ZERO LEAKED SEGMENTS)
+     2. MEDIA LIFECYCLE & RESOURCE RELEASE
      ------------------------------------------------------------------------ */
   function releasePreviewMedia() {
     stopPreviewLoop();
+    state.isPreviewLoaded = false;
     state.isPreviewPlaying = false;
     state.isLoadingPreview = false;
+    state.previewSourceUrl = '';
 
     if (state.previewAbortController) {
       try { state.previewAbortController.abort(); } catch (_) {}
@@ -360,7 +556,7 @@
     if (playBtn) {
       playBtn.disabled = false;
       playBtn.style.display = state.currentEpisode ? 'inline-flex' : 'none';
-      playBtn.textContent = `▶ PLAY (${getMaxAllowedPreviewHeight()}p Preview)`;
+      playBtn.textContent = '▶ PLAY';
     }
     if (releaseBtn) {
       releaseBtn.style.display = 'none';
@@ -368,7 +564,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. CREATOR & ADMIN CATALOG LOADERS (METADATA ONLY — ZERO VIDEO)
+     3. CREATOR & ADMIN CATALOG LOADERS (METADATA ONLY)
      ------------------------------------------------------------------------ */
   async function fetchCreatorCatalog(forceRefresh = false) {
     if (!forceRefresh && state.creatorSeriesList.length > 0 && state.creatorProfile) {
@@ -534,12 +730,12 @@
     const drawW = srcW * coverScale;
     const drawH = srcH * coverScale;
     const offsetX = (dstW - drawW) * 0.5;
-    const offsetY = (dstH - drawH) * 0.5;
+    const offsetY = (dstH - drawH) * 0.35;
     ctx.drawImage(media, offsetX, offsetY, drawW, drawH);
   }
 
   /* ------------------------------------------------------------------------
-     6. CINEMATIC AFRISTORY CANVAS RENDERERS
+     6. CINEMATIC AFRISTORY CANVAS RENDERERS (INTRO / OUTRO & MP4 ENCODER)
      ------------------------------------------------------------------------ */
   function drawGoldEmblemRing(ctx, cx, cy, radius, ringProgress = 1) {
     ctx.save();
@@ -1120,7 +1316,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     7. LOW-RESOLUTION HLS PREVIEW LOADER (PLAY-GATED + STREAM FALLBACK)
+     7. ACTUAL VIDEO PREVIEW LOADER (CUED FIRST FRAME ON SELECT + CLEAR PLAYBACK)
      ------------------------------------------------------------------------ */
   async function resolvePreviewStreamUrls(ep) {
     let hlsUrl =
@@ -1132,7 +1328,6 @@
       '';
 
     let fallbackUrl =
-      ep.previewUrl240 ||
       ep.previewUrl ||
       ep.mediaUrl ||
       ep.videoUrl ||
@@ -1223,45 +1418,73 @@
     });
   }
 
-  async function startLowResHlsPreview() {
+  // Loads actual video metadata & cues first frame (paused) so Live Preview NEVER shows series cover image
+  async function ensurePreviewVideoInitialized({ autoPlay = false } = {}) {
     const ep = state.currentEpisode;
     const videoEl = document.getElementById('afExportPreviewVideo');
     const playBtn = document.getElementById('afExportPlayPreviewBtn');
     const releaseBtn = document.getElementById('afExportReleasePreviewBtn');
     const hint = document.getElementById('afExportPreviewHint');
-    if (!ep || !videoEl || state.isLoadingPreview) return false;
+    const emptyCue = document.getElementById('afStageEmptyCue');
+    if (!ep || !videoEl) return false;
+
+    const epKey = String(ep.id || ep._id || '');
+
+    // If already loaded for this episode, just start playing if requested
+    if (state.isPreviewLoaded && state.previewSourceUrl && videoEl.readyState >= 1) {
+      if (autoPlay) {
+        state.isPreviewPlaying = true;
+        if (playBtn) playBtn.style.display = 'none';
+        if (releaseBtn) releaseBtn.style.display = 'inline-flex';
+        videoEl.muted = false;
+        await videoEl.play().catch(() => {
+          videoEl.muted = true;
+          return videoEl.play().catch(() => {});
+        });
+        renderPreviewCanvas();
+      }
+      return true;
+    }
+
+    if (state.isLoadingPreview) return false;
 
     const maxHeight = getMaxAllowedPreviewHeight();
     state.isLoadingPreview = true;
     state.previewAbortController = new AbortController();
 
+    if (emptyCue) {
+      emptyCue.style.display = 'flex';
+      emptyCue.textContent = 'Loading actual episode video frame...';
+    }
     if (playBtn) {
       playBtn.disabled = true;
-      playBtn.textContent = `Loading ${maxHeight}p Preview...`;
-    }
-    if (hint) {
-      hint.textContent = `Initializing ${maxHeight}p preview stream (capped by Data Saver profile)...`;
+      playBtn.textContent = autoPlay ? 'Loading Video...' : '▶ PLAY';
     }
 
     try {
       const { hlsUrl, fallbackUrl } = await resolvePreviewStreamUrls(ep);
+      if (String(state.currentEpisode?.id || state.currentEpisode?._id || '') !== epKey) {
+        return false;
+      }
+
       if (!hlsUrl && !fallbackUrl) {
+        if (emptyCue) emptyCue.textContent = 'Video stream unavailable for this episode.';
         if (hint) hint.textContent = 'Preview stream unavailable for this episode.';
         return false;
       }
 
       videoEl.preload = 'metadata';
+      videoEl.muted = true;
 
       if (hlsUrl && /\.m3u8(\?|$)/i.test(hlsUrl)) {
         const Hls = await loadHlsLibrary().catch(() => null);
         if (Hls && Hls.isSupported()) {
           const hls = new Hls({
             autoStartLoad: true,
-            startLevel: 0,
+            startLevel: -1,
             capLevelToPlayerSize: false,
-            maxBufferLength: 6,
-            maxMaxBufferLength: 10,
-            maxBufferSize: 4 * 1000 * 1000,
+            maxBufferLength: 10,
+            maxMaxBufferLength: 18,
             enableWorker: true
           });
 
@@ -1271,16 +1494,16 @@
             hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
               const levels = Array.isArray(data?.levels) ? data.levels : [];
               if (levels.length > 0) {
-                let cappedLevelIdx = 0;
-                levels.forEach((lvl, idx) => {
-                  const h = Number(lvl.height) || 0;
+                let clearLevelIdx = levels.length - 1;
+                for (let i = 0; i < levels.length; i++) {
+                  const h = Number(levels[i].height) || 0;
                   if (h > 0 && h <= maxHeight) {
-                    cappedLevelIdx = idx;
+                    clearLevelIdx = i;
                   }
-                });
-                hls.autoLevelCapping = cappedLevelIdx;
-                hls.currentLevel = cappedLevelIdx;
-                hls.loadLevel = cappedLevelIdx;
+                }
+                hls.autoLevelCapping = clearLevelIdx;
+                hls.currentLevel = clearLevelIdx;
+                hls.loadLevel = clearLevelIdx;
               }
               resolve();
             });
@@ -1294,28 +1517,62 @@
             hls.loadSource(hlsUrl);
             hls.attachMedia(videoEl);
           });
+          state.previewSourceUrl = hlsUrl;
         } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
           await loadVideoElementWithCorsFallback(videoEl, hlsUrl);
+          state.previewSourceUrl = hlsUrl;
         } else if (fallbackUrl) {
           await loadVideoElementWithCorsFallback(videoEl, fallbackUrl);
+          state.previewSourceUrl = fallbackUrl;
         }
       } else {
         await loadVideoElementWithCorsFallback(videoEl, fallbackUrl);
+        state.previewSourceUrl = fallbackUrl;
       }
 
-      state.isPreviewPlaying = true;
-      if (playBtn) playBtn.style.display = 'none';
-      if (releaseBtn) releaseBtn.style.display = 'inline-flex';
-
+      state.isPreviewLoaded = true;
       syncPreviewStageLayout();
-      videoEl.muted = state.previewMode !== 'original';
-      await videoEl.play().catch(() => {});
+
+      if (autoPlay) {
+        state.isPreviewPlaying = true;
+        if (playBtn) {
+          playBtn.disabled = false;
+          playBtn.style.display = 'none';
+        }
+        if (releaseBtn) releaseBtn.style.display = 'inline-flex';
+        videoEl.muted = false;
+        await videoEl.play().catch(() => {
+          videoEl.muted = true;
+          return videoEl.play().catch(() => {});
+        });
+      } else {
+        // Seek slightly into the real video so a crisp actual video frame shows immediately while paused
+        state.isPreviewPlaying = false;
+        const cueTime = Math.min(0.25, Math.max(0.05, (Number(videoEl.duration) || 2) * 0.02));
+        await seekVideoElement(videoEl, cueTime).catch(() => {});
+        videoEl.pause();
+        if (playBtn) {
+          playBtn.disabled = false;
+          playBtn.style.display = 'inline-flex';
+          playBtn.textContent = '▶ PLAY';
+        }
+      }
+
+      if (emptyCue) emptyCue.style.display = 'none';
       renderPreviewCanvas();
       return true;
     } catch (err) {
-      releasePreviewMedia();
+      if (emptyCue) {
+        emptyCue.style.display = 'flex';
+        emptyCue.textContent = 'Press PLAY to load actual episode video.';
+      }
+      if (playBtn) {
+        playBtn.disabled = false;
+        playBtn.style.display = 'inline-flex';
+        playBtn.textContent = '▶ PLAY';
+      }
       if (hint) {
-        hint.textContent = err.message || 'Unable to start low-resolution preview.';
+        hint.textContent = err.message || 'Press PLAY to stream episode video.';
       }
       return false;
     } finally {
@@ -1324,7 +1581,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     8. EXPLICIT "ANALYZE" AI HOOK (SERVER-FIRST + JOB DEDUPLICATION)
+     8. EXPLICIT "ANALYZE" AI HOOK (EXACT VIDEO FILL + REAL VIDEO FRAMES)
      ------------------------------------------------------------------------ */
   function renderAiHookCandidates(topScenes) {
     const statusEl = document.getElementById('afExportAiStatus');
@@ -1347,15 +1604,31 @@
     }
 
     if (gridEl) {
+      const hasVideoDims = videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0;
       const isPortrait = state.orientationMode === 'portrait' ||
-        (videoEl && videoEl.videoHeight > videoEl.videoWidth);
+        (state.orientationMode === 'auto' && hasVideoDims && videoEl.videoHeight > videoEl.videoWidth);
+
       gridEl.classList.toggle('is-portrait-cards', Boolean(isPortrait));
-      gridEl.innerHTML = topScenes.map((scene, idx) => `
-        <button type="button" class="af-export-candidate-card ${idx === bestOverallIdx ? 'is-selected' : ''}" data-ai-scene-idx="${idx}" title="Jump to ${formatDuration(scene.timeSec)}">
-          <img src="${escapeHtml(scene.imageUrl || scene.dataUrl || '')}" loading="lazy" alt="Scene ${formatDuration(scene.timeSec)}" />
-          <span class="af-export-candidate-time">${formatDuration(scene.timeSec)}</span>
-        </button>
-      `).join('');
+
+      const fallbackVideoUrl = (state.previewSourceUrl && !/\.m3u8(\?|$)/i.test(state.previewSourceUrl))
+        ? state.previewSourceUrl
+        : (state.currentEpisode?.previewUrl || state.currentEpisode?.videoUrl || state.currentEpisode?.sourceUrl || '');
+
+      gridEl.innerHTML = topScenes.map((scene, idx) => {
+        const frameImg = scene.imageUrl || scene.dataUrl || '';
+        const mediaHtml = frameImg
+          ? `<img src="${escapeHtml(frameImg)}" loading="lazy" alt="Scene ${formatDuration(scene.timeSec)}" />`
+          : fallbackVideoUrl
+            ? `<video src="${escapeHtml(fallbackVideoUrl)}#t=${Number(scene.timeSec || 1).toFixed(2)}" muted playsinline preload="metadata"></video>`
+            : '';
+
+        return `
+          <button type="button" class="af-export-candidate-card ${idx === bestOverallIdx ? 'is-selected' : ''}" data-ai-scene-idx="${idx}" title="Jump to ${formatDuration(scene.timeSec)}">
+            ${mediaHtml}
+            <span class="af-export-candidate-time">${formatDuration(scene.timeSec)}</span>
+          </button>
+        `;
+      }).join('');
 
       gridEl.querySelectorAll('[data-ai-scene-idx]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1365,7 +1638,11 @@
           state.selectedHighlightIdx = idx;
           gridEl.querySelectorAll('.af-export-candidate-card').forEach((c) => c.classList.remove('is-selected'));
           btn.classList.add('is-selected');
-          if (state.isPreviewPlaying && videoEl && videoEl.readyState >= 2) {
+
+          if (!state.isPreviewLoaded) {
+            await ensurePreviewVideoInitialized({ autoPlay: false });
+          }
+          if (videoEl && videoEl.readyState >= 1) {
             await seekVideoElement(videoEl, chosen.timeSec).catch(() => {});
             renderPreviewCanvas();
           }
@@ -1396,7 +1673,7 @@
         statusEl.textContent = 'Analyzing episode scenes (checking server-side extracted frames first)...';
       }
 
-      // 1. Server-side frame extraction check (0 MB video download to mobile device)
+      // 1. Server-side frame extraction check
       try {
         const serverRes = await apiRequest(`/api/export/episode/${encodeURIComponent(epId)}/ai-hook`, {
           method: 'POST',
@@ -1408,38 +1685,35 @@
         }
       } catch (_) {}
 
-      // 2. Lightweight client-side sampling using active preview stream (4 frames)
+      // 2. Client-side sampling using actual video stream (4 crisp frames, never series poster)
       const videoEl = document.getElementById('afExportPreviewVideo');
-      if (!state.isPreviewPlaying || !videoEl || videoEl.readyState < 1) {
-        const started = await startLowResHlsPreview();
-        if (!started || !videoEl || videoEl.readyState < 1) {
-          throw new Error('Could not initialize preview stream for AI Hook analysis.');
+      if (!state.isPreviewLoaded || !videoEl || videoEl.readyState < 1) {
+        const ready = await ensurePreviewVideoInitialized({ autoPlay: false });
+        if (!ready || !videoEl || videoEl.readyState < 1) {
+          throw new Error('Could not load video stream for AI Hook analysis.');
         }
       }
 
       const duration = Number(videoEl.duration) || Number(ep.duration) || 12;
       const safeDuration = Math.max(4, duration);
 
-      const srcW = videoEl.videoWidth || 426;
-      const srcH = videoEl.videoHeight || 240;
+      const srcW = videoEl.videoWidth || 720;
+      const srcH = videoEl.videoHeight || 1280;
       const isPortraitVideo = srcH > srcW;
-      const sampleW = isPortraitVideo ? 135 : 220;
-      const sampleH = Math.max(80, Math.round((sampleW / srcW) * srcH));
+      const sampleW = isPortraitVideo ? 270 : 480;
+      const sampleH = Math.max(150, Math.round((sampleW / srcW) * srcH));
 
       const sampleCanvas = document.createElement('canvas');
       sampleCanvas.width = sampleW;
       sampleCanvas.height = sampleH;
       const sCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-      const usableStart = Math.min(0.5, safeDuration * 0.05);
-      const usableEnd = Math.max(usableStart + 1.0, safeDuration - 0.5);
+      const usableStart = Math.min(0.8, safeDuration * 0.08);
+      const usableEnd = Math.max(usableStart + 1.0, safeDuration - 0.8);
       const span = usableEnd - usableStart;
       const zoneCount = 4;
       const wasPaused = videoEl.paused;
       videoEl.pause();
-
-      const fallbackPoster = resolveEpisodeThumbnailUrl(ep) ||
-        buildFallbackPosterDataUrl((ep.series && ep.series.title) || ep.title, ep.episodeNumber);
 
       const sampledScenes = [];
       let prevLuma = null;
@@ -1450,7 +1724,7 @@
           await seekVideoElement(videoEl, t).catch(() => {});
 
           let score = 70 + z * 6;
-          let frameDataUrl = fallbackPoster;
+          let frameDataUrl = '';
 
           try {
             sCtx.drawImage(videoEl, 0, 0, sampleW, sampleH);
@@ -1476,9 +1750,9 @@
             const contrast = Math.sqrt(Math.max(0, lumaSqSum / pixels - mean * mean));
             const motion = motionSum / pixels;
             score = Math.round(contrast * 1.15 + motion * 1.5);
-            frameDataUrl = sampleCanvas.toDataURL('image/jpeg', 0.62);
+            frameDataUrl = sampleCanvas.toDataURL('image/jpeg', 0.85);
           } catch (_) {
-            // Storage CORS prevented pixel readback; still provide selectable timestamped hook candidates
+            // Storage CORS blocked pixel readback; renderAiHookCandidates will use actual video frame at #t=t
           }
 
           sampledScenes.push({
@@ -1491,7 +1765,6 @@
         sampleCanvas.width = 0;
         sampleCanvas.height = 0;
         if (!wasPaused) {
-          videoEl.muted = true;
           videoEl.play().catch(() => {});
         }
       }
@@ -1926,7 +2199,7 @@
         ` : ''}
 
         <div class="af-export-grid">
-          <!-- 1. SERIES DETAILS CARD (Metadata & Small Thumbnail Only) -->
+          <!-- 1. SERIES DETAILS CARD (Series Cover Poster Strictly Isolated Here Only) -->
           <div class="af-export-ep-card">
             <div class="af-export-poster-wrap">
               <img id="afExportEpThumb" class="af-export-ep-thumb" decoding="async" width="160" height="220" src="${initialPoster}" alt="Series poster" />
@@ -1954,7 +2227,7 @@
             </div>
           </div>
 
-          <!-- 2. PLAY-GATED LOW-RES HLS PREVIEW & EXPLICIT "ANALYZE" AI HOOK -->
+          <!-- 2. LIVE VIDEO PREVIEW (ACTUAL VIDEO ALWAYS — NEVER SERIES POSTER) -->
           <div class="af-export-panel">
             <div class="af-export-section-title">
               <span>Live Video Preview</span>
@@ -1966,28 +2239,44 @@
               </div>
             </div>
 
-            <div class="af-export-stage" id="afExportStage" style="position:relative;">
-              <video id="afExportPreviewVideo" muted loop controls playsinline preload="none" style="display:none;"></video>
-              <canvas id="afExportPreviewCanvas" width="960" height="540"></canvas>
+            <div class="af-export-stage is-portrait-stage" id="afExportStage">
+              <video id="afExportPreviewVideo" muted loop playsinline preload="none"></video>
+              <canvas id="afExportPreviewCanvas" width="960" height="540" style="display:none;"></canvas>
+
+              <div class="af-live-brand-overlay" id="afExportLiveBrandOverlay">
+                <div class="af-live-wm-pill" id="afLiveWmPill">
+                  <span class="af-live-wm-emblem">A</span>
+                  <span>AFRISTORY</span>
+                </div>
+                <div class="af-live-ep-banner" id="afLiveEpBanner">
+                  <div class="af-live-ep-banner-top" id="afLiveBannerSeriesTitle">AFRISTORY ORIGINAL</div>
+                  <div class="af-live-ep-banner-sub" id="afLiveBannerEpNum">EPISODE 01</div>
+                </div>
+              </div>
+
+              <div class="af-stage-empty-cue" id="afStageEmptyCue">
+                Select a series and episode to load video preview
+              </div>
+
               <button
                 type="button"
                 id="afExportPlayPreviewBtn"
-                style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:5;background:rgba(7,12,23,0.94);color:#f5cf5b;border:1.5px solid #f5cf5b;border-radius:999px;padding:10px 20px;font-weight:800;font-size:0.85rem;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.6);display:none;"
+                style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:5;background:rgba(7,12,23,0.92);color:#f5cf5b;border:1.5px solid #f5cf5b;border-radius:999px;padding:10px 22px;font-weight:800;font-size:0.86rem;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.65);display:none;"
               >
                 ▶ PLAY
               </button>
               <button
                 type="button"
                 id="afExportReleasePreviewBtn"
-                title="Close preview and release video resources"
+                title="Stop preview and release video stream"
                 style="position:absolute;top:10px;left:10px;z-index:6;background:rgba(7,12,23,0.88);color:#f8fafc;border:1px solid rgba(245,207,91,0.55);border-radius:8px;padding:5px 10px;font-weight:700;font-size:0.74rem;cursor:pointer;display:none;"
               >
-                ✕ Close Preview
+                ✕ Stop
               </button>
             </div>
 
             <div class="af-export-preview-caption">
-              <span id="afExportPreviewHint">0 bytes of video downloaded. Press PLAY to stream a low-resolution preview.</span>
+              <span id="afExportPreviewHint">Actual video cued. Press PLAY to watch clearly with brand overlays.</span>
               <span id="afExportRoleBadge" style="color:#f5cf5b;font-weight:700;">CREATOR ACCESS</span>
             </div>
 
@@ -2111,7 +2400,7 @@
               <span class="af-export-ready-check">✓</span>
               <div class="af-export-ready-copy">
                 <strong>Export Ready</strong>
-                <span id="afExportReadySpecText">Original video downloads only when you click EXPORT.</span>
+                <span id="afExportReadySpecText">Full-resolution MP4 builds when you click EXPORT.</span>
               </div>
             </div>
             <div class="af-export-ready-divider"></div>
@@ -2226,65 +2515,53 @@
     const mode = state.orientationMode;
     const hasVideoDims = video && video.videoWidth > 0 && video.videoHeight > 0;
     const isPortraitSource = hasVideoDims && video.videoHeight > video.videoWidth;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
-    let ratioW = 16;
-    let ratioH = 9;
-    let isPortraitStage = false;
+    let ratioW = 9;
+    let ratioH = 16;
+    let isPortraitStage = true;
 
     if (mode === 'portrait') {
       ratioW = 9;
       ratioH = 16;
       isPortraitStage = true;
-      canvas.width = 405;
-      canvas.height = 720;
+      canvas.width = Math.round(405 * dpr);
+      canvas.height = Math.round(720 * dpr);
     } else if (mode === 'landscape') {
       ratioW = 16;
       ratioH = 9;
       isPortraitStage = false;
-      canvas.width = 960;
-      canvas.height = 540;
+      canvas.width = Math.round(640 * dpr);
+      canvas.height = Math.round(360 * dpr);
     } else if (hasVideoDims) {
       ratioW = video.videoWidth;
       ratioH = video.videoHeight;
       isPortraitStage = isPortraitSource;
       if (isPortraitSource) {
-        canvas.width = 405;
-        canvas.height = Math.round((405 / ratioW) * ratioH);
+        canvas.width = Math.round(405 * dpr);
+        canvas.height = Math.round((405 / ratioW) * ratioH * dpr);
       } else {
-        canvas.width = 960;
-        canvas.height = Math.round((960 / ratioW) * ratioH);
+        canvas.width = Math.round(640 * dpr);
+        canvas.height = Math.round((640 / ratioW) * ratioH * dpr);
       }
     } else {
-      canvas.width = 960;
-      canvas.height = 540;
+      canvas.width = Math.round(405 * dpr);
+      canvas.height = Math.round(720 * dpr);
     }
 
     stage.style.setProperty('--af-stage-ratio', `${ratioW} / ${ratioH}`);
     stage.classList.toggle('is-portrait-stage', isPortraitStage);
   }
 
-  function drawStaticPosterBackdrop(ctx, w, h) {
-    const thumbEl = document.getElementById('afExportEpThumb');
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#0d1930');
-    grad.addColorStop(1, '#040812');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    if (thumbEl && thumbEl.complete && thumbEl.naturalWidth > 0) {
-      try {
-        ctx.save();
-        ctx.globalAlpha = 0.55;
-        drawMediaCoverFilled(ctx, thumbEl, thumbEl.naturalWidth, thumbEl.naturalHeight, w, h);
-        ctx.restore();
-      } catch (_) {}
-    }
-  }
-
   function renderPreviewCanvas() {
     stopPreviewLoop();
     const canvas = document.getElementById('afExportPreviewCanvas');
     const video = document.getElementById('afExportPreviewVideo');
+    const brandOverlay = document.getElementById('afExportLiveBrandOverlay');
+    const wmPill = document.getElementById('afLiveWmPill');
+    const epBanner = document.getElementById('afLiveEpBanner');
+    const bannerTitle = document.getElementById('afLiveBannerSeriesTitle');
+    const bannerEp = document.getElementById('afLiveBannerEpNum');
     const hint = document.getElementById('afExportPreviewHint');
     const playBtn = document.getElementById('afExportPlayPreviewBtn');
     const releaseBtn = document.getElementById('afExportReleasePreviewBtn');
@@ -2294,40 +2571,64 @@
 
     const ep = state.currentEpisode;
     const mode = state.previewMode;
-    const hasLoadedVideo = state.isPreviewPlaying && video.readyState >= 2 && video.videoWidth > 0;
+    const isVideoMode = mode === 'branded' || mode === 'original';
+
+    if (ep && bannerTitle && bannerEp) {
+      const seriesTitle = ((ep.series && ep.series.title) || ep.title || 'AFRISTORY ORIGINAL').toUpperCase();
+      bannerTitle.textContent = seriesTitle;
+      bannerEp.textContent = `EPISODE ${String(ep.episodeNumber || 1).padStart(2, '0')}`;
+    }
 
     if (playBtn) {
-      const showPlay = Boolean(ep) && !hasLoadedVideo && (mode === 'branded' || mode === 'original');
+      const showPlay = Boolean(ep) && isVideoMode && !state.isPreviewPlaying;
       playBtn.style.display = showPlay ? 'inline-flex' : 'none';
-      if (showPlay) {
-        playBtn.textContent = `▶ PLAY (${getMaxAllowedPreviewHeight()}p Preview)`;
+      if (showPlay && !state.isLoadingPreview) {
+        playBtn.textContent = '▶ PLAY';
       }
-    }
-    if (releaseBtn) {
-      releaseBtn.style.display = hasLoadedVideo ? 'inline-flex' : 'none';
     }
 
-    if (mode === 'original') {
-      if (!hasLoadedVideo) {
-        video.style.display = 'none';
-        canvas.style.display = 'block';
-        const ctx = canvas.getContext('2d');
-        drawStaticPosterBackdrop(ctx, canvas.width, canvas.height);
-        if (hint) hint.textContent = `0 bytes downloaded. Press PLAY to load ${getMaxAllowedPreviewHeight()}p unbranded preview.`;
-        return;
-      }
+    if (releaseBtn) {
+      releaseBtn.style.display = isVideoMode && state.isPreviewPlaying ? 'inline-flex' : 'none';
+    }
+
+    if (isVideoMode) {
       canvas.style.display = 'none';
       video.style.display = 'block';
-      video.muted = false;
-      video.play().catch(() => {
-        video.muted = true;
-        video.play().catch(() => {});
-      });
-      if (hint) hint.textContent = `Playing ${getMaxAllowedPreviewHeight()}p low-resolution source preview.`;
+      video.controls = Boolean(state.isPreviewPlaying);
+
+      if (brandOverlay) {
+        brandOverlay.style.display = mode === 'branded' ? 'flex' : 'none';
+      }
+      if (wmPill) {
+        wmPill.style.display = state.keepWatermark ? 'inline-flex' : 'none';
+      }
+      if (epBanner) {
+        epBanner.style.display = ep ? 'block' : 'none';
+      }
+
+      if (hint) {
+        if (!ep) {
+          hint.textContent = 'Select a series and episode to preview your AFRISTORY video.';
+        } else if (state.isPreviewPlaying) {
+          hint.textContent = mode === 'branded'
+            ? 'Playing clear video preview with AFRISTORY watermark & episode title.'
+            : 'Playing clear unbranded original episode video.';
+        } else {
+          hint.textContent = mode === 'branded'
+            ? 'Actual video ready with Episode Title & watermark. Tap PLAY to watch.'
+            : 'Actual original video ready. Tap PLAY to watch.';
+        }
+      }
       return;
     }
 
+    // Canvas animations for Opening Animation ('intro') and Closing Screen ('outro')
+    if (!video.paused) {
+      video.pause();
+    }
+    state.isPreviewPlaying = false;
     video.style.display = 'none';
+    if (brandOverlay) brandOverlay.style.display = 'none';
     canvas.style.display = 'block';
 
     const ctx = canvas.getContext('2d');
@@ -2335,7 +2636,6 @@
     const h = canvas.height;
 
     if (mode === 'intro') {
-      if (state.isPreviewPlaying) releasePreviewMedia();
       state.previewAnimStart = performance.now();
       const tickIntro = (now) => {
         if (!state.isOpen || state.previewMode !== 'intro') return;
@@ -2344,12 +2644,11 @@
         state.previewRafId = requestAnimationFrame(tickIntro);
       };
       state.previewRafId = requestAnimationFrame(tickIntro);
-      if (hint) hint.textContent = '2.5s AFRISTORY opening animation (0 bytes video data used).';
+      if (hint) hint.textContent = '2.5s AFRISTORY opening animation.';
       return;
     }
 
     if (mode === 'outro') {
-      if (state.isPreviewPlaying) releasePreviewMedia();
       state.previewAnimStart = performance.now();
       const tickOutro = (now) => {
         if (!state.isOpen || state.previewMode !== 'outro') return;
@@ -2358,38 +2657,8 @@
         state.previewRafId = requestAnimationFrame(tickOutro);
       };
       state.previewRafId = requestAnimationFrame(tickOutro);
-      if (hint) hint.textContent = '5.5s AFRISTORY closing screen (0 bytes video data used).';
-      return;
+      if (hint) hint.textContent = '5.5s AFRISTORY closing screen.';
     }
-
-    // Mode === 'branded': Static frame until creator explicitly clicks PLAY
-    if (!hasLoadedVideo) {
-      drawStaticPosterBackdrop(ctx, w, h);
-      renderMainVideoOverlays(ctx, w, h, 1.5, ep);
-      if (hint) {
-        hint.textContent = ep
-          ? `0 bytes of video downloaded. Press PLAY for ${getMaxAllowedPreviewHeight()}p preview or EXPORT to build MP4.`
-          : 'Select a series and episode to preview your AFRISTORY branded video export.';
-      }
-      return;
-    }
-
-    video.muted = true;
-    video.play().catch(() => {});
-
-    const tickBrandedVideo = () => {
-      if (!state.isOpen || state.previewMode !== 'branded' || !state.isPreviewPlaying) return;
-      ctx.fillStyle = '#040812';
-      ctx.fillRect(0, 0, w, h);
-
-      if (video.readyState >= 2 && video.videoWidth > 0) {
-        drawMediaCoverFilled(ctx, video, video.videoWidth, video.videoHeight, w, h);
-      }
-      renderMainVideoOverlays(ctx, w, h, 1.5, ep);
-      state.previewRafId = requestAnimationFrame(tickBrandedVideo);
-    };
-    state.previewRafId = requestAnimationFrame(tickBrandedVideo);
-    if (hint) hint.textContent = `Playing ${getMaxAllowedPreviewHeight()}p preview with AFRISTORY watermark & 10s episode banner.`;
   }
 
   function populateEpisodeUI(episode, permissions) {
@@ -2423,7 +2692,7 @@
     if (etaEl) etaEl.textContent = estimateExportTimeLabel(episode.duration);
     if (synopsisEl) {
       synopsisEl.textContent = episode.description || episode.synopsis || episode.series?.description ||
-        'Metadata and thumbnail loaded. Original video downloads only when you click EXPORT.';
+        'Select a series and episode to preview your AFRISTORY branded video export.';
     }
     if (roleBadge) roleBadge.textContent = `${String(state.permissions.role || 'creator').toUpperCase()} ACCESS`;
 
@@ -2434,24 +2703,23 @@
       aiGridEl.innerHTML = '';
     }
 
+    // Series cover poster stays strictly in the top SERIES DETAILS card ONLY
     if (thumbEl) {
-      thumbEl.onload = () => {
-        if (!state.isPreviewPlaying) {
-          renderPreviewCanvas();
-        }
-      };
       thumbEl.onerror = () => {
         if (thumbEl.src !== fallbackPoster) {
           thumbEl.src = fallbackPoster;
         }
       };
-      const resolvedThumb = resolveEpisodeThumbnailUrl(episode);
+      const resolvedThumb = resolveSeriesCardPosterUrl(episode);
       thumbEl.src = resolvedThumb || fallbackPoster;
     }
 
     if (startBtn) startBtn.disabled = false;
     resetExportFeedback();
     renderPreviewCanvas();
+
+    // Immediately load actual video metadata so first frame of real video displays (never series cover image)
+    ensurePreviewVideoInitialized({ autoPlay: false });
   }
 
   function resetExportFeedback() {
@@ -2544,7 +2812,11 @@
       return;
     }
 
-    releasePreviewMedia();
+    const previewVideo = document.getElementById('afExportPreviewVideo');
+    if (previewVideo && !previewVideo.paused) {
+      previewVideo.pause();
+      state.isPreviewPlaying = false;
+    }
 
     state.isProcessing = true;
     state.abortController = new AbortController();
@@ -2843,14 +3115,32 @@
     const playPreviewBtn = document.getElementById('afExportPlayPreviewBtn');
     if (playPreviewBtn) {
       playPreviewBtn.addEventListener('click', () => {
-        startLowResHlsPreview();
+        ensurePreviewVideoInitialized({ autoPlay: true });
+      });
+    }
+
+    const previewVideoEl = document.getElementById('afExportPreviewVideo');
+    if (previewVideoEl) {
+      previewVideoEl.addEventListener('pause', () => {
+        if (state.isPreviewPlaying) {
+          state.isPreviewPlaying = false;
+          renderPreviewCanvas();
+        }
+      });
+      previewVideoEl.addEventListener('play', () => {
+        if (!state.isPreviewPlaying) {
+          state.isPreviewPlaying = true;
+          renderPreviewCanvas();
+        }
       });
     }
 
     const releasePreviewBtn = document.getElementById('afExportReleasePreviewBtn');
     if (releasePreviewBtn) {
       releasePreviewBtn.addEventListener('click', () => {
-        releasePreviewMedia();
+        const video = document.getElementById('afExportPreviewVideo');
+        if (video) video.pause();
+        state.isPreviewPlaying = false;
         renderPreviewCanvas();
       });
     }
@@ -3053,7 +3343,9 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state.isPreviewPlaying) {
-      releasePreviewMedia();
+      const video = document.getElementById('afExportPreviewVideo');
+      if (video) video.pause();
+      state.isPreviewPlaying = false;
       if (state.isOpen) renderPreviewCanvas();
     }
   });
