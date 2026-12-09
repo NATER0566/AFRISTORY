@@ -2,15 +2,15 @@
 /* ULTRA LOW-DATA CORE BRIDGE HELPERS */
 /* ============================================================================ */
 function getDataController() {
-    return window.AfriStoryDataController || null;
+    return window.AfriStoryDataController || window.AfristoryDataController || null;
 }
 
 function getRequestManager() {
-    return window.AfriStoryRequestManager || null;
+    return window.AfriStoryRequestManager || window.AfristoryRequestManager || null;
 }
 
 function getCacheManager() {
-    return window.AfriStoryCacheManager || null;
+    return window.AfriStoryCacheManager || window.AfristoryCacheManager || null;
 }
 
 function getOptimizedAssetUrl(rawUrl, options = {}) {
@@ -42,7 +42,8 @@ function invalidateContentCaches(prefixes = ['series', 'episodes', 'discover', '
 
 function syncServiceWorkerDataMode() {
     try {
-        const mode = getDataController()?.getMode?.() || 'ultra-saver';
+        const dc = getDataController();
+        const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
         if (navigator.serviceWorker?.controller) {
             navigator.serviceWorker.controller.postMessage({
                 type: 'SET_DATA_MODE',
@@ -751,6 +752,7 @@ async function submitSeries(event) {
         emitUploadLifecycle('afristory:upload-progress', { kind: 'series', percent: 94, stage: 'Step 3/3 · Creating series...' });
 
         const isCompleted = values.get('completed') === 'on' || values.get('isCompleted') === 'on';
+        const cultureVal = String(values.get('culture') || values.get('culturalCategory') || '').trim();
 
         const createdRes = await api('/series/create', {
             method: 'POST',
@@ -761,6 +763,7 @@ async function submitSeries(event) {
                 description: values.get('description'),
                 coverImage: upload.url,
                 genre: values.get('genre'),
+                ...(cultureVal ? { culture: cultureVal, culturalCategory: cultureVal } : {}),
                 language: values.get('language'),
                 tags: String(values.get('tags') || '').split(',').map(tag => tag.trim()).filter(Boolean),
                 isPublished: values.get('publish') === 'on',
@@ -1741,10 +1744,12 @@ function saveSettings(event) {
 /* ============================================================================ */
 /* GLOBAL EVENT DELEGATION & WATERFALL AD TRIGGERS */
 /* ============================================================================ */
+let lastOpenedEpisodeGuard = { id: null, at: 0 };
+
 document.addEventListener('change', event => {
     try {
         const targetId = event.target.id;
-        if (['genre-filter', 'sort-filter', 'cultural-filter', 'language-filter'].includes(targetId)) {
+        if (['genre-filter', 'sort-filter', 'culture-filter', 'cultural-filter', 'language-filter'].includes(targetId)) {
             loadDiscover();
         }
     } catch (e) {
@@ -1838,7 +1843,15 @@ document.addEventListener('click', async event => {
         if (series && !event.target.closest('button, a, input, select')) openSeries(series.dataset.seriesId);
 
         const episodeRow = event.target.closest('[data-episode-id]');
-        if (episodeRow && !episodeRow.closest('.feed-video-card')) openEpisode(episodeRow.dataset.episodeId);
+        if (episodeRow && !episodeRow.closest('.feed-video-card')) {
+            const epId = episodeRow.dataset.episodeId;
+            const now = Date.now();
+            if (epId && !(lastOpenedEpisodeGuard.id === epId && (now - lastOpenedEpisodeGuard.at) < 250)) {
+                lastOpenedEpisodeGuard = { id: epId, at: now };
+                $('#ep-drawer-sheet')?.classList.add('hidden');
+                openEpisode(epId);
+            }
+        }
 
         if (event.target.closest('[data-action="view-followers"]')) loadFollowersList();
 
@@ -2497,7 +2510,8 @@ let isSyncingLiveState = false;
 let lastSyncCompletedAt = 0;
 
 function getAdaptiveSyncIntervalMs() {
-    const mode = getDataController()?.getMode?.() || 'ultra-saver';
+    const dc = getDataController();
+    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
     if (mode === 'high') return 30000;
     if (mode === 'balanced') return 45000;
     return 90000;
