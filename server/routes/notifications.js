@@ -67,8 +67,8 @@ export default async function notificationRoutes(fastify, opts) {
         return sendError(reply, 'Unauthorized', 401);
       }
 
-      const { page = 1, limit = 10, read } = request.query;
-      const { skip, limit: l, page: p } = paginate(page, limit);
+      const { page = 1, limit = 20, read } = request.query;
+      const { skip, limit: l, page: p } = paginate(page, Math.min(20, Math.max(1, Number(limit) || 20)));
 
       const query = { userId: request.user._id };
 
@@ -80,7 +80,8 @@ export default async function notificationRoutes(fastify, opts) {
         Notification.find(query)
           .sort({ createdAt: -1 })
           .skip(skip)
-          .limit(l),
+          .limit(l)
+          .lean(),
         Notification.countDocuments(query),
         Notification.countDocuments({ userId: request.user._id, read: false }),
       ]);
@@ -116,7 +117,7 @@ export default async function notificationRoutes(fastify, opts) {
         read: false,
       });
 
-      sendSuccess(reply, { unreadCount: count });
+      sendSuccess(reply, { unreadCount: count, unreadNotificationsCount: count });
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to fetch unread count', 500, error.message);
@@ -144,12 +145,42 @@ export default async function notificationRoutes(fastify, opts) {
         }
       );
 
-      sendSuccess(reply, null, 'All notifications marked as read');
+      sendSuccess(reply, { unreadCount: 0, unreadNotificationsCount: 0 }, 'All notifications marked as read');
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to mark notifications as read', 500, error.message);
     }
   });
+
+  // Clear / delete all notifications for the current user
+  const handleDeleteAllMyNotifications = async (request, reply) => {
+    try {
+      await verifyAuth(request, reply);
+      if (reply.sent) return;
+
+      if (!request.user) {
+        return sendError(reply, 'Unauthorized', 401);
+      }
+
+      const deleted = await Notification.deleteMany({ userId: request.user._id });
+
+      sendSuccess(
+        reply,
+        {
+          deletedCount: deleted.deletedCount || 0,
+          unreadCount: 0,
+          unreadNotificationsCount: 0,
+        },
+        'All notifications cleared'
+      );
+    } catch (error) {
+      fastify.log.error(error);
+      sendError(reply, 'Failed to clear notifications', 500, error.message);
+    }
+  };
+
+  fastify.delete('/me/all', handleDeleteAllMyNotifications);
+  fastify.delete('/me', handleDeleteAllMyNotifications);
 
   // Mark single notification as read
   fastify.put('/:notificationId/read', async (request, reply) => {
@@ -180,14 +211,23 @@ export default async function notificationRoutes(fastify, opts) {
       notification.readAt = new Date();
       await notification.save();
 
-      sendSuccess(reply, notification, 'Notification marked as read');
+      const unreadNotificationsCount = await Notification.countDocuments({
+        userId: request.user._id,
+        read: false,
+      });
+
+      sendSuccess(
+        reply,
+        { notification, unreadCount: unreadNotificationsCount, unreadNotificationsCount },
+        'Notification marked as read'
+      );
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to mark notification as read', 500, error.message);
     }
   });
 
-  // Delete notification
+  // Delete single notification
   fastify.delete('/:notificationId', async (request, reply) => {
     try {
       await verifyAuth(request, reply);
@@ -214,7 +254,16 @@ export default async function notificationRoutes(fastify, opts) {
 
       await Notification.findByIdAndDelete(notificationId);
 
-      sendSuccess(reply, null, 'Notification deleted');
+      const unreadNotificationsCount = await Notification.countDocuments({
+        userId: request.user._id,
+        read: false,
+      });
+
+      sendSuccess(
+        reply,
+        { deletedId: notificationId, unreadCount: unreadNotificationsCount, unreadNotificationsCount },
+        'Notification deleted'
+      );
     } catch (error) {
       fastify.log.error(error);
       sendError(reply, 'Failed to delete notification', 500, error.message);
