@@ -679,7 +679,7 @@ async function syncAfterContentMutation({ seriesId = null } = {}) {
         refreshNotificationBadge()
     ];
 
-    const notifModal = $('#notification-modal, #notifications-modal');
+    const notifModal = getNotificationModalElement();
     if (notifModal && !notifModal.classList.contains('hidden')) {
         tasks.push(loadNotifications());
     }
@@ -1423,6 +1423,7 @@ function openProfileEditor() {
 /* ============================================================================ */
 const DELETED_NOTIF_STORAGE_KEY = 'afrostory_deleted_notifications';
 let lastReconciledServerUnread = null;
+let pendingServerClearSync = false;
 
 function getDeletedNotificationIds() {
     try {
@@ -1441,6 +1442,12 @@ function rememberDeletedNotificationIds(ids) {
     } catch (e) {}
 }
 
+function clearDeletedNotificationIds() {
+    try {
+        localStorage.removeItem(DELETED_NOTIF_STORAGE_KEY);
+    } catch (e) {}
+}
+
 function setNotificationBadgeCount(count) {
     const safeCount = Math.max(0, Math.floor(Number(count) || 0));
     $$('#notification-badge, #notif-badge, [data-notification-badge]').forEach(badge => {
@@ -1456,8 +1463,57 @@ function extractNotificationList(result) {
     if (!result || typeof result !== 'object') return [];
     if (Array.isArray(result.notifications)) return result.notifications;
     if (Array.isArray(result.items)) return result.items;
+    if (Array.isArray(result.results)) return result.results;
     if (Array.isArray(result.data)) return result.data;
+    if (result.data && typeof result.data === 'object') {
+        if (Array.isArray(result.data.notifications)) return result.data.notifications;
+        if (Array.isArray(result.data.items)) return result.data.items;
+        if (Array.isArray(result.data.results)) return result.data.results;
+    }
+    if (result.result && typeof result.result === 'object') {
+        if (Array.isArray(result.result.notifications)) return result.result.notifications;
+        if (Array.isArray(result.result.items)) return result.result.items;
+    }
     return [];
+}
+
+function extractServerUnreadCount(result) {
+    if (typeof result === 'number' && Number.isFinite(result)) {
+        return Math.max(0, Math.floor(result));
+    }
+    if (!result || typeof result !== 'object') return null;
+
+    const candidates = [
+        result.unreadNotificationsCount,
+        result.unreadCount,
+        result.count,
+        result.unread,
+        result.data?.unreadNotificationsCount,
+        result.data?.unreadCount,
+        result.data?.count,
+        result.data?.unread
+    ];
+
+    for (const val of candidates) {
+        if (val !== undefined && val !== null && Number.isFinite(Number(val))) {
+            return Math.max(0, Math.floor(Number(val)));
+        }
+    }
+    return null;
+}
+
+function reconcileStaleClearedNotificationsOnServer() {
+    if (pendingServerClearSync) return;
+    pendingServerClearSync = true;
+    api('/notifications/me/all', { method: 'DELETE' })
+        .then(() => {
+            clearDeletedNotificationIds();
+            lastReconciledServerUnread = 0;
+        })
+        .catch(() => {})
+        .finally(() => {
+            pendingServerClearSync = false;
+        });
 }
 
 function getNotificationModalElement() {
@@ -1489,7 +1545,7 @@ function renderNotificationItem(item) {
 }
 
 function showEpisodeUnlockFeedback(result, cost, method) {
-    const notification = result?.notification;
+    const notification = result?.notification || result?.data?.notification;
     const currentCount = Number($('#notification-badge, #notif-badge')?.textContent || 0);
     if (notification?._id) {
         const listEl = getNotificationListElement();
@@ -1499,7 +1555,7 @@ function showEpisodeUnlockFeedback(result, cost, method) {
         }
     }
 
-    const unreadCount = result?.unreadNotificationsCount;
+    const unreadCount = extractServerUnreadCount(result);
     setNotificationBadgeCount(
         unreadCount == null ? currentCount + (notification?._id ? 1 : 0) : unreadCount
     );
@@ -1545,11 +1601,19 @@ async function clearAllNotifications() {
     if (listEl) listEl.innerHTML = '<p>No new notifications</p>';
     setNotificationBadgeCount(0);
 
-    await api('/notifications/me/all', { method: 'DELETE' })
-        .catch(() => api('/notifications/me', { method: 'DELETE' }))
-        .catch(() => api('/notifications/all', { method: 'DELETE' }))
-        .catch(() => api('/notifications/me/read-all', { method: 'PUT' }))
-        .catch(() => {});
+    try {
+        await api('/notifications/me/all', { method: 'DELETE' });
+        clearDeletedNotificationIds();
+        lastReconciledServerUnread = 0;
+    } catch (e) {
+        await api('/notifications/me', { method: 'DELETE' })
+            .then(() => {
+                clearDeletedNotificationIds();
+                lastReconciledServerUnread = 0;
+            })
+            .catch(() => api('/notifications/me/read-all', { method: 'PUT' }))
+            .catch(() => {});
+    }
     toast('Notifications cleared', 'success');
 }
 
@@ -1574,12 +1638,17 @@ async function loadNotifications() {
         const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id || item.id)));
 
         const unreadInList = visibleList.filter(item => !item.read).length;
-        const serverUnreadCount = Number(result?.unreadNotificationsCount ?? result?.unreadCount);
-        setNotificationBadgeCount(
-            Number.isFinite(serverUnreadCount) && deletedIds.size === 0
-                ? serverUnreadCount
-                : unreadInList
-        );
+        const serverUnreadCount = extractServerUnreadCount(result);
+
+        if (rawList.length > 0 && visibleList.length === 0 && deletedIds.size > 0 && (serverUnreadCount || 0) > 0) {
+            reconcileStaleClearedNotificationsOnServer();
+        }
+
+        const effectiveBadgeCount = visibleList.length === 0
+            ? 0
+            : (serverUnreadCount !== null && deletedIds.size === 0 ? serverUnreadCount : unreadInList);
+
+        setNotificationBadgeCount(effectiveBadgeCount);
 
         if (listEl) {
             listEl.innerHTML = visibleList.map(renderNotificationItem).join('') || '<p>No new notifications</p>';
@@ -1594,8 +1663,9 @@ async function refreshNotificationBadge() {
     try {
         const result = await api('/notifications/me/unread-count', { skipCache: true }).catch(() => null);
         const deletedIds = getDeletedNotificationIds();
+        const serverUnread = extractServerUnreadCount(result);
 
-        if (!result) {
+        if (serverUnread === null) {
             const listRes = await api('/notifications/me?limit=20', { skipCache: true }).catch(() => null);
             const items = extractNotificationList(listRes);
             const realUnread = items.filter(n => n && !n.read && !deletedIds.has(String(n._id || n.id))).length;
@@ -1603,23 +1673,24 @@ async function refreshNotificationBadge() {
             return;
         }
 
-        const serverUnread = Math.max(0, Number(
-            typeof result === 'number'
-                ? result
-                : (result.unreadCount ?? result.unreadNotificationsCount ?? result.count ?? result.unread ?? 0)
-        ) || 0);
-
         if (serverUnread > 0 && deletedIds.size > 0 && lastReconciledServerUnread !== serverUnread) {
             lastReconciledServerUnread = serverUnread;
             const listRes = await api('/notifications/me?limit=20', { skipCache: true }).catch(() => null);
             const items = extractNotificationList(listRes);
-            if (items.length > 0) {
-                const realUnread = items.filter(n => n && !n.read && !deletedIds.has(String(n._id || n.id))).length;
-                setNotificationBadgeCount(realUnread);
-                return;
+            const visibleItems = items.filter(n => n && !deletedIds.has(String(n._id || n.id)));
+            const realUnread = visibleItems.filter(n => !n.read).length;
+
+            if (items.length > 0 && visibleItems.length === 0) {
+                reconcileStaleClearedNotificationsOnServer();
             }
-        } else if (serverUnread === 0) {
+
+            setNotificationBadgeCount(realUnread);
+            return;
+        }
+
+        if (serverUnread === 0) {
             lastReconciledServerUnread = 0;
+            if (deletedIds.size > 0) clearDeletedNotificationIds();
         }
 
         if (deletedIds.size === 0 || serverUnread === 0) {
@@ -2365,6 +2436,14 @@ document.addEventListener('click', async event => {
                 setNotificationBadgeCount(remainingUnread);
 
                 api(`/notifications/${encodeURIComponent(notifId)}`, { method: 'DELETE' })
+                    .then(() => {
+                        const remaining = [...getDeletedNotificationIds()].filter(id => id !== String(notifId));
+                        if (remaining.length === 0) {
+                            clearDeletedNotificationIds();
+                        } else {
+                            localStorage.setItem(DELETED_NOTIF_STORAGE_KEY, JSON.stringify(remaining));
+                        }
+                    })
                     .catch(() => api(`/notifications/me/${encodeURIComponent(notifId)}`, { method: 'DELETE' }))
                     .catch(() => api(`/notifications/${encodeURIComponent(notifId)}/read`, { method: 'PUT' }))
                     .catch(() => {});
