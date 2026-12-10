@@ -218,7 +218,6 @@ async function loadCreator(preferredSeriesId = null) {
                 document.getElementById('creator-welcome-screen')?.remove();
             }
 
-            // Ultra Low-Data: Cap studio series fetch to 20 lightweight items
             const series = await api(`/creators/${creator._id}/series?limit=20`) || {};
             const seriesList = series.series || [];
             state.creatorSeries = seriesList;
@@ -679,7 +678,8 @@ async function syncAfterContentMutation({ seriesId = null } = {}) {
         refreshNotificationBadge()
     ];
 
-    if ($('#notification-modal') && !$('#notification-modal').classList.contains('hidden')) {
+    const notifModal = $('#notification-modal, #notifications-modal');
+    if (notifModal && !notifModal.classList.contains('hidden')) {
         tasks.push(loadNotifications());
     }
 
@@ -1445,18 +1445,38 @@ function setNotificationBadgeCount(count) {
     emitAppEvent('afristory:notifications-updated', { unreadCount: safeCount });
 }
 
+function extractNotificationList(result) {
+    if (Array.isArray(result)) return result;
+    if (!result || typeof result !== 'object') return [];
+    if (Array.isArray(result.notifications)) return result.notifications;
+    if (Array.isArray(result.items)) return result.items;
+    if (Array.isArray(result.data)) return result.data;
+    return [];
+}
+
+function getNotificationModalElement() {
+    return $('#notification-modal, #notifications-modal, #notif-modal, #notification-sheet, [data-notification-modal]');
+}
+
+function getNotificationListElement() {
+    return $('#notification-list, #notifications-list, #notif-list, [data-notification-list]');
+}
+
 function renderNotificationItem(item) {
+    const notifId = String(item._id || item.id || '');
+    const title = item.title || item.subject || 'Notification';
+    const createdLabel = formatDateTime(item.createdAt) || 'Just now';
     return `
-        <article class="notification-item ${item.read ? '' : 'notification-unread'}" data-notification-id="${esc(item._id)}">
+        <article class="notification-item ${item.read ? '' : 'notification-unread'}" data-notification-id="${esc(notifId)}">
             <span class="notification-item-icon">✧</span>
             <div class="notification-item-content">
-                <strong>${esc(item.title)}</strong>
-                <p>${esc(stripUrlsFromText(item.message || ''))}</p>
-                <time>${new Date(item.createdAt).toLocaleString()}</time>
+                <strong>${esc(title)}</strong>
+                <p>${esc(stripUrlsFromText(item.message || item.body || ''))}</p>
+                <time>${esc(createdLabel)}</time>
             </div>
             <div class="notification-item-actions" style="display:flex; align-items:center; gap:8px;">
-                ${item.read ? '' : `<button type="button" class="text-button" data-read-notification="${esc(item._id)}">Read</button>`}
-                <button type="button" class="text-button" style="color:#e74c3c;" data-delete-notification="${esc(item._id)}" title="Delete notification">Delete</button>
+                ${item.read ? '' : `<button type="button" class="text-button" data-read-notification="${esc(notifId)}">Read</button>`}
+                <button type="button" class="text-button" style="color:#e74c3c;" data-delete-notification="${esc(notifId)}" title="Delete notification">Delete</button>
             </div>
         </article>
     `;
@@ -1466,7 +1486,7 @@ function showEpisodeUnlockFeedback(result, cost, method) {
     const notification = result?.notification;
     const currentCount = Number($('#notification-badge, #notif-badge')?.textContent || 0);
     if (notification?._id) {
-        const listEl = $('#notification-list');
+        const listEl = getNotificationListElement();
         if (listEl && !listEl.querySelector(`[data-notification-id="${String(notification._id)}"]`)) {
             if (!listEl.querySelector('[data-notification-id]')) listEl.innerHTML = '';
             listEl.insertAdjacentHTML('afterbegin', renderNotificationItem(notification));
@@ -1492,7 +1512,8 @@ function showEpisodeUnlockFeedback(result, cost, method) {
 
 function ensureNotificationClearAllButton() {
     if ($('#clear-all-notifications-btn')) return;
-    const readAllBtn = $('#notification-modal [data-action="read-all"]');
+    const modal = getNotificationModalElement();
+    const readAllBtn = modal?.querySelector('[data-action="read-all"]') || $('[data-action="read-all"]');
     if (!readAllBtn) return;
     const parent = readAllBtn.parentElement;
     if (parent && !parent.querySelector('[data-action="clear-notifications"]')) {
@@ -1508,11 +1529,13 @@ function ensureNotificationClearAllButton() {
 }
 
 async function clearAllNotifications() {
-    const allIds = $$('#notification-list [data-notification-id]').map(el => el.dataset.notificationId).filter(Boolean);
+    const listEl = getNotificationListElement();
+    const allIds = listEl
+        ? [...listEl.querySelectorAll('[data-notification-id]')].map(el => el.dataset.notificationId).filter(Boolean)
+        : [];
     if (allIds.length > 0) {
         rememberDeletedNotificationIds(allIds);
     }
-    const listEl = $('#notification-list');
     if (listEl) listEl.innerHTML = '<p>No new notifications</p>';
     setNotificationBadgeCount(0);
 
@@ -1524,44 +1547,68 @@ async function clearAllNotifications() {
     toast('Notifications cleared', 'success');
 }
 
+async function openNotificationsPanel() {
+    const modal = getNotificationModalElement();
+    if (modal) modal.classList.remove('hidden');
+    await loadNotifications();
+}
+
 async function loadNotifications() {
+    const listEl = getNotificationListElement();
+    if (listEl && !listEl.querySelector('[data-notification-id]')) {
+        listEl.innerHTML = '<p style="color:#999; padding:12px 0;">Loading notifications...</p>';
+    }
     try {
         ensureNotificationClearAllButton();
-        // Ultra Low-Data: Cap notifications payload to 20 items
-        const result = await api('/notifications/me?limit=20') || {};
+        const result = await api('/notifications/me?limit=20', { skipCache: true })
+            .catch(() => api('/notifications?limit=20', { skipCache: true }))
+            .catch(() => ({}));
         const deletedIds = getDeletedNotificationIds();
-        const rawList = Array.isArray(result.notifications) ? result.notifications : [];
-        const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id)));
+        const rawList = extractNotificationList(result);
+        const visibleList = rawList.filter(item => item && !deletedIds.has(String(item._id || item.id)));
 
         const unreadInList = visibleList.filter(item => !item.read).length;
-        const serverUnreadCount = Number(result.unreadNotificationsCount);
+        const serverUnreadCount = Number(result?.unreadNotificationsCount ?? result?.unreadCount);
         setNotificationBadgeCount(
             Number.isFinite(serverUnreadCount) && deletedIds.size === 0
                 ? serverUnreadCount
                 : unreadInList
         );
 
-        const listEl = $('#notification-list');
         if (listEl) {
             listEl.innerHTML = visibleList.map(renderNotificationItem).join('') || '<p>No new notifications</p>';
         }
     } catch (error) {
+        if (listEl) listEl.innerHTML = '<p>No new notifications</p>';
         toast(error.message, 'error');
     }
 }
 
 async function refreshNotificationBadge() {
     try {
-        const result = await api('/notifications/me/unread-count') || {};
-        const serverUnread = Math.max(0, Number(result.unreadCount ?? result.count ?? result.unread ?? 0) || 0);
+        const result = await api('/notifications/me/unread-count', { skipCache: true }).catch(() => null);
         const deletedIds = getDeletedNotificationIds();
 
-        // Ultra Low-Data: Only reconcile full list when serverUnread actually changes
+        if (!result) {
+            const listRes = await api('/notifications/me?limit=20', { skipCache: true }).catch(() => null);
+            const items = extractNotificationList(listRes);
+            const realUnread = items.filter(n => n && !n.read && !deletedIds.has(String(n._id || n.id))).length;
+            setNotificationBadgeCount(realUnread);
+            return;
+        }
+
+        const serverUnread = Math.max(0, Number(
+            typeof result === 'number'
+                ? result
+                : (result.unreadCount ?? result.unreadNotificationsCount ?? result.count ?? result.unread ?? 0)
+        ) || 0);
+
         if (serverUnread > 0 && deletedIds.size > 0 && lastReconciledServerUnread !== serverUnread) {
             lastReconciledServerUnread = serverUnread;
-            const listRes = await api('/notifications/me?limit=20').catch(() => null);
-            if (listRes && Array.isArray(listRes.notifications)) {
-                const realUnread = listRes.notifications.filter(n => n && !n.read && !deletedIds.has(String(n._id))).length;
+            const listRes = await api('/notifications/me?limit=20', { skipCache: true }).catch(() => null);
+            const items = extractNotificationList(listRes);
+            if (items.length > 0) {
+                const realUnread = items.filter(n => n && !n.read && !deletedIds.has(String(n._id || n.id))).length;
                 setNotificationBadgeCount(realUnread);
                 return;
             }
@@ -1653,37 +1700,126 @@ async function saveProfile(event) {
     }
 }
 
-async function searchLibrary(event) {
-    event.preventDefault();
-    const input = event.target.querySelector('input');
-    const query = input ? input.value.trim() : '';
-    if (query.length < 2) return toast('Enter at least two characters', 'error');
+/* ============================================================================ */
+/* GLOBAL & LIBRARY SEARCH */
+/* ============================================================================ */
+function extractSearchBucket(bucket) {
+    if (Array.isArray(bucket)) return bucket;
+    if (!bucket || typeof bucket !== 'object') return [];
+    if (Array.isArray(bucket.data)) return bucket.data;
+    if (Array.isArray(bucket.items)) return bucket.items;
+    if (Array.isArray(bucket.results)) return bucket.results;
+    return [];
+}
+
+function getSearchResultsContainer() {
+    return $('#search-results, #library-search-results, [data-search-results]');
+}
+
+function syncSearchInputs(query) {
+    $$('#search-form input, #library-search-form input, #library-search-input, #search-input, [data-search-input]').forEach(el => {
+        if (el.value !== query) el.value = query;
+    });
+}
+
+async function executeSearch(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    if (query.length < 2) {
+        toast('Enter at least two characters', 'error');
+        return;
+    }
+
+    syncSearchInputs(query);
+    if (getActiveSectionName() !== 'search') {
+        setSection('search');
+    }
+
+    const resEl = getSearchResultsContainer();
+    if (resEl) {
+        clearEpisodeCardPreviews();
+        resEl.innerHTML = '<p style="grid-column:1/-1; color:#999;">Searching stories...</p>';
+    }
+
     try {
-        const resEl = $('#search-results');
-        if (resEl) resEl.innerHTML = '<p>Searching...</p>';
-        // Ultra Low-Data: Cap global search results to 20 items
-        const result = await api(`/search/global?q=${encodeURIComponent(query)}&limit=20`) || {};
-        const seriesHtml = (result.series?.data || []).map(s => card(s)).join('');
-        const episodesHtml = (result.episodes?.data || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('');
+        const result = await api(`/search/global?q=${encodeURIComponent(query)}&limit=20`, { skipCache: true }).catch(() => null);
+
+        let seriesList = extractSearchBucket(result?.series);
+        let episodesList = extractSearchBucket(result?.episodes);
+
+        if (seriesList.length === 0 && episodesList.length === 0 && Array.isArray(result)) {
+            seriesList = result.filter(item => !item.seriesId && !item.episodeNumber);
+            episodesList = result.filter(item => Boolean(item.seriesId || item.episodeNumber));
+        }
+
+        if (seriesList.length === 0 && episodesList.length === 0) {
+            const qLower = query.toLowerCase();
+            const [fallbackSeriesRes, fallbackEpRes] = await Promise.all([
+                api(`/series/discover/all?q=${encodeURIComponent(query)}&limit=20`, { skipCache: true }).catch(() => ({})),
+                api(`/episodes/feed?q=${encodeURIComponent(query)}&limit=20`, { skipCache: true }).catch(() => ({}))
+            ]);
+
+            const candidateSeries = [
+                ...extractSeriesListFromPayload(fallbackSeriesRes),
+                ...(Array.isArray(state.series) ? state.series : []),
+                ...(Array.isArray(state.creatorSeries) ? state.creatorSeries : [])
+            ];
+            const seenSeries = new Set();
+            seriesList = candidateSeries.filter(s => {
+                if (!s || !s._id || seenSeries.has(String(s._id))) return false;
+                seenSeries.add(String(s._id));
+                const haystack = `${s.title || ''} ${s.description || ''} ${s.genre || ''} ${s.language || ''}`.toLowerCase();
+                return haystack.includes(qLower);
+            });
+
+            const candidateEpisodes = [
+                ...(Array.isArray(fallbackEpRes?.episodes) ? fallbackEpRes.episodes : []),
+                ...(Array.isArray(state.feedEpisodes) ? state.feedEpisodes : [])
+            ];
+            const seenEpisodes = new Set();
+            episodesList = candidateEpisodes.filter(ep => {
+                if (!ep || !ep._id || seenEpisodes.has(String(ep._id))) return false;
+                seenEpisodes.add(String(ep._id));
+                const sTitle = typeof ep.seriesId === 'object' ? (ep.seriesId?.title || '') : '';
+                const haystack = `${ep.title || ''} ${ep.description || ''} ${sTitle} ${ep.genre || ''} ${ep.language || ''}`.toLowerCase();
+                return haystack.includes(qLower);
+            });
+        }
+
+        const seriesHtml = seriesList.map(s => card(s)).join('');
+        const episodesHtml = episodesList.map(ep => episodeCard(ep)).join('');
+
         if (resEl) {
             clearEpisodeCardPreviews();
-            resEl.innerHTML = (seriesHtml + episodesHtml) || '<p>No stories matched your search.</p>';
+            resEl.innerHTML = (seriesHtml + episodesHtml) || `<p style="grid-column:1/-1;">No stories matched "${esc(query)}".</p>`;
             initializeSeriesCoverImages(resEl);
             applyLowDataMediaGuard(resEl);
             observeEpisodeCardPreviews(resEl, false);
         }
     } catch (error) {
+        if (resEl) resEl.innerHTML = '<p style="grid-column:1/-1;">Could not complete search right now.</p>';
         toast(error.message, 'error');
     }
 }
 
+async function searchLibrary(event) {
+    if (event?.preventDefault) event.preventDefault();
+    const form = event?.target?.closest?.('form') || event?.target || $('#library-search-form') || $('#search-form');
+    const input = form?.querySelector?.('input[type="search"], input[type="text"], input:not([type="hidden"])')
+        || $('#library-search-input, #search-input, #search-form input');
+    const query = input ? input.value.trim() : '';
+    return executeSearch(query);
+}
+
 async function loadTrending() {
     try {
-        const result = await api('/search/trending?limit=20') || {};
+        const result = await api('/search/trending?limit=20', { skipCache: true }) || {};
+        const trendingList = Array.isArray(result)
+            ? result
+            : (result.trending || result.episodes || result.items || result.data || []);
         const listEl = $('#trending-list');
         if (listEl) {
             clearEpisodeCardPreviews();
-            listEl.innerHTML = (result.trending || []).filter(ep => getEpisodeCardVideoUrl(ep)).map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
+            listEl.innerHTML = trendingList.map(ep => episodeCard(ep)).join('') || '<p>No trending episodes yet.</p>';
             initializeSeriesCoverImages(listEl);
             applyLowDataMediaGuard(listEl);
             observeEpisodeCardPreviews(listEl, false);
@@ -1696,7 +1832,8 @@ async function loadTrending() {
 async function loadFavorites() {
     try {
         const result = await api('/favorites?limit=20') || {};
-        const list = result.favorites || result.data || result || [];
+        const rawList = Array.isArray(result) ? result : (result.favorites || result.data || result.items || []);
+        const list = rawList.map(item => (item?.seriesId && typeof item.seriesId === 'object') ? item.seriesId : item).filter(Boolean);
         const favEl = $('#favorites-list');
         if (favEl) {
             favEl.innerHTML = list.map(s => card(s)).join('') || '<p>Save stories from the player to build your library.</p>';
@@ -1754,6 +1891,16 @@ document.addEventListener('change', event => {
         }
     } catch (e) {
         logFrontendError('filter_change_error', e.message, e.stack);
+    }
+});
+
+document.addEventListener('submit', event => {
+    const form = event.target;
+    if (!form || typeof form.matches !== 'function') return;
+    if (form.matches('#search-form, #library-search-form, #section-search form, [data-search-form]')) {
+        event.preventDefault();
+        const input = form.querySelector('input[type="search"], input[type="text"], input:not([type="hidden"])');
+        executeSearch(input ? input.value : '');
     }
 });
 
@@ -1837,19 +1984,33 @@ document.addEventListener('click', async event => {
         }
 
         const section = event.target.closest('[data-section]');
-        if (section) setSection(section.dataset.section);
+        if (section) {
+            setSection(section.dataset.section);
+            return;
+        }
 
         const series = event.target.closest('[data-series-id]');
-        if (series && !event.target.closest('button, a, input, select')) openSeries(series.dataset.seriesId);
+        if (series) {
+            const innerControl = event.target.closest('button, a, input, select');
+            if (!innerControl || innerControl === series) {
+                event.preventDefault();
+                await openSeries(series.dataset.seriesId);
+                return;
+            }
+        }
 
         const episodeRow = event.target.closest('[data-episode-id]');
         if (episodeRow && !episodeRow.closest('.feed-video-card')) {
-            const epId = episodeRow.dataset.episodeId;
-            const now = Date.now();
-            if (epId && !(lastOpenedEpisodeGuard.id === epId && (now - lastOpenedEpisodeGuard.at) < 250)) {
-                lastOpenedEpisodeGuard = { id: epId, at: now };
-                $('#ep-drawer-sheet')?.classList.add('hidden');
-                openEpisode(epId);
+            const innerControl = event.target.closest('button, a, input, select');
+            if (!innerControl || innerControl === episodeRow) {
+                const epId = episodeRow.dataset.episodeId;
+                const now = Date.now();
+                if (epId && !(lastOpenedEpisodeGuard.id === epId && (now - lastOpenedEpisodeGuard.at) < 250)) {
+                    lastOpenedEpisodeGuard = { id: epId, at: now };
+                    $('#ep-drawer-sheet')?.classList.add('hidden');
+                    await openEpisode(epId);
+                }
+                return;
             }
         }
 
@@ -2069,8 +2230,12 @@ document.addEventListener('click', async event => {
             const el = $('#modal-root');
             if (el) el.classList.add('hidden');
         }
-        if (event.target.closest('[data-action="close-notifications"]') || event.target.id === 'notification-modal') {
-            const el = $('#notification-modal');
+        if (
+            event.target.closest('[data-action="close-notifications"]') ||
+            event.target.id === 'notification-modal' ||
+            event.target.id === 'notifications-modal'
+        ) {
+            const el = getNotificationModalElement();
             if (el) el.classList.add('hidden');
         }
 
@@ -2108,15 +2273,16 @@ document.addEventListener('click', async event => {
             if (el) el.classList.add('hidden');
         }
 
-        if (event.target.closest('[data-action="notifications"]')) {
-            const el = $('#notification-modal');
-            if (el) el.classList.remove('hidden');
-            await loadNotifications();
+        if (event.target.closest('[data-action="notifications"], #notification-btn, #notifications-btn, #notif-btn, [data-notification-trigger]')) {
+            event.preventDefault();
+            await openNotificationsPanel();
+            return;
         }
 
         if (event.target.closest('[data-action="read-all"]')) {
             try {
-                $$('#notification-list .notification-unread').forEach(el => {
+                const listEl = getNotificationListElement();
+                listEl?.querySelectorAll('.notification-unread').forEach(el => {
                     el.classList.remove('notification-unread');
                     el.querySelector('[data-read-notification]')?.remove();
                 });
@@ -2141,7 +2307,8 @@ document.addEventListener('click', async event => {
                 const itemEl = notification.closest('.notification-item');
                 if (itemEl) itemEl.classList.remove('notification-unread');
                 notification.remove();
-                const remainingUnread = $$('#notification-list .notification-unread').length;
+                const listEl = getNotificationListElement();
+                const remainingUnread = listEl ? listEl.querySelectorAll('.notification-unread').length : 0;
                 setNotificationBadgeCount(remainingUnread);
 
                 await api(`/notifications/${encodeURIComponent(notifId)}/read`, { method: 'PUT' }).catch(() =>
@@ -2165,11 +2332,11 @@ document.addEventListener('click', async event => {
                 const itemEl = deleteNotifBtn.closest('.notification-item');
                 if (itemEl) itemEl.remove();
 
-                const listEl = $('#notification-list');
+                const listEl = getNotificationListElement();
                 if (listEl && !listEl.querySelector('.notification-item')) {
                     listEl.innerHTML = '<p>No new notifications</p>';
                 }
-                const remainingUnread = $$('#notification-list .notification-unread').length;
+                const remainingUnread = listEl ? listEl.querySelectorAll('.notification-unread').length : 0;
                 setNotificationBadgeCount(remainingUnread);
 
                 api(`/notifications/${encodeURIComponent(notifId)}`, { method: 'DELETE' })
@@ -2410,26 +2577,6 @@ if (uploadForm) uploadForm.addEventListener('submit', submitUpload);
 const seriesForm = $('#series-form');
 if (seriesForm) seriesForm.addEventListener('submit', submitSeries);
 
-const searchForm = $('#search-form');
-if (searchForm) {
-    searchForm.addEventListener('submit', event => {
-        event.preventDefault();
-        const input = event.target.querySelector('input');
-        const query = input ? input.value.trim() : '';
-        if (query.length < 2) return toast('Enter at least two characters', 'error');
-
-        setSection('search');
-        const libraryInput = $('#library-search-input');
-        if (libraryInput) libraryInput.value = query;
-
-        const libForm = $('#library-search-form');
-        if (libForm) searchLibrary({ preventDefault: () => {}, target: libForm });
-    });
-}
-
-const libSearchForm = $('#library-search-form');
-if (libSearchForm) libSearchForm.addEventListener('submit', searchLibrary);
-
 const profileForm = $('#profile-form');
 if (profileForm) profileForm.addEventListener('submit', saveProfile);
 
@@ -2533,7 +2680,8 @@ async function syncLiveAppState({ force = false } = {}) {
     try {
         await refreshNotificationBadge();
 
-        if ($('#notification-modal') && !$('#notification-modal').classList.contains('hidden')) {
+        const notifModal = getNotificationModalElement();
+        if (notifModal && !notifModal.classList.contains('hidden')) {
             await loadNotifications();
         }
 
@@ -2676,7 +2824,6 @@ async function boot() {
             await loadDiscover().catch(e => console.warn(e));
         }
 
-        // Ultra Low-Data: Load only badge + wallet on boot; defer rewards until Rewards section opens
         Promise.allSettled([
             refreshNotificationBadge(),
             state.user ? loadWallet() : Promise.resolve(),
