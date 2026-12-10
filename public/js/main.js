@@ -95,7 +95,7 @@ async function logFrontendError(type, message, stack) {
                 time: new Date().toISOString()
             })
         });
-    } catch (e) { /* Silent fail if network is down */ }
+    } catch (e) {}
 }
 
 window.addEventListener('error', (event) => {
@@ -312,17 +312,29 @@ function stripCloudinaryVideoTransform(rawUrl) {
 }
 
 function getEpisodeCardVideoUrl(episode) {
-    return getCleanMediaUrl(
-        episode?.originalMediaUrl ||
-        episode?.mediaUrl ||
-        episode?.videoUrl ||
-        episode?.hlsUrl ||
-        episode?.lowResUrl ||
-        episode?.hls240Url ||
-        episode?.fileUrl ||
-        episode?.streamUrl ||
-        ''
-    );
+    if (!episode || typeof episode !== 'object') return '';
+    const rawCandidates = [
+        episode.originalMediaUrl,
+        episode.mediaUrl,
+        episode.videoUrl,
+        episode.lowResUrl,
+        episode.hls240Url,
+        episode.hlsUrl,
+        episode.fileUrl,
+        episode.streamUrl
+    ];
+
+    const cleaned = [];
+    for (const raw of rawCandidates) {
+        const clean = getCleanMediaUrl(raw);
+        if (clean && !cleaned.includes(clean)) cleaned.push(clean);
+        const direct = stripCloudinaryVideoTransform(raw);
+        if (direct && !cleaned.includes(direct)) cleaned.push(direct);
+    }
+
+    // Prefer direct MP4/WebM file URLs so <video> renders the actual frame natively on all browsers
+    const directMp4 = cleaned.find(u => !/\.m3u8(\?.*)?$/i.test(u));
+    return directMp4 || cleaned[0] || '';
 }
 
 function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
@@ -532,8 +544,9 @@ function setSection(name) {
     }
 
     if (cleanName === 'discover') {
-        if (state.viewingSeriesId) {
-            openSeries(state.viewingSeriesId, { silent: true }).catch(() => loadDiscover());
+        const fallbackSeriesId = state.viewingSeriesId || state.currentSeries?._id || null;
+        if (fallbackSeriesId) {
+            openSeries(fallbackSeriesId, { silent: false, noScroll: true }).catch(() => loadDiscover());
         } else if (!discoverLoaded) {
             loadDiscover();
         }
@@ -604,8 +617,53 @@ function ensureClassificationControls() {
 }
 
 /* ============================================================================ */
-/* SERIES & EPISODE CARDS (POSTER-ONLY IN CATALOGUE GRIDS — 0 KB VIDEO DATA) */
+/* SERIES & EPISODE CARDS (VIDEO-FIRST EPISODE CARDS — ZERO BLACK SPACE) */
 /* ============================================================================ */
+function ensureEpisodeCardVideoStyles() {
+    if (document.getElementById('episode-card-video-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'episode-card-video-styles';
+    style.textContent = `
+        .series-card.episode-card .card-image {
+            position: relative !important;
+            width: 100% !important;
+            aspect-ratio: 9 / 14 !important;
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            background: #0a0a0d !important;
+            overflow: hidden !important;
+        }
+        .series-card.episode-card .episode-card-video {
+            position: absolute !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+            display: block !important;
+            background: #0a0a0d !important;
+        }
+        .series-card.episode-card .episode-play-pill {
+            position: absolute !important;
+            right: 10px !important;
+            bottom: 10px !important;
+            width: 34px !important;
+            height: 34px !important;
+            border-radius: 50% !important;
+            background: rgba(12, 12, 16, 0.78) !important;
+            border: 1.5px solid #ffd24c !important;
+            color: #ffd24c !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            font-size: 13px !important;
+            z-index: 4 !important;
+            pointer-events: none !important;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
 function setSeriesCoverAspect(img) {
     if (!img || !img.naturalWidth) return;
 
@@ -676,16 +734,21 @@ function card(series, opts = {}) {
 }
 
 function episodeCard(episode, tagOverride = null) {
+    ensureEpisodeCardVideoStyles();
     const series = (episode.seriesId && typeof episode.seriesId === 'object') ? episode.seriesId : {};
     const creator = (series.creatorId && typeof series.creatorId === 'object') ? series.creatorId : {};
     const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
 
-    const posterUrl = seriesCoverImage(episode.thumbnailUrl || episode.thumbnail || episode.posterUrl || getRawSeriesCover(series) || '');
+    const rawVideoUrl = getEpisodeCardVideoUrl(episode);
+    const hookStart = getEpisodeHookStart(episode);
+    const frameTime = hookStart > 0 ? hookStart : 0.5;
+    const isHlsUrl = /\.m3u8(\?.*)?$/i.test(rawVideoUrl);
+    const videoSrcAttr = rawVideoUrl && !isHlsUrl ? ` src="${esc(`${rawVideoUrl}#t=${frameTime}`)}"` : '';
 
     return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}">
         <div class="card-image">
-            <img class="episode-card-poster" src="${esc(posterUrl)}" alt="${esc(episode.title)}" loading="lazy" decoding="async" />
+            <video class="episode-card-video"${videoSrcAttr} data-video-url="${esc(rawVideoUrl)}" data-frame-time="${frameTime}" preload="metadata" data-allow-metadata="1" muted playsinline webkit-playsinline disablepictureinpicture></video>
             <span class="card-tag">${tagLabel}</span>
             <span class="episode-play-pill" aria-hidden="true">▶</span>
         </div>
@@ -704,31 +767,68 @@ const episodeCardPreviewRatios = new Map();
 let activeEpisodeCardPreview = null;
 let episodeCardPreviewObserver = null;
 
+function hydrateEpisodeCardVideo(video) {
+    if (!video || video.dataset.cardVideoReady === 'true') return;
+    video.dataset.cardVideoReady = 'true';
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    video.setAttribute('data-allow-metadata', '1');
+    video.preload = 'metadata';
+
+    const rawUrl = video.dataset.videoUrl || '';
+    const frameTime = Number(video.dataset.frameTime) || 0.5;
+    if (!rawUrl) return;
+
+    const seekFrame = () => {
+        try {
+            if (Number.isFinite(video.duration) && video.duration > frameTime + 0.2) {
+                video.currentTime = frameTime;
+            }
+        } catch (e) {}
+    };
+
+    if (/\.m3u8(\?.*)?$/i.test(rawUrl)) {
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = `${rawUrl}#t=${frameTime}`;
+            video.addEventListener('loadedmetadata', seekFrame, { once: true });
+        } else if (window.Hls && window.Hls.isSupported()) {
+            const hls = new window.Hls({
+                capLevelToPlayerSize: true,
+                startLevel: 0,
+                maxBufferLength: 4,
+                maxMaxBufferLength: 6
+            });
+            hls.loadSource(rawUrl);
+            hls.attachMedia(video);
+            video._episodeHls = hls;
+            video.addEventListener('loadedmetadata', seekFrame, { once: true });
+        }
+    } else {
+        if (!video.getAttribute('src')) {
+            video.src = `${rawUrl}#t=${frameTime}`;
+        }
+        video.addEventListener('loadedmetadata', seekFrame, { once: true });
+    }
+}
+
 function syncEpisodeCardPreviews() {
     const candidates = [...episodeCardPreviewRatios.entries()]
         .filter(([video, ratio]) => {
             const section = video.closest('.app-section');
-            return video.isConnected && (!section || !section.classList.contains('hidden')) && ratio >= 0.5;
+            return video.isConnected && (!section || !section.classList.contains('hidden')) && ratio >= 0.65;
         })
         .sort((a, b) => b[1] - a[1]);
     const nextVideo = candidates[0]?.[0] || null;
 
     episodeCardPreviewRatios.forEach((_, video) => {
-        if (video !== nextVideo) {
+        if (video !== nextVideo && !video.paused) {
             video.pause();
-            if (video._episodeHls) video._episodeHls.stopLoad();
         }
     });
 
     activeEpisodeCardPreview = nextVideo;
-    if (!nextVideo) return;
-
-    const hls = nextVideo._episodeHls;
-    if (hls && !nextVideo.dataset.hlsStarted) {
-        hls.startLoad(0.5);
-        nextVideo.dataset.hlsStarted = 'true';
-    }
-    nextVideo.play().catch(() => {});
 }
 
 function clearEpisodeCardPreviews() {
@@ -748,6 +848,28 @@ function clearEpisodeCardPreviews() {
 
 function observeEpisodeCardPreviews(grid, clearExisting = true) {
     if (clearExisting) clearEpisodeCardPreviews();
+    if (!grid) return;
+
+    const videos = [...grid.querySelectorAll('video.episode-card-video')];
+    videos.forEach(video => hydrateEpisodeCardVideo(video));
+
+    if ('IntersectionObserver' in window) {
+        if (!episodeCardPreviewObserver) {
+            episodeCardPreviewObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    const video = entry.target;
+                    if (entry.isIntersecting) {
+                        hydrateEpisodeCardVideo(video);
+                        episodeCardPreviewRatios.set(video, entry.intersectionRatio);
+                    } else {
+                        episodeCardPreviewRatios.delete(video);
+                    }
+                });
+                syncEpisodeCardPreviews();
+            }, { threshold: [0.1, 0.65] });
+        }
+        videos.forEach(video => episodeCardPreviewObserver.observe(video));
+    }
 }
 
 function extractSeriesListFromPayload(result) {
@@ -1311,6 +1433,11 @@ const feedObserver = new IntersectionObserver((entries) => {
                 }
             });
 
+            // Pre-append more series episodes whenever user approaches the end of the Watch queue
+            if (activeIndex >= allCards.length - 2) {
+                appendMoreWatchEpisodes().catch(() => {});
+            }
+
             state.currentEpisode = epData;
             state.currentSeries = epData.seriesId && typeof epData.seriesId === 'object' ? epData.seriesId : { _id: epData.seriesId };
             loadComments(epData._id);
@@ -1379,11 +1506,45 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
     return [];
 }
 
+async function appendMoreWatchEpisodes() {
+    const feedContainer = $('#tiktok-feed');
+    if (!feedContainer || state.feedLoading) return 0;
+
+    state.feedLoading = true;
+    try {
+        const cards = $$('.feed-video-card', feedContainer);
+        const existingIds = new Set(state.feedEpisodes.map(e => String(e._id)));
+        const nextBatch = await fetchNextSeriesEpisodesQueue(existingIds);
+        if (!nextBatch.length) return 0;
+
+        const hasActiveVip = Boolean(state.user?.subscriptionExpiresAt && new Date(state.user.subscriptionExpiresAt) > new Date());
+        const normalizedBatch = hasActiveVip ? nextBatch.map(ep => ({ ...ep, hasAccess: true })) : nextBatch;
+
+        const mountedIds = new Set(cards.map(c => String(c.dataset.episodeId)));
+        const freshBatch = normalizedBatch.filter(ep => !mountedIds.has(String(ep._id)));
+        if (freshBatch.length === 0) return 0;
+
+        const startIdx = state.feedEpisodes.length;
+        state.feedEpisodes.push(...freshBatch);
+
+        freshBatch.forEach((ep, idx) => {
+            const cardEl = createFeedEpisodeCard(ep, startIdx + idx, state.feedEpisodes.length);
+            feedContainer.appendChild(cardEl);
+            feedObserver.observe(cardEl);
+        });
+
+        refreshAdsBridge();
+        return freshBatch.length;
+    } finally {
+        state.feedLoading = false;
+    }
+}
+
 async function advanceToNextWatchEpisode(currentEpisodeId = null) {
     const feedContainer = $('#tiktok-feed');
     if (!feedContainer) return;
 
-    const cards = $$('.feed-video-card', feedContainer);
+    let cards = $$('.feed-video-card', feedContainer);
     const activeId = String(currentEpisodeId || state.currentEpisode?._id || '');
     const currentIndex = cards.findIndex(c => String(c.dataset.episodeId) === activeId);
 
@@ -1398,40 +1559,12 @@ async function advanceToNextWatchEpisode(currentEpisodeId = null) {
     }
 
     // Case B: End of current series — fetch & append the next series automatically
-    if (state.feedLoading) return;
-    state.feedLoading = true;
-    try {
-        const existingIds = new Set(state.feedEpisodes.map(e => String(e._id)));
-        const nextBatch = await fetchNextSeriesEpisodesQueue(existingIds);
-        if (!nextBatch.length) return;
-
-        const hasActiveVip = Boolean(state.user?.subscriptionExpiresAt && new Date(state.user.subscriptionExpiresAt) > new Date());
-        const normalizedBatch = hasActiveVip ? nextBatch.map(ep => ({ ...ep, hasAccess: true })) : nextBatch;
-
-        const mountedIds = new Set(cards.map(c => String(c.dataset.episodeId)));
-        const freshBatch = normalizedBatch.filter(ep => !mountedIds.has(String(ep._id)));
-        const batchToAppend = freshBatch.length > 0 ? freshBatch : normalizedBatch;
-
-        if (freshBatch.length === 0) {
-            await openEpisode(batchToAppend[0]._id, batchToAppend);
-            return;
-        }
-
-        const startIdx = state.feedEpisodes.length;
-        state.feedEpisodes.push(...batchToAppend);
-
-        batchToAppend.forEach((ep, idx) => {
-            const cardEl = createFeedEpisodeCard(ep, startIdx + idx, state.feedEpisodes.length);
-            feedContainer.appendChild(cardEl);
-            feedObserver.observe(cardEl);
-        });
-
-        refreshAdsBridge();
-
-        const updatedCards = $$('.feed-video-card', feedContainer);
-        const targetNextCard = updatedCards[startIdx] || updatedCards[updatedCards.length - batchToAppend.length];
+    const addedCount = await appendMoreWatchEpisodes();
+    if (addedCount > 0) {
+        cards = $$('.feed-video-card', feedContainer);
+        const targetNextCard = cards[currentIndex + 1] || cards[cards.length - addedCount];
         if (targetNextCard) {
-            const nextSeriesTitle = batchToAppend[0]?.seriesId?.title;
+            const nextSeriesTitle = targetNextCard.dataset.seriesTitle;
             if (nextSeriesTitle) {
                 toast(`Up Next: ${nextSeriesTitle}`, 'info');
             }
@@ -1440,8 +1573,6 @@ async function advanceToNextWatchEpisode(currentEpisodeId = null) {
                 targetNextCard._triggerPlayback();
             }
         }
-    } finally {
-        state.feedLoading = false;
     }
 }
 
@@ -1475,7 +1606,7 @@ async function openSeries(id, options = {}) {
 
         const [rawSeries, episodesData] = await Promise.all([
             api(`/series/${cleanId}`, { skipCache: true }).catch(() => null),
-            api(`/series/${cleanId}/episodes?limit=20`, { skipCache: true }).catch(() => ({}))
+            api(`/series/${cleanId}/episodes?limit=50`, { skipCache: true }).catch(() => ({}))
         ]);
 
         const cachedSeries = state.series.find(s => String(s._id) === String(id))
@@ -1496,14 +1627,20 @@ async function openSeries(id, options = {}) {
         let rawEpisodesList = fetchedEpisodes.length > 0 ? fetchedEpisodes : inlineEpisodes;
 
         if (rawEpisodesList.length === 0) {
+            const cachedSeriesEps = (state.episodes || []).filter(ep => {
+                const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
+                return String(epSeriesId || '') === String(id);
+            });
             const feedCacheMatches = (state.feedEpisodes || []).filter(ep => {
                 const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
                 return String(epSeriesId || '') === String(id);
             });
-            if (feedCacheMatches.length > 0) {
+            if (cachedSeriesEps.length >= feedCacheMatches.length && cachedSeriesEps.length > 0) {
+                rawEpisodesList = cachedSeriesEps;
+            } else if (feedCacheMatches.length > 0) {
                 rawEpisodesList = feedCacheMatches;
             } else {
-                const feedRes = await api('/episodes/feed?limit=20', { skipCache: true }).catch(() => ({}));
+                const feedRes = await api('/episodes/feed?limit=50', { skipCache: true }).catch(() => ({}));
                 rawEpisodesList = (feedRes?.episodes || []).filter(ep => {
                     const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
                     return String(epSeriesId || '') === String(id);
@@ -1544,7 +1681,15 @@ async function openSeries(id, options = {}) {
         const isOwner = Boolean(state.user && ownerUserId && String(ownerUserId) === String(state.user._id));
         const fullUncroppedCover = getRawSeriesCover(seriesInfo);
         const episodeCount = Math.max(episodes.length, Number(seriesInfo.episodeCount ?? seriesInfo.totalEpisodes ?? 0));
-        const descriptionText = (seriesInfo.description || seriesInfo.synopsis || seriesInfo.summary || '').trim();
+        const episodeFallbackDesc = episodes.find(ep => String(ep?.description || '').trim())?.description || '';
+        const descriptionText = String(
+            seriesInfo.description ||
+            seriesInfo.synopsis ||
+            seriesInfo.summary ||
+            seriesInfo.storyline ||
+            episodeFallbackDesc ||
+            ''
+        ).trim();
 
         const featured = $('#featured-series');
         if (featured) {
@@ -1588,7 +1733,7 @@ async function openSeries(id, options = {}) {
             observeEpisodeCardPreviews(seriesGrid);
         }
 
-        if (!options.silent) {
+        if (!options.silent && !options.noScroll) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
     } catch (e) {
@@ -1605,14 +1750,6 @@ function createFeedEpisodeCard(episode, index, totalQueueLength) {
     const epSeriesTitle = epSeriesObj.title || state.currentSeries?.title || 'All Episodes';
     const totalEpsCount = epSeriesObj.totalEpisodes || state.currentSeries?.totalEpisodes || totalQueueLength;
 
-    const posterUrl = seriesCoverImage(
-        episode.thumbnailUrl ||
-        episode.thumbnail ||
-        episode.posterUrl ||
-        getRawSeriesCover(episode.seriesId) ||
-        ''
-    );
-
     const cardEl = document.createElement('div');
     cardEl.className = 'feed-video-card';
     cardEl.dataset.episodeId = episode._id;
@@ -1620,7 +1757,6 @@ function createFeedEpisodeCard(episode, index, totalQueueLength) {
     cardEl.dataset.episodeNumber = String(episode.episodeNumber || (index + 1));
     cardEl.dataset.totalEpisodes = String(totalEpsCount);
     cardEl.dataset.seriesTitle = epSeriesTitle;
-    cardEl.dataset.poster = posterUrl;
     cardEl.dataset.access = episode.hasAccess ? 'Free' : (episode.adUnlockable ? 'Ad' : 'Premium');
 
     let lockScreen = '';
@@ -1843,7 +1979,11 @@ async function openEpisode(id, preloadedEpisodes = null) {
 
         const targetSeriesId = (currentEp.seriesId && typeof currentEp.seriesId === 'object')
             ? currentEp.seriesId._id
-            : (currentEp.seriesId || state.currentSeries?._id || null);
+            : (currentEp.seriesId || state.viewingSeriesId || state.currentSeries?._id || null);
+
+        if (targetSeriesId && !state.viewingSeriesId) {
+            state.viewingSeriesId = String(targetSeriesId);
+        }
 
         let episodes = [];
 
@@ -1854,12 +1994,22 @@ async function openEpisode(id, preloadedEpisodes = null) {
             episodes = [currentEp, ...filtered];
         } else {
             const [seriesRes, feedRes] = await Promise.all([
-                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=20`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
-                api('/episodes/feed?sort=trending&limit=10', { skipCache: true }).catch(() => ({}))
+                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=50`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
+                api('/episodes/feed?sort=trending&limit=12', { skipCache: true }).catch(() => ({}))
             ]);
             if (requestId !== activeFeedRequestId) return;
 
-            const rawSeriesEpisodes = sortSeriesEpisodes(seriesRes?.episodes || []);
+            const fetchedSeriesEps = Array.isArray(seriesRes)
+                ? seriesRes
+                : (seriesRes?.episodes || seriesRes?.items || seriesRes?.data || []);
+            const fallbackCachedSeriesEps = (state.episodes || []).filter(ep => {
+                const epSId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
+                return targetSeriesId && String(epSId || '') === String(targetSeriesId);
+            });
+
+            const rawSeriesEpisodes = sortSeriesEpisodes(
+                fetchedSeriesEps.length > 0 ? fetchedSeriesEps : fallbackCachedSeriesEps
+            );
             const seriesMeta = (currentEp.seriesId && typeof currentEp.seriesId === 'object')
                 ? currentEp.seriesId
                 : (state.currentSeries && String(state.currentSeries._id) === String(targetSeriesId) ? state.currentSeries : null);
@@ -1900,6 +2050,14 @@ async function openEpisode(id, preloadedEpisodes = null) {
             });
 
             episodes = [...seriesQueue, ...discoveryEpisodes];
+
+            // Guarantee diversity even if /episodes/feed had no other series cached
+            if (discoveryEpisodes.length === 0) {
+                const extraDiverse = await fetchNextSeriesEpisodesQueue(new Set(episodes.map(e => String(e._id)))).catch(() => []);
+                if (extraDiverse.length > 0) {
+                    episodes.push(...extraDiverse);
+                }
+            }
         }
 
         const hasActiveVip = Boolean(state.user?.subscriptionExpiresAt && new Date(state.user.subscriptionExpiresAt) > new Date());
