@@ -43,7 +43,7 @@ function invalidateContentCaches(prefixes = ['series', 'episodes', 'discover', '
 function syncServiceWorkerDataMode() {
     try {
         const dc = getDataController();
-        const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+        const mode = dc?.getProfile?.() || dc?.getCurrentProfile?.() || dc?.getMode?.() || dc?.profile || 'ultra';
         if (navigator.serviceWorker?.controller) {
             navigator.serviceWorker.controller.postMessage({
                 type: 'SET_DATA_MODE',
@@ -671,6 +671,7 @@ async function uploadAsset(path, file, onProgress = null) {
 async function syncAfterContentMutation({ seriesId = null } = {}) {
     discoverLoaded = false;
     state.feedEpisodes = [];
+    invalidateWatchHistoryCache();
     invalidateContentCaches(['series', 'episodes', 'discover', 'trending', 'creator']);
 
     const tasks = [
@@ -991,6 +992,10 @@ async function showSubscriptionPlans() {
 
 let watchHistoryCache = { data: null, fetchedAt: 0, promise: null };
 
+function invalidateWatchHistoryCache() {
+    watchHistoryCache = { data: null, fetchedAt: 0, promise: null };
+}
+
 async function fetchWatchHistoryCompact(force = false) {
     const now = Date.now();
     if (!force && watchHistoryCache.data && (now - watchHistoryCache.fetchedAt) < 15000) {
@@ -1261,7 +1266,8 @@ async function openCreatorProfile(creatorId) {
         const isFollowing = Boolean(creator.isFollowing || feedEpMatch?.isFollowing);
         if (followActionBtn) {
             followActionBtn.dataset.creator = String(creatorId);
-            followActionBtn.disabled = isFollowing;
+            followActionBtn.dataset.following = String(isFollowing);
+            followActionBtn.disabled = false;
             followActionBtn.textContent = isFollowing ? 'Following ✓' : 'Follow creator';
         }
 
@@ -1943,20 +1949,26 @@ document.addEventListener('click', async event => {
             event.preventDefault();
             const cId = toggleCreatorFollowBtn.dataset.creator || state.viewingCreatorId;
             if (cId) {
+                const currentlyFollowing = toggleCreatorFollowBtn.dataset.following === 'true';
                 toggleCreatorFollowBtn.disabled = true;
                 toggleCreatorFollowBtn.textContent = 'Updating...';
                 try {
-                    const res = await api(`/creators/${encodeURIComponent(cId)}/follow`, { method: 'POST' });
-                    toast(res?.alreadyFollowing ? 'You already follow this creator' : 'Following creator!', 'success');
-                    toggleCreatorFollowBtn.textContent = 'Following ✓';
+                    const res = await api(`/creators/${encodeURIComponent(cId)}/follow`, {
+                        method: currentlyFollowing ? 'DELETE' : 'POST'
+                    });
+                    const nextFollowing = Boolean(res?.isFollowing ?? !currentlyFollowing);
+                    toast(nextFollowing ? 'Following creator!' : 'Unfollowed creator', 'success');
+                    toggleCreatorFollowBtn.dataset.following = String(nextFollowing);
+                    toggleCreatorFollowBtn.textContent = nextFollowing ? 'Following ✓' : 'Follow creator';
                     invalidateContentCaches([`creator:public:${cId}`]);
                     state.feedEpisodes.forEach(ep => {
-                        if (String(ep.seriesId?.creatorId?._id) === String(cId)) ep.isFollowing = true;
+                        if (String(ep.seriesId?.creatorId?._id) === String(cId)) ep.isFollowing = nextFollowing;
                     });
                 } catch (err) {
-                    toggleCreatorFollowBtn.disabled = false;
-                    toggleCreatorFollowBtn.textContent = 'Follow creator';
+                    toggleCreatorFollowBtn.textContent = currentlyFollowing ? 'Following ✓' : 'Follow creator';
                     toast(err.message, 'error');
+                } finally {
+                    toggleCreatorFollowBtn.disabled = false;
                 }
             }
             return;
@@ -2212,9 +2224,22 @@ document.addEventListener('click', async event => {
         if (event.target.closest('[data-action="buy-coins"]')) showPackages();
         if (event.target.closest('[data-action="buy-pass"]')) showSubscriptionPlans();
 
+        if (event.target.closest('[data-action="minimize-upload"]')) {
+            event.preventDefault();
+            $('#upload-modal')?.classList.add('hidden');
+            if ($('#upload-form')?.dataset.uploading === 'true') {
+                $('#bg-upload-pill')?.classList.remove('hidden');
+            }
+            return;
+        }
+        if (event.target.closest('#bg-upload-pill')) {
+            event.preventDefault();
+            $('#upload-modal')?.classList.remove('hidden');
+            return;
+        }
         if (event.target.closest('[data-action="close-upload"]') || event.target.id === 'upload-modal') {
             if ($('#upload-form')?.dataset.uploading === 'true') {
-                return toast('Episode upload is in progress — please wait until it completes.', 'info');
+                return toast('Episode upload is in progress — tap Minimize to browse while it finishes.', 'info');
             }
             const el = $('#upload-modal');
             if (el) el.classList.add('hidden');
@@ -2499,6 +2524,7 @@ async function handleRewardedAdComplete(event) {
 
                 unlockFeedEpisodeInDOM(episodeId);
                 showEpisodeUnlockFeedback(unlockResult, 0, 'AD');
+                invalidateWatchHistoryCache();
                 invalidateContentCaches(['episodes', 'user:me']);
                 Promise.all([loadWallet(), refreshNotificationBadge()]).catch(() => {});
             } catch (error) {
@@ -2658,7 +2684,7 @@ let lastSyncCompletedAt = 0;
 
 function getAdaptiveSyncIntervalMs() {
     const dc = getDataController();
-    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const mode = dc?.getProfile?.() || dc?.getCurrentProfile?.() || dc?.getMode?.() || dc?.profile || 'ultra';
     if (mode === 'high') return 30000;
     if (mode === 'balanced') return 45000;
     return 90000;
