@@ -122,7 +122,7 @@ const api = async (path, options = {}) => {
     const cm = getCM();
     const rm = getRM();
     const dm = getDM();
-    const dataMode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const dataMode = dc?.getProfile?.() || dc?.getMode?.() || 'balanced';
     const cacheKey = `api:${dataMode}:${path}`;
     const startTime = performance.now();
 
@@ -303,25 +303,25 @@ function getEpisodeCardVideoUrl(episode) {
         episode?.originalMediaUrl ||
         episode?.mediaUrl ||
         episode?.videoUrl ||
-        episode?.hls240Url ||
-        episode?.lowResUrl ||
         episode?.hlsUrl ||
+        episode?.lowResUrl ||
+        episode?.hls240Url ||
         episode?.fileUrl ||
         episode?.streamUrl ||
         ''
     );
 }
 
-function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
+function getEpisodeCandidateMediaUrls(episode, mode = 'balanced') {
     if (!episode) return [];
     const rawList = mode === 'ultra'
         ? [
-            episode.hls240Url,
             episode.lowResUrl,
+            episode.hlsUrl,
             episode.videoUrl,
             episode.mediaUrl,
             episode.originalMediaUrl,
-            episode.hlsUrl,
+            episode.hls240Url,
             episode.fileUrl,
             episode.streamUrl
         ]
@@ -330,8 +330,8 @@ function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
             episode.originalMediaUrl,
             episode.mediaUrl,
             episode.videoUrl,
-            episode.hls240Url,
             episode.lowResUrl,
+            episode.hls240Url,
             episode.fileUrl,
             episode.streamUrl
         ];
@@ -997,7 +997,7 @@ async function toggleSeriesCompletion(seriesId, currentCompleted) {
 });
 
 /* ============================================================================ */
-/* TIKTOK STYLE FEED, CREATOR PROFILE LINK & ULTRA LOW-DATA STREAMING */
+/* TIKTOK STYLE FEED, CREATOR PROFILE LINK & CRISP STREAMING */
 /* ============================================================================ */
 function buildFollowBadgeMarkup(isFollowing, creatorId = '') {
     if (isFollowing) {
@@ -1040,6 +1040,7 @@ function safePlay(videoEl) {
     videoEl.playsInline = true;
     videoEl.setAttribute('playsinline', '');
     videoEl.setAttribute('webkit-playsinline', '');
+    videoEl.removeAttribute('poster');
 
     const hasUserActivation = Boolean(navigator.userActivation?.isActive);
     if (!hasUserActivation && !videoEl.muted) {
@@ -1104,6 +1105,7 @@ function detachVideoSource(videoEl) {
             videoEl._hls = null;
         }
         videoEl.removeAttribute('src');
+        videoEl.removeAttribute('poster');
         videoEl.preload = 'none';
         delete videoEl.dataset.loaded;
         delete videoEl.dataset.candidateIndex;
@@ -1116,7 +1118,7 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
     if (!videoEl || !Array.isArray(candidates) || candidates.length === 0) return;
 
     const dc = getDC();
-    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'balanced';
     const canPlayNativeHls = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
     const canPlayHlsJs = Boolean(window.Hls && window.Hls.isSupported());
 
@@ -1141,6 +1143,7 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
     videoEl.dataset.loaded = 'true';
     videoEl.dataset.allowMetadata = '1';
     videoEl.dataset.candidateIndex = String(idx);
+    videoEl.removeAttribute('poster');
     videoEl.preload = 'auto';
     videoEl.controls = false;
     videoEl.removeAttribute('controls');
@@ -1166,12 +1169,12 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
         if (canPlayNativeHls) {
             videoEl.src = actualMediaUrl;
         } else if (canPlayHlsJs) {
-            const maxHeight = mode === 'ultra' ? 240 : mode === 'balanced' ? 480 : 720;
+            const maxHeight = mode === 'ultra' ? 360 : mode === 'balanced' ? 480 : 720;
             const hls = new window.Hls({
-                capLevelToPlayerSize: true,
-                startLevel: mode === 'ultra' ? 0 : -1,
-                maxBufferLength: mode === 'ultra' ? 8 : 16,
-                maxMaxBufferLength: mode === 'ultra' ? 16 : 30,
+                capLevelToPlayerSize: false,
+                startLevel: -1,
+                maxBufferLength: mode === 'ultra' ? 10 : 18,
+                maxMaxBufferLength: mode === 'ultra' ? 20 : 35,
                 backBufferLength: 30
             });
             hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
@@ -1182,7 +1185,8 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
                 });
                 if (capIndex >= 0) {
                     hls.autoLevelCapping = capIndex;
-                    if (mode === 'ultra') hls.currentLevel = capIndex;
+                    hls.startLevel = capIndex;
+                    hls.currentLevel = capIndex;
                 }
                 if (autoPlayAfterLoad) safePlay(videoEl);
             });
@@ -1214,7 +1218,7 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
 async function attachVideoSource(videoEl, episode = null, autoPlayAfterLoad = false) {
     if (!videoEl || videoEl.dataset.loaded === 'true') return;
     const dc = getDC();
-    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'balanced';
     let targetEpisode = episode || videoEl._episodeData || null;
     let candidates = getEpisodeCandidateMediaUrls(targetEpisode, mode);
 
@@ -1321,15 +1325,26 @@ async function openDefaultFeed() {
 
 async function openSeries(id, options = {}) {
     try {
+        const cleanId = encodeURIComponent(String(id || '').trim());
+        if (!cleanId) throw new Error('Missing series ID');
+
         const [rawSeries, episodesData] = await Promise.all([
-            api(`/series/${id}`).catch(() => null),
-            api(`/series/${id}/episodes?limit=20`).catch(() => ({}))
+            api(`/series/${cleanId}`, { skipCache: true }).catch(() => null),
+            api(`/series/${cleanId}/episodes?limit=20`, { skipCache: true }).catch(() => ({}))
         ]);
 
-        const seriesInfo = rawSeries?.series || rawSeries;
+        const cachedSeries = state.series.find(s => String(s._id) === String(id))
+            || state.creatorSeries.find(s => String(s._id) === String(id))
+            || (state.currentSeries && String(state.currentSeries._id) === String(id) ? state.currentSeries : null);
+
+        const seriesInfo = rawSeries?.series || (rawSeries && rawSeries._id ? rawSeries : null) || cachedSeries;
         if (!seriesInfo || !seriesInfo._id) throw new Error('Could not load series details');
 
-        const episodes = sortSeriesEpisodes(episodesData.episodes || []).map(ep => ({
+        const rawEpisodesList = Array.isArray(episodesData)
+            ? episodesData
+            : (episodesData?.episodes || episodesData?.items || episodesData?.data || []);
+
+        const episodes = sortSeriesEpisodes(rawEpisodesList).map(ep => ({
             ...ep,
             seriesId: (ep.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId : seriesInfo
         }));
@@ -1561,7 +1576,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const followIconBadge = buildFollowBadgeMarkup(isFollowing, creatorId);
 
             cardEl.innerHTML = `
-                <video preload="metadata" data-allow-metadata="1" poster="${esc(posterUrl)}" loop playsinline webkit-playsinline></video>
+                <video preload="metadata" data-allow-metadata="1" loop playsinline webkit-playsinline style="background:#040812;"></video>
                 <button type="button" class="feed-play-trigger" aria-label="Play episode video" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:68px; height:68px; border-radius:50%; background:rgba(15,15,18,0.78); border:2px solid #ffd24c; color:#ffd24c; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:25; box-shadow:0 8px 28px rgba(0,0,0,0.65);">
                     <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
                 </button>
@@ -1604,6 +1619,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
             const playTriggerBtn = cardEl.querySelector('.feed-play-trigger');
             videoEl.controls = false;
             videoEl.removeAttribute('controls');
+            videoEl.removeAttribute('poster');
             videoEl.dataset.mediaUrl = actualMediaUrl;
             videoEl._episodeData = episode;
 
@@ -2747,4 +2763,3 @@ async function loadFollowersList() {
         if (root) root.classList.add('hidden');
     }
 }
-
