@@ -2,20 +2,23 @@
   const ROBINS_WEBSITE_ID = '6b06e5d10354f7305a5bc51b';
   const POLL_INTERVAL_MS = 3000;
   const MAX_POLL_DURATION_MS = 4 * 60 * 1000; // 4 minutes max per session
+  const REWARDED_TRIGGER_SELECTOR = [
+    '[data-robins-rewarded]',
+    '[data-rs-rewarded]',
+    '[data-action="waterfall-ad-unlock"]',
+    '[data-action="watch-ad"]',
+    '#wallet-watch-ad-btn',
+    '#watch-ad-earn-coins-btn',
+  ].join(', ');
 
   let activeSession = null;
   let activeImmediateCheck = null;
 
   function getAuthHeaders() {
-    const headers = { 'Content-Type': 'application/json' };
-    const token =
-      localStorage.getItem('token') ||
-      localStorage.getItem('authToken') ||
-      localStorage.getItem('afristory_token');
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
+    return {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
   }
 
   function showStatusToast(message, type = 'success') {
@@ -50,13 +53,14 @@
     if (watchSection) {
       return !watchSection.classList.contains('hidden');
     }
-    return (window.location.hash.slice(1).split('?')[0]) === 'watch';
+    return window.location.hash.slice(1).split('?')[0] === 'watch';
   }
 
   function isLowDataMode() {
     try {
-      const dc = window.AfriStoryDataController;
-      if (dc && typeof dc.getMode === 'function' && dc.getMode() === 'ultra') {
+      const dc = window.AfriStoryDataController || window.AfristoryDataController;
+      const mode = dc?.getProfile?.() || dc?.getMode?.();
+      if (mode === 'ultra') {
         return true;
       }
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -84,7 +88,9 @@
           slot.setAttribute('aria-hidden', 'true');
           slot.querySelectorAll('video').forEach((v) => {
             v.preload = 'none';
-            try { v.pause(); } catch (_) {}
+            try {
+              v.pause();
+            } catch (_) {}
           });
         } else if (slot.getAttribute('aria-hidden') === 'true') {
           slot.style.display = slot.dataset.prevDisplay || '';
@@ -94,7 +100,7 @@
   }
 
   async function managedAdFetch(url, options = {}) {
-    const rm = window.AfriStoryRequestManager;
+    const rm = window.AfriStoryRequestManager || window.AfristoryRequestManager;
     if (rm && typeof rm.fetch === 'function') {
       return rm.fetch(url, options);
     }
@@ -114,6 +120,71 @@
       target.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: payload }));
       window.dispatchEvent(new CustomEvent(name, { detail: payload }));
     } catch (_) {}
+  }
+
+  function removeInAppSponsorModal() {
+    document.getElementById('robins-inline-ad-modal')?.remove();
+  }
+
+  function openInAppSponsorModal(popupUrl, onCancel) {
+    removeInAppSponsorModal();
+    const overlay = document.createElement('div');
+    overlay.id = 'robins-inline-ad-modal';
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:99999;background:rgba(8,8,10,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;';
+
+    const card = document.createElement('div');
+    card.style.cssText =
+      'width:100%;max-width:460px;background:#141418;border:1px solid rgba(212,160,23,0.45);border-radius:16px;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,0.75);display:flex;flex-direction:column;';
+
+    const header = document.createElement('div');
+    header.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #26262c;background:#101014;';
+    header.innerHTML =
+      '<span style="font-size:12px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#ffd24c;">◈ Sponsor Ad · Watch to Verify</span>';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = 'Close';
+    closeBtn.style.cssText =
+      'background:transparent;border:1px solid #3a3a42;color:#ccc;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer;';
+    closeBtn.addEventListener('click', () => {
+      removeInAppSponsorModal();
+      if (typeof onCancel === 'function') onCancel();
+    });
+    header.appendChild(closeBtn);
+
+    const frame = document.createElement('iframe');
+    frame.src = popupUrl;
+    frame.allow = 'autoplay; fullscreen';
+    frame.referrerPolicy = 'no-referrer-when-downgrade';
+    frame.style.cssText = 'width:100%;height:380px;border:0;background:#0b0b0d;';
+
+    const footer = document.createElement('div');
+    footer.style.cssText =
+      'padding:12px 16px;background:#101014;border-top:1px solid #26262c;display:flex;flex-direction:column;gap:8px;text-align:center;';
+
+    const openLink = document.createElement('a');
+    openLink.href = popupUrl;
+    openLink.target = '_blank';
+    openLink.rel = 'noopener noreferrer';
+    openLink.className = 'button button-primary';
+    openLink.style.cssText =
+      'width:100%;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;padding:10px 14px;font-size:13px;font-weight:700;';
+    openLink.textContent = 'Open Sponsor Ad in Browser Tab ↗';
+
+    const hint = document.createElement('p');
+    hint.style.cssText = 'margin:0;font-size:11.5px;color:#999;';
+    hint.textContent = 'Complete the sponsor ad above — your reward verifies automatically.';
+
+    footer.appendChild(openLink);
+    footer.appendChild(hint);
+
+    card.appendChild(header);
+    card.appendChild(frame);
+    card.appendChild(footer);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
   }
 
   function resetTriggerButton(trigger) {
@@ -175,25 +246,29 @@
     emitLifecycleEvent('robins:rewarded', target, detail);
   }
 
-  async function pollRewardUntilTerminal({ rewardId, purpose, targetId, popupWindow, trigger }) {
+  async function pollRewardUntilTerminal({ rewardId, purpose, targetId, popupWindow, trigger, inlineModal }) {
     const startedAt = Date.now();
-    const statusUrl = `/api/ads/rewards/${encodeURIComponent(rewardId)}/status`;
+    const baseStatusUrl = `/api/ads/rewards/${encodeURIComponent(rewardId)}/status`;
 
     return new Promise((resolve, reject) => {
       let finished = false;
       let closedCheckCount = 0;
       let inFlight = false;
       let currentAbort = null;
+      let timer = null;
 
-      const cleanup = (timer) => {
+      const cleanup = () => {
         finished = true;
         activeImmediateCheck = null;
-        clearInterval(timer);
+        if (timer) clearInterval(timer);
         if (currentAbort) {
-          try { currentAbort.abort(); } catch (_) {}
+          try {
+            currentAbort.abort();
+          } catch (_) {}
           currentAbort = null;
         }
         activeSession = null;
+        removeInAppSponsorModal();
         resetTriggerButton(trigger);
         try {
           if (popupWindow && !popupWindow.closed) popupWindow.close();
@@ -204,15 +279,14 @@
         if (finished || inFlight) return;
 
         if (Date.now() - startedAt > MAX_POLL_DURATION_MS) {
-          cleanup(timer);
+          cleanup();
           emitLifecycleEvent('robins:error', trigger, { reason: 'timeout' });
           reject(new Error('Ad session timed out. Please try again.'));
           return;
         }
 
-        // Pause background polling while app tab is hidden unless popup closed or explicitly triggered
         const popupClosed = Boolean(popupWindow && popupWindow.closed);
-        if (document.hidden && !forceCheck && !popupClosed) {
+        if (document.hidden && !forceCheck && !popupClosed && !inlineModal) {
           return;
         }
 
@@ -220,14 +294,14 @@
         currentAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
         try {
+          const statusUrl = `${baseStatusUrl}?_=${Date.now()}`;
           const res = await managedAdFetch(statusUrl, {
             method: 'GET',
             credentials: 'include',
             cache: 'no-store',
             headers: getAuthHeaders(),
             signal: currentAbort?.signal,
-            dedupe: true,
-            dedupeKey: `ad:status:${rewardId}`,
+            dedupe: false,
             timeoutMs: 10000,
           });
 
@@ -235,14 +309,14 @@
           const data = json?.data || json || {};
 
           if (!res.ok) {
-            cleanup(timer);
+            cleanup();
             emitLifecycleEvent('robins:error', trigger, { reason: 'status_error' });
             reject(new Error(json?.message || 'Could not verify ad completion.'));
             return;
           }
 
           if (data.status === 'verified' && data.verified !== false) {
-            cleanup(timer);
+            cleanup();
             const result = {
               rewardId,
               transactionId: rewardId,
@@ -256,7 +330,7 @@
           }
 
           if (data.status === 'expired' || data.status === 'rejected') {
-            cleanup(timer);
+            cleanup();
             emitLifecycleEvent('robins:closed', trigger, { status: data.status });
             reject(
               new Error(
@@ -268,11 +342,10 @@
             return;
           }
 
-          // Allow 2 final status checks after popup closes in case webhook landed right at close
-          if (popupWindow && popupWindow.closed) {
+          if (popupWindow && popupWindow.closed && !inlineModal) {
             closedCheckCount += 1;
             if (closedCheckCount >= 2) {
-              cleanup(timer);
+              cleanup();
               emitLifecycleEvent('robins:closed', trigger, { reason: 'popup_closed' });
               reject(new Error('Ad closed before completion. Watch the full ad to unlock.'));
             }
@@ -286,17 +359,16 @@
       };
 
       activeImmediateCheck = () => checkStatus(true);
-      const timer = setInterval(() => checkStatus(false), POLL_INTERVAL_MS);
+      timer = setInterval(() => checkStatus(false), POLL_INTERVAL_MS);
     });
   }
 
   /**
    * Fallback to Robins Ads in-app interstitial SDK when inside Telegram WebApp
-   * or when strict browser settings block window.open().
    */
   async function runInAppInterstitialFallback(trigger, { purpose, targetId }) {
     if (!window.RobinAds || typeof window.RobinAds.showInterstitial !== 'function') {
-      throw new Error('Please allow popups for afristory.live to watch the sponsor ad.');
+      throw new Error('In-app sponsor player unavailable.');
     }
 
     setTriggerStatus(trigger, 'Playing sponsor video...');
@@ -304,19 +376,18 @@
 
     const granted = Boolean(
       result &&
-      (result.rewardGranted === true ||
-        result.verified === true ||
-        result.completed === true ||
-        result.status === 'verified' ||
-        result.status === 'completed')
+        (result.rewardGranted === true ||
+          result.verified === true ||
+          result.completed === true ||
+          result.status === 'verified' ||
+          result.status === 'completed')
     );
 
     if (!granted) {
       throw new Error(result?.error || 'Watch the full ad to claim your reward.');
     }
 
-    const resolvedRewardId =
-      result.rewardId || result.transactionId || `sdk_${Date.now()}`;
+    const resolvedRewardId = result.rewardId || result.transactionId || `sdk_${Date.now()}`;
 
     const payload = {
       rewardId: resolvedRewardId,
@@ -333,7 +404,7 @@
   }
 
   /**
-   * Primary Rewarded Ad Entrypoint (Server-Verified Reward API + Gesture-Safe Popup)
+   * Primary Rewarded Ad Entrypoint (Server-Verified Reward API + Gesture-Safe Popup + Inline Fallback)
    */
   async function launchRewardedAd(options = {}) {
     const trigger = options.trigger || window.__lastRobinsTrigger || null;
@@ -343,10 +414,7 @@
     }
 
     const episodeId = options.episodeId || trigger?.dataset?.episodeId || null;
-    const purpose = normalizePurpose(
-      options.purpose || trigger?.dataset?.purpose,
-      Boolean(episodeId)
-    );
+    const purpose = normalizePurpose(options.purpose || trigger?.dataset?.purpose, Boolean(episodeId));
 
     const rawTargetId =
       options.targetId ||
@@ -355,10 +423,7 @@
       trigger?.dataset?.rewardId ||
       null;
 
-    const targetId =
-      purpose === 'DIRECT_EPISODE_UNLOCK'
-        ? rawTargetId
-        : rawTargetId || 'watch_ads';
+    const targetId = purpose === 'DIRECT_EPISODE_UNLOCK' ? rawTargetId : rawTargetId || 'watch_ads';
 
     if (purpose === 'DIRECT_EPISODE_UNLOCK' && !targetId) {
       const err = new Error('Missing episode ID for direct episode ad unlock.');
@@ -371,7 +436,7 @@
     setTriggerStatus(trigger, 'Starting sponsor ad...');
     emitLifecycleEvent('robins:start', trigger, { purpose, targetId });
 
-    // Open popup synchronously inside the user click gesture BEFORE any await fetch()
+    // Attempt popup synchronously inside the user click gesture BEFORE any await fetch()
     let popup = null;
     if (!isTelegramWebApp()) {
       try {
@@ -392,7 +457,7 @@
 
     const task = (async () => {
       try {
-        if (isTelegramWebApp()) {
+        if (isTelegramWebApp() && window.RobinAds?.showInterstitial) {
           return await runInAppInterstitialFallback(trigger, { purpose, targetId });
         }
 
@@ -415,16 +480,29 @@
           try {
             if (popup && !popup.closed) popup.close();
           } catch (_) {}
-          throw new Error(
-            createJson?.message || 'No sponsor ad available right now. Please try again.'
-          );
+          throw new Error(createJson?.message || 'No sponsor ad available right now. Please try again.');
         }
 
-        // Step 2: Navigate the already-opened popup window to Robins Ads hosted interstitial
+        // Step 2: Navigate popup window OR open inline sponsor modal if popup was blocked
+        let usingInlineModal = false;
         if (popup && !popup.closed) {
-          popup.location.href = popupUrl;
-        } else {
+          try {
+            popup.location.href = popupUrl;
+          } catch (_) {
+            usingInlineModal = true;
+          }
+        } else if (window.RobinAds?.showInterstitial) {
           return await runInAppInterstitialFallback(trigger, { purpose, targetId });
+        } else {
+          usingInlineModal = true;
+        }
+
+        if (usingInlineModal) {
+          openInAppSponsorModal(popupUrl, () => {
+            if (typeof activeImmediateCheck === 'function') {
+              activeImmediateCheck();
+            }
+          });
         }
 
         setTriggerStatus(trigger, 'Watching sponsor ad... Finish to verify');
@@ -434,13 +512,15 @@
           rewardId: sessionId,
           purpose,
           targetId,
-          popupWindow: popup,
+          popupWindow: usingInlineModal ? null : popup,
           trigger,
+          inlineModal: usingInlineModal,
         });
       } catch (err) {
         try {
           if (popup && !popup.closed) popup.close();
         } catch (_) {}
+        removeInAppSponsorModal();
         resetTriggerButton(trigger);
         emitLifecycleEvent('robins:error', trigger, { message: err.message });
         showStatusToast(err.message || 'Could not complete sponsor ad.', 'error');
@@ -456,9 +536,7 @@
 
   async function refresh() {
     syncPassiveAdSlots();
-    document.querySelectorAll('[data-robins-rewarded], [data-rs-rewarded]').forEach((el) => {
-      // Only reset buttons that were left in an active Robins loading state;
-      // preserve disabled state set by main.js when daily rewards are CLAIMED/LOCKED.
+    document.querySelectorAll(REWARDED_TRIGGER_SELECTOR).forEach((el) => {
       if (
         (el.dataset.robinsLoading === 'true' || el.dataset.rsLoading === 'true') &&
         !activeSession &&
@@ -475,15 +553,19 @@
 
     syncPassiveAdSlots();
 
-    document.addEventListener('click', (event) => {
-      const trigger = event.target.closest('[data-robins-rewarded], [data-rs-rewarded]');
-      if (!trigger || trigger.disabled || trigger.dataset.robinsLoading === 'true') return;
+    document.addEventListener(
+      'click',
+      (event) => {
+        const trigger = event.target.closest(REWARDED_TRIGGER_SELECTOR);
+        if (!trigger || trigger.disabled || trigger.dataset.robinsLoading === 'true') return;
 
-      event.preventDefault();
-      event.stopPropagation();
-      window.__lastRobinsTrigger = trigger;
-      launchRewardedAd({ trigger }).catch(() => {});
-    });
+        event.preventDefault();
+        event.stopPropagation();
+        window.__lastRobinsTrigger = trigger;
+        launchRewardedAd({ trigger }).catch(() => {});
+      },
+      true
+    );
 
     // Immediate status re-check when returning from mobile ad tab or receiving postMessage
     document.addEventListener('visibilitychange', () => {
@@ -528,21 +610,3 @@
     initAds();
   }
 })();
-
-const {
-  launchRewardedAd,
-  showRewardedAd,
-  requestRewardedAd,
-  showSponsoredMessage,
-  refresh,
-  initAds,
-} = window.AfriStoryAds;
-
-export {
-  launchRewardedAd,
-  showRewardedAd,
-  requestRewardedAd,
-  showSponsoredMessage,
-  refresh,
-  initAds,
-};
