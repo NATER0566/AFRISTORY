@@ -29,6 +29,14 @@ function buildTokenRegex(value = '') {
   };
 }
 
+function buildSeriesIdFilter(seriesId) {
+  const strId = String(seriesId || '').trim();
+  if (mongoose.Types.ObjectId.isValid(strId)) {
+    return { seriesId: { $in: [new mongoose.Types.ObjectId(strId), strId] } };
+  }
+  return { seriesId: strId };
+}
+
 function parseCultureList(culture, culturalCategory) {
   if (Array.isArray(culture)) {
     return culture.map((c) => String(c || '').trim()).filter(Boolean);
@@ -62,9 +70,10 @@ function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView =
   const completed = Boolean(obj.isCompleted || obj.completed || obj.status === 'COMPLETED');
   const rawCoverImage = obj.coverImage || obj.thumbnailUrl || obj.poster || '';
 
-  if (obj.coverImage) {
-    const imgSet = buildProfileImageUrls(obj.coverImage, dataProfile);
-    obj.coverImage = detailView ? (imgSet.poster || obj.coverImage) : (imgSet.card || obj.coverImage);
+  if (rawCoverImage) {
+    const imgSet = buildProfileImageUrls(rawCoverImage, dataProfile);
+    // Never crop the uploaded artwork on series detail view; preserve full dimensions
+    obj.coverImage = detailView ? rawCoverImage : (imgSet.card || rawCoverImage);
     if (imgSet.thumb) obj.thumbnailUrl = imgSet.thumb;
     if (imgSet.srcset) obj.coverImageSrcset = imgSet.srcset;
   }
@@ -82,6 +91,39 @@ function normalizeSeriesPayload(seriesDoc, dataProfile = 'ultra', { detailView =
   };
 }
 
+function normalizeEpisodeItem(ep, { seriesDoc = null, dataProfile = 'ultra', hasActiveSubscription = false, user = null, userUnlocks = [], userLikes = [], isFollowingCreator = false } = {}) {
+  let hasAccess = Boolean(ep.isFree);
+  if (hasActiveSubscription) hasAccess = true;
+  if (user && userUnlocks.includes(ep._id.toString())) hasAccess = true;
+
+  const hookStart = extractHookStart(ep);
+  const cleanDirectUrl = String(ep.mediaUrl || ep.videoUrl || '').split('#')[0];
+  const safeMediaUrl = (!hasAccess && cleanDirectUrl)
+    ? `/api/episodes/${ep._id}/media`
+    : cleanDirectUrl;
+
+  const optimizedThumb = ep.thumbnailUrl
+    ? optimizeMediaImage(ep.thumbnailUrl, dataProfile, 'card')
+    : ep.thumbnailUrl;
+
+  return {
+    ...ep,
+    thumbnailUrl: optimizedThumb,
+    seriesId: seriesDoc || ep.seriesId,
+    mediaUrl: safeMediaUrl,
+    videoUrl: hasAccess ? String(ep.videoUrl || cleanDirectUrl).split('#')[0] : safeMediaUrl,
+    originalMediaUrl: cleanDirectUrl,
+    hlsUrl: hasAccess ? String(ep.hlsUrl || '').split('#')[0] : '',
+    hls240Url: hasAccess ? String(ep.hls240Url || '').split('#')[0] : '',
+    lowResUrl: hasAccess ? String(ep.lowResUrl || '').split('#')[0] : '',
+    hookStart,
+    hasAccess,
+    isLiked: userLikes.includes(ep._id.toString()),
+    isFollowing: isFollowingCreator,
+    rating: formatDecimal(ep.rating),
+  };
+}
+
 export default async function seriesRoutes(fastify, opts) {
   fastify.get('/discover/all', async (request, reply) => {
     try {
@@ -96,7 +138,7 @@ export default async function seriesRoutes(fastify, opts) {
       const cappedLimit = Math.min(Math.max(1, Number(limit) || 12), 20);
       const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
-      const publishedSeriesIds = await Episode.distinct('seriesId', { isPublished: true }).catch(() => []);
+      const publishedSeriesIds = await Episode.distinct('seriesId', { isPublished: { $ne: false } }).catch(() => []);
 
       const andConditions = [
         {
@@ -117,7 +159,7 @@ export default async function seriesRoutes(fastify, opts) {
       const genreRegex = buildTokenRegex(genre);
       if (genreRegex) {
         const episodeGenreSeriesIds = await Episode.distinct('seriesId', {
-          isPublished: true,
+          isPublished: { $ne: false },
           genre: genreRegex,
         }).catch(() => []);
 
@@ -134,7 +176,7 @@ export default async function seriesRoutes(fastify, opts) {
       const cultureRegex = buildTokenRegex(culturalCategory || culture);
       if (cultureRegex) {
         const episodeCultureSeriesIds = await Episode.distinct('seriesId', {
-          isPublished: true,
+          isPublished: { $ne: false },
           culturalCategory: cultureRegex,
         }).catch(() => []);
 
@@ -149,7 +191,7 @@ export default async function seriesRoutes(fastify, opts) {
       const languageRegex = buildTokenRegex(language);
       if (languageRegex) {
         const episodeLanguageSeriesIds = await Episode.distinct('seriesId', {
-          isPublished: true,
+          isPublished: { $ne: false },
           language: languageRegex,
         }).catch(() => []);
 
@@ -185,8 +227,31 @@ export default async function seriesRoutes(fastify, opts) {
         Series.countDocuments(query),
       ]);
 
+      const seriesObjectIds = series.map((s) => s._id);
+      const seriesStringIds = seriesObjectIds.map((id) => String(id));
+      const episodeCounts = seriesObjectIds.length > 0
+        ? await Episode.aggregate([
+            {
+              $match: {
+                seriesId: { $in: [...seriesObjectIds, ...seriesStringIds] },
+                isPublished: { $ne: false },
+              },
+            },
+            { $group: { _id: { $toString: '$seriesId' }, count: { $sum: 1 } } },
+          ]).catch(() => [])
+        : [];
+      const countMap = new Map(episodeCounts.map((row) => [String(row._id), Number(row.count) || 0]));
+
       sendSuccess(reply, {
-        series: series.map((s) => normalizeSeriesPayload(s, dataProfile, { detailView: false })),
+        series: series.map((s) => {
+          const normalized = normalizeSeriesPayload(s, dataProfile, { detailView: false });
+          const realCount = countMap.get(String(s._id)) ?? Number(normalized.totalEpisodes || 0);
+          return {
+            ...normalized,
+            totalEpisodes: realCount,
+            episodeCount: realCount,
+          };
+        }),
         pagination: {
           page: p,
           limit: l,
@@ -213,34 +278,101 @@ export default async function seriesRoutes(fastify, opts) {
 
       const series = await Series.findById(seriesId)
         .select(SERIES_LIST_FIELDS + ' isPublished creator')
-        .populate('creatorId', 'brandName profileImage userId')
+        .populate({
+          path: 'creatorId',
+          select: 'brandName profileImage userId',
+          populate: { path: 'userId', select: 'profile profileImage username' },
+        })
         .lean();
 
       if (!series) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const episodeCount = await Episode.countDocuments({
-        seriesId,
-        isPublished: true,
-      });
+      const ownerUserId = (series.creatorId?.userId?._id || series.creatorId?.userId)?.toString();
+      const requesterId = request.user?._id?.toString();
+      const isAdmin = String(request.user?.role || '').toUpperCase() === 'ADMIN' || request.user?.isAdmin === true;
+      const isOwnerOrAdmin = Boolean(requesterId && (ownerUserId === requesterId || isAdmin));
 
-      if (!series.isPublished && episodeCount === 0) {
-        const ownerUserId = series.creatorId?.userId?.toString();
-        const requesterId = request.user?._id?.toString();
-        const isAdmin = String(request.user?.role || '').toUpperCase() === 'ADMIN';
-        if (!requesterId || (ownerUserId !== requesterId && !isAdmin)) {
-          return sendError(reply, 'Series not found', 404);
-        }
+      const idFilter = buildSeriesIdFilter(seriesId);
+      const episodeQuery = isOwnerOrAdmin
+        ? idFilter
+        : { ...idFilter, isPublished: { $ne: false } };
+
+      const rawEpisodes = await Episode.find(episodeQuery)
+        .select(SERIES_EPISODE_LIST_FIELDS)
+        .sort({ episodeNumber: 1, createdAt: 1 })
+        .limit(50)
+        .lean();
+
+      const episodeCount = rawEpisodes.length;
+
+      if (!series.isPublished && episodeCount === 0 && !isOwnerOrAdmin) {
+        return sendError(reply, 'Series not found', 404);
       }
 
       if (series.isPremiumExclusive && (!request.user || new Date(request.user.subscriptionExpiresAt) <= new Date())) {
         return sendError(reply, 'Premium subscription required', 403);
       }
 
+      const hasActiveSubscription = Boolean(
+        request.user && request.user.subscriptionExpiresAt && new Date(request.user.subscriptionExpiresAt) > new Date()
+      );
+
+      let userUnlocks = [];
+      let userLikes = [];
+      let isFollowingCreator = false;
+
+      if (request.user && rawEpisodes.length > 0) {
+        const episodeIds = rawEpisodes.map((ep) => ep._id);
+        const [unlocks, likes, followCheck] = await Promise.all([
+          Unlock.find({
+            userId: request.user._id,
+            episodeId: { $in: episodeIds },
+            isActive: true,
+            $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+          })
+            .select('episodeId')
+            .lean()
+            .catch(() => []),
+          Like.find({
+            userId: request.user._id,
+            episodeId: { $in: episodeIds },
+          })
+            .select('episodeId')
+            .lean()
+            .catch(() => []),
+          series?.creatorId?._id
+            ? Follow.findOne({ followerId: request.user._id, creatorId: series.creatorId._id })
+                .select('_id')
+                .lean()
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        userUnlocks = unlocks.map((u) => u.episodeId.toString());
+        userLikes = likes.map((l) => l.episodeId.toString());
+        isFollowingCreator = Boolean(followCheck);
+      }
+
+      const normalizedSeries = normalizeSeriesPayload(series, dataProfile, { detailView: true });
+      const normalizedEpisodes = rawEpisodes.map((ep) =>
+        normalizeEpisodeItem(ep, {
+          seriesDoc: normalizedSeries,
+          dataProfile,
+          hasActiveSubscription,
+          user: request.user,
+          userUnlocks,
+          userLikes,
+          isFollowingCreator,
+        })
+      );
+
       sendSuccess(reply, {
-        ...normalizeSeriesPayload(series, dataProfile, { detailView: true }),
+        ...normalizedSeries,
+        totalEpisodes: episodeCount,
         episodeCount,
+        episodes: normalizedEpisodes,
       });
     } catch (error) {
       fastify.log.error(error);
@@ -404,7 +536,7 @@ export default async function seriesRoutes(fastify, opts) {
       }
 
       await Series.findByIdAndDelete(seriesId);
-      await Episode.deleteMany({ seriesId });
+      await Episode.deleteMany(buildSeriesIdFilter(seriesId));
       sendSuccess(reply, null, 'Series deleted successfully');
     } catch (error) {
       fastify.log.error(error);
@@ -423,8 +555,8 @@ export default async function seriesRoutes(fastify, opts) {
         return sendError(reply, 'Series not found', 404);
       }
 
-      const { page = 1, limit = 15 } = request.query;
-      const cappedLimit = Math.min(Math.max(1, Number(limit) || 15), 20);
+      const { page = 1, limit = 30 } = request.query;
+      const cappedLimit = Math.min(Math.max(1, Number(limit) || 30), 50);
       const { skip, limit: l, page: p } = paginate(page, cappedLimit);
 
       const seriesDoc = await Series.findById(seriesId)
@@ -434,7 +566,13 @@ export default async function seriesRoutes(fastify, opts) {
           select: 'brandName profileImage userId',
           populate: { path: 'userId', select: 'profile profileImage username' },
         })
-        .lean();
+        .lean()
+        .catch(() => null);
+
+      const ownerUserId = (seriesDoc?.creatorId?.userId?._id || seriesDoc?.creatorId?.userId)?.toString();
+      const requesterId = request.user?._id?.toString();
+      const isAdmin = String(request.user?.role || '').toUpperCase() === 'ADMIN' || request.user?.isAdmin === true;
+      const isOwnerOrAdmin = Boolean(requesterId && (ownerUserId === requesterId || isAdmin));
 
       if (seriesDoc) {
         const doneFlag = Boolean(seriesDoc.isCompleted || seriesDoc.completed || seriesDoc.status === 'COMPLETED');
@@ -455,24 +593,34 @@ export default async function seriesRoutes(fastify, opts) {
         }
       }
 
+      const idFilter = buildSeriesIdFilter(seriesId);
+      const episodeQuery = isOwnerOrAdmin
+        ? idFilter
+        : { ...idFilter, isPublished: { $ne: false } };
+
       const [episodes, total] = await Promise.all([
-        Episode.find({ seriesId, isPublished: true })
+        Episode.find(episodeQuery)
           .select(SERIES_EPISODE_LIST_FIELDS)
           .sort({ episodeNumber: 1, createdAt: 1 })
           .skip(skip)
           .limit(l)
           .lean(),
-        Episode.countDocuments({ seriesId, isPublished: true }),
+        Episode.countDocuments(episodeQuery),
       ]);
 
-      const hasActiveSubscription =
-        request.user && request.user.subscriptionExpiresAt && new Date(request.user.subscriptionExpiresAt) > new Date();
+      if (seriesDoc) {
+        seriesDoc.totalEpisodes = total;
+      }
+
+      const hasActiveSubscription = Boolean(
+        request.user && request.user.subscriptionExpiresAt && new Date(request.user.subscriptionExpiresAt) > new Date()
+      );
 
       let userUnlocks = [];
       let userLikes = [];
       let isFollowingCreator = false;
 
-      if (request.user) {
+      if (request.user && episodes.length > 0) {
         const episodeIds = episodes.map((ep) => ep._id);
         const [unlocks, likes, followCheck] = await Promise.all([
           Unlock.find({
@@ -482,57 +630,40 @@ export default async function seriesRoutes(fastify, opts) {
             $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
           })
             .select('episodeId')
-            .lean(),
+            .lean()
+            .catch(() => []),
           Like.find({
             userId: request.user._id,
             episodeId: { $in: episodeIds },
           })
             .select('episodeId')
-            .lean(),
+            .lean()
+            .catch(() => []),
           seriesDoc?.creatorId?._id
             ? Follow.findOne({ followerId: request.user._id, creatorId: seriesDoc.creatorId._id })
                 .select('_id')
                 .lean()
+                .catch(() => null)
             : Promise.resolve(null),
         ]);
 
         userUnlocks = unlocks.map((u) => u.episodeId.toString());
         userLikes = likes.map((l) => l.episodeId.toString());
-        isFollowingCreator = !!followCheck;
+        isFollowingCreator = Boolean(followCheck);
       }
 
       sendSuccess(reply, {
-        episodes: episodes.map((ep) => {
-          let hasAccess = ep.isFree;
-          if (hasActiveSubscription) hasAccess = true;
-          if (request.user && userUnlocks.includes(ep._id.toString())) hasAccess = true;
-
-          const hookStart = extractHookStart(ep);
-          const cleanDirectUrl = String(ep.mediaUrl || ep.videoUrl || '').split('#')[0];
-          const safeMediaUrl = (!hasAccess && cleanDirectUrl)
-            ? `/api/episodes/${ep._id}/media`
-            : cleanDirectUrl;
-
-          const optimizedThumb = ep.thumbnailUrl
-            ? optimizeMediaImage(ep.thumbnailUrl, dataProfile, 'card')
-            : ep.thumbnailUrl;
-
-          return {
-            ...ep,
-            thumbnailUrl: optimizedThumb,
-            seriesId: seriesDoc || ep.seriesId,
-            mediaUrl: safeMediaUrl,
-            videoUrl: hasAccess ? String(ep.videoUrl || cleanDirectUrl).split('#')[0] : safeMediaUrl,
-            hlsUrl: hasAccess ? String(ep.hlsUrl || '').split('#')[0] : '',
-            hls240Url: hasAccess ? String(ep.hls240Url || '').split('#')[0] : '',
-            lowResUrl: hasAccess ? String(ep.lowResUrl || '').split('#')[0] : '',
-            hookStart,
-            hasAccess,
-            isLiked: userLikes.includes(ep._id.toString()),
-            isFollowing: isFollowingCreator,
-            rating: formatDecimal(ep.rating),
-          };
-        }),
+        episodes: episodes.map((ep) =>
+          normalizeEpisodeItem(ep, {
+            seriesDoc,
+            dataProfile,
+            hasActiveSubscription,
+            user: request.user,
+            userUnlocks,
+            userLikes,
+            isFollowingCreator,
+          })
+        ),
         pagination: { page: p, limit: l, total, pages: Math.ceil(total / l) },
       });
     } catch (error) {
