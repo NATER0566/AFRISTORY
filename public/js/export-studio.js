@@ -1,10 +1,9 @@
 /* ==========================================================================
    AFRISTORY CREATOR & ADMIN EXPORT STUDIO — FAST HARDWARE-SAFE MP4 ENGINE
    • Sequential forward video capture (eliminates frame-seek & flush deadlocks)
+   • Safe-zone watermark placement (clears YouTube Shorts / TikTok top icons)
+   • Brightened MP4 output & high-visibility post-export Share/Save panel
    • Series poster strictly isolated to top Series Details card
-   • Live Video Preview always shows actual video (first frame cued via metadata,
-     full playback on PLAY) — never the series cover image
-   • Idempotent MP4 export with unique job IDs, WakeLock, cancellation & save
    ========================================================================== */
 
 (function (global) {
@@ -65,18 +64,18 @@
   };
 
   /* ------------------------------------------------------------------------
-     0. LINK EXTERNAL STYLESHEET & INJECT CRISP STAGE / AI HOOK LAYOUT RULES
+     0. LINK EXTERNAL STYLESHEET & INJECT STAGE / SAFE-ZONE / BRIGHT SHARE UI
      ------------------------------------------------------------------------ */
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261210a')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261210a`;
+      if (!existingLink.href.includes('v=20261211a')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261211a`;
       }
     } else {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = `${EXPORT_CSS_HREF}?v=20261210a`;
+      link.href = `${EXPORT_CSS_HREF}?v=20261211a`;
       document.head.appendChild(link);
     }
 
@@ -112,6 +111,7 @@
           object-position: center 20%;
           display: block;
           background: #040812;
+          filter: brightness(1.06) contrast(1.03);
         }
         #afExportPreviewCanvas {
           width: 100%;
@@ -128,28 +128,33 @@
           justify-content: space-between;
           padding: 12px;
         }
+        /* Portrait safe-zone: lowered below YouTube Shorts / TikTok top-right header icons */
+        #afExportStage.is-portrait-stage .af-live-wm-pill {
+          margin-top: 16%;
+          margin-right: 3%;
+        }
         .af-live-wm-pill {
           align-self: flex-end;
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: rgba(6, 11, 22, 0.78);
-          border: 1px solid rgba(245, 207, 91, 0.65);
+          background: rgba(14, 26, 52, 0.88);
+          border: 1.5px solid #ffe074;
           border-radius: 9px;
           padding: 4px 10px 4px 6px;
           color: #ffffff;
           font-weight: 800;
           font-size: 0.72rem;
           letter-spacing: 0.04em;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
         }
         .af-live-wm-emblem {
           width: 18px;
           height: 18px;
           border-radius: 50%;
-          background: #070c17;
-          border: 1.5px solid #f5cf5b;
-          color: #f5cf5b;
+          background: #0b1428;
+          border: 1.5px solid #ffe074;
+          color: #ffe074;
           font-weight: 900;
           font-size: 0.68rem;
           display: inline-flex;
@@ -203,6 +208,37 @@
           text-align: center;
           padding: 16px;
           pointer-events: none;
+        }
+        /* Bright, luminous post-export delivery & share card */
+        #afExportDeliveryBox.is-visible {
+          background: linear-gradient(135deg, #10392b 0%, #154d39 55%, #1c5f47 100%) !important;
+          border: 1.5px solid #4ade80 !important;
+          box-shadow: 0 10px 28px rgba(34, 197, 94, 0.25) !important;
+          padding: 16px !important;
+          border-radius: 14px !important;
+        }
+        #afExportDeliveryBox strong {
+          color: #ffffff !important;
+          font-size: 0.96rem !important;
+          letter-spacing: 0.02em;
+        }
+        #afExportSaveBtn {
+          background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%) !important;
+          color: #04130a !important;
+          font-weight: 900 !important;
+          border: none !important;
+          box-shadow: 0 6px 18px rgba(74, 222, 128, 0.35) !important;
+        }
+        #afExportShareBtn {
+          background: linear-gradient(135deg, #ffe89e 0%, #f5cf5b 100%) !important;
+          color: #060b16 !important;
+          font-weight: 900 !important;
+          border: none !important;
+          box-shadow: 0 6px 18px rgba(245, 207, 91, 0.35) !important;
+        }
+        #afExportShareNote {
+          color: #ecfdf5 !important;
+          font-weight: 600 !important;
         }
         .af-export-candidates {
           display: grid;
@@ -1094,17 +1130,21 @@
       const wmFontSize = Math.max(12, Math.round(unit * 0.028));
       const pillH = Math.round(wmFontSize * 1.95);
       const pillW = Math.round(wmFontSize * 8.6);
-      const pillX = w - margin - pillW;
-      const pillY = margin;
+      // On portrait (9:16), bring watermark down (~11.5% from top) & inset from right
+      // so it sits cleanly below YouTube Shorts / TikTok top-right Search & Menu icons
+      const rightInset = isPortrait ? Math.max(margin, Math.round(w * 0.055)) : margin;
+      const topInset = isPortrait ? Math.round(h * 0.115) : margin;
+      const pillX = w - rightInset - pillW;
+      const pillY = topInset;
 
-      ctx.globalAlpha = 0.94;
-      ctx.fillStyle = 'rgba(6, 11, 22, 0.76)';
+      ctx.globalAlpha = 0.97;
+      ctx.fillStyle = 'rgba(14, 26, 52, 0.88)';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, 10);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(245, 207, 91, 0.6)';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#ffe074';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       drawGoldEmblemRing(ctx, pillX + pillH * 0.5, pillY + pillH * 0.5, pillH * 0.34, 1);
@@ -1989,7 +2029,6 @@
         checkReady();
       }, 16);
 
-      // Watchdog: if mobile decoder stalls on a timestamp for > 1.2s, nudge forward so export never freezes
       const stallTimer = setTimeout(async () => {
         if (settled) return;
         await seekVideoElement(videoEl, targetEpSec, 900);
@@ -2124,7 +2163,6 @@
         framerate: TARGET_FPS
       });
 
-      // Encode audio track cleanly first
       if (muxerOptions.audio && audioBuffer) {
         onProgress({ stage: 'branding', label: 'Encoding audio track (24%)...', percent: 24 });
         await yieldToBrowser();
@@ -2212,7 +2250,7 @@
       onProgress({ stage: 'encoding', label: 'Encoding MP4 (25%)', percent: 25 });
       await yieldToBrowser();
 
-      // 1. INTRO FRAMES (fast pure-canvas sequence)
+      // 1. INTRO FRAMES
       for (let i = 0; i < introFrames; i++) {
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         if (encoderFatalError) throw encoderFatalError;
@@ -2236,7 +2274,7 @@
         }
       }
 
-      // 2. MAIN EPISODE FRAMES (continuous sequential playback — zero random seeking!)
+      // 2. MAIN EPISODE FRAMES (continuous sequential playback + brightened picture)
       await seekVideoElement(videoEl, 0, 1500);
       videoEl.playbackRate = 1.5;
       let sequentialPlayActive = false;
@@ -2247,6 +2285,8 @@
         sequentialPlayActive = false;
       }
 
+      const supportsCanvasFilter = 'filter' in ctx;
+
       for (let m = 0; m < mainFrames; m++) {
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         if (encoderFatalError) throw encoderFatalError;
@@ -2254,7 +2294,6 @@
         const epSec = Math.min(srcDuration - 0.005, m / TARGET_FPS);
 
         if (sequentialPlayActive) {
-          // Pause playback briefly if decoder runs more than 5 frames ahead of encoder
           if (videoEl.currentTime - epSec > (5 / TARGET_FPS) && !videoEl.paused) {
             videoEl.pause();
           } else if (videoEl.paused && !videoEl.ended && videoEl.currentTime < epSec) {
@@ -2269,6 +2308,9 @@
         }
 
         if (videoEl.readyState >= 2) {
+          if (supportsCanvasFilter) {
+            ctx.filter = 'brightness(1.07) contrast(1.04) saturate(1.06)';
+          }
           drawMediaCoverFilled(
             ctx,
             videoEl,
@@ -2277,6 +2319,9 @@
             dims.width,
             dims.height
           );
+          if (supportsCanvasFilter) {
+            ctx.filter = 'none';
+          }
         }
         renderMainVideoOverlays(ctx, dims.width, dims.height, epSec, episode);
 
@@ -2302,7 +2347,7 @@
 
       videoEl.pause();
 
-      // 3. OUTRO FRAMES (fast pure-canvas sequence)
+      // 3. OUTRO FRAMES
       for (let o = 0; o < outroFrames; o++) {
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         if (encoderFatalError) throw encoderFatalError;
@@ -2329,7 +2374,6 @@
       onProgress({ stage: 'finalizing', label: 'Finalizing MP4 (99%)...', percent: 99 });
       await yieldToBrowser();
 
-      // Flush ONCE at the very end with a safety timeout so finalization can never deadlock
       await Promise.race([
         videoEncoder.flush(),
         new Promise((resolve) => setTimeout(resolve, 12000))
@@ -2450,7 +2494,7 @@
         ` : ''}
 
         <div class="af-export-grid">
-          <!-- 1. SERIES DETAILS CARD (Series Cover Poster Strictly Isolated Here Only) -->
+          <!-- 1. SERIES DETAILS CARD -->
           <div class="af-export-ep-card">
             <div class="af-export-poster-wrap">
               <img id="afExportEpThumb" class="af-export-ep-thumb" decoding="async" width="160" height="220" src="${initialPoster}" alt="Series poster" />
@@ -2478,7 +2522,7 @@
             </div>
           </div>
 
-          <!-- 2. LIVE VIDEO PREVIEW (ACTUAL VIDEO ALWAYS — NEVER SERIES POSTER) -->
+          <!-- 2. LIVE VIDEO PREVIEW -->
           <div class="af-export-panel">
             <div class="af-export-section-title">
               <span>Live Video Preview</span>
@@ -2691,9 +2735,9 @@
             <button type="button" class="af-export-retry-btn" id="afExportRetryBtn" style="display:none;">Retry Export</button>
           </div>
 
-          <!-- EXPLICIT FINAL DOWNLOAD ACTION -->
+          <!-- EXPLICIT FINAL DOWNLOAD & SHARE ACTION (BRIGHT PANEL) -->
           <div class="af-export-delivery-box" id="afExportDeliveryBox">
-            <strong style="font-size:0.88rem;color:#bbf7d0;">Genuine Branded MP4 Ready</strong>
+            <strong>Genuine Branded MP4 Ready</strong>
             <div class="af-export-delivery-actions">
               <button type="button" class="af-export-action-btn is-save" id="afExportSaveBtn">
                 Save Video to Device
@@ -2862,11 +2906,11 @@
           hint.textContent = 'Select a series and episode to preview your AFRISTORY video.';
         } else if (state.isPreviewPlaying) {
           hint.textContent = mode === 'branded'
-            ? 'Playing clear video preview with AFRISTORY watermark & episode title.'
+            ? 'Playing clear video preview with safe-zone AFRISTORY watermark & title.'
             : 'Playing clear unbranded original episode video.';
         } else {
           hint.textContent = mode === 'branded'
-            ? 'Actual video ready with Episode Title & watermark. Tap PLAY to watch.'
+            ? 'Actual video ready with safe-zone watermark & title. Tap PLAY to watch.'
             : 'Actual original video ready. Tap PLAY to watch.';
         }
       }
@@ -3060,7 +3104,6 @@
       return;
     }
 
-    // Release preview video decoder first so mobile hardware codec is 100% free for encoding
     releasePreviewMedia();
 
     state.isProcessing = true;
@@ -3162,7 +3205,10 @@
       }
 
       const deliveryBox = document.getElementById('afExportDeliveryBox');
-      if (deliveryBox) deliveryBox.classList.add('is-visible');
+      if (deliveryBox) {
+        deliveryBox.classList.add('is-visible');
+        deliveryBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
 
       loadExportHistory(true);
     } catch (err) {
@@ -3239,7 +3285,7 @@
     }
 
     if (shareNote) {
-      shareNote.style.color = '#f5cf5b';
+      shareNote.style.color = '#ffe89e';
       shareNote.textContent = 'Direct file sharing is not supported on this browser. Click "Save Video to Device" to download the MP4 and upload it directly to TikTok or YouTube Shorts.';
     }
   }
