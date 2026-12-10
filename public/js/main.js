@@ -3,7 +3,7 @@ const PREVIEW_LIMIT = 5; // Seconds of gripping hook preview before the video lo
 const PENDING_PAYSTACK_KEY = 'afrostory_pending_paystack';
 const LEGACY_PENDING_PAYSTACK_KEY = 'afristory_pending_paystack_tx';
 const DEFAULT_CANCELLED_PAYMENT_MSG = 'Your payment was closed before completion, so your coins could not be credited.';
-const FALLBACK_POSTER_URL = 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=600&q=75';
+const FALLBACK_POSTER_URL = 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=max&w=480&q=70';
 
 const state = {
     user: null,
@@ -36,6 +36,17 @@ const getDC = () => window.AfriStoryDataController || window.AfristoryDataContro
 const getRM = () => window.AfriStoryRequestManager || window.AfristoryRequestManager || window.requestManager || null;
 const getCM = () => window.AfriStoryCacheManager || window.AfristoryCacheManager || window.cacheManager || null;
 const getDM = () => window.AfriStoryDataMonitor || window.AfristoryDataMonitor || window.dataMonitor || null;
+
+function getActiveDataMode() {
+    const dc = getDC();
+    return dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+}
+
+function getMaxVideoHeightForMode(mode = getActiveDataMode()) {
+    if (mode === 'high') return 720;
+    if (mode === 'balanced') return 480;
+    return 240; // Ultra Data Saver default cap
+}
 
 function emitAppEvent(name, detail = {}) {
     try {
@@ -77,10 +88,18 @@ function applyAdminVisibility() {
 }
 
 /* ============================================================================ */
-/* FRONTEND ERROR LOGGING TO RENDER BACKEND */
+/* FRONTEND ERROR LOGGING TO RENDER BACKEND (DEDUPLICATED) */
 /* ============================================================================ */
+const recentClientErrorKeys = new Map();
+
 async function logFrontendError(type, message, stack) {
     if (!state.user || !(state.user.isAdmin === true || String(state.user.role || '').toLowerCase() === 'admin')) return;
+    const dedupeKey = `${type}:${String(message || '').slice(0, 120)}`;
+    const now = Date.now();
+    const lastSent = recentClientErrorKeys.get(dedupeKey) || 0;
+    if (now - lastSent < 60000) return;
+    recentClientErrorKeys.set(dedupeKey, now);
+
     try {
         console.error(`[Frontend Error Caught]: ${type} - ${message}`);
         await fetch('/api/admin/log-client-error', {
@@ -111,11 +130,18 @@ window.addEventListener('unhandledrejection', (event) => {
 /* ============================================================================ */
 /* NON-BLOCKING, DEDUPLICATED & CACHE-AWARE API WRAPPER */
 /* ============================================================================ */
-const CACHEABLE_GET_PREFIXES = ['/series/discover', '/series/', '/episodes/feed', '/episodes/'];
+const CACHEABLE_GET_PREFIXES = [
+    '/series/discover',
+    '/series/',
+    '/episodes/feed',
+    '/episodes/',
+    '/creators/',
+    '/payment/packages'
+];
 
 function isCacheableGetPath(path) {
     if (!CACHEABLE_GET_PREFIXES.some(prefix => path.startsWith(prefix))) return false;
-    return !/\/(watch|record-view|comments|unlock|like|rate)/.test(path);
+    return !/\/(watch|record-view|comments|unlock|like|rate|me\/)/.test(path);
 }
 
 const api = async (path, options = {}) => {
@@ -124,11 +150,10 @@ const api = async (path, options = {}) => {
     const timeoutMs = Number(options.timeout) > 0 ? Number(options.timeout) : 15000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const method = (options.method || 'GET').toUpperCase();
-    const dc = getDC();
     const cm = getCM();
     const rm = getRM();
     const dm = getDM();
-    const dataMode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const dataMode = getActiveDataMode();
     const cacheKey = `api:${dataMode}:${normalizedPath}`;
     const startTime = performance.now();
 
@@ -138,7 +163,7 @@ const api = async (path, options = {}) => {
             if (cached !== null && cached !== undefined) return cached;
         }
 
-        const { timeout, isExplicitLogout, skipCache, ...restOptions } = options;
+        const { timeout, isExplicitLogout, skipCache, dedupeGroup, ...restOptions } = options;
         const headers = new Headers(restOptions.headers || {});
         if (!headers.has('X-Data-Mode')) {
             headers.set('X-Data-Mode', dataMode);
@@ -158,15 +183,24 @@ const api = async (path, options = {}) => {
             fetchOptions.cache = 'no-cache';
         }
 
-        const runner = rm?.fetch
-            ? () => rm.fetch(`${API}${normalizedPath}`, fetchOptions)
-            : () => fetch(`${API}${normalizedPath}`, fetchOptions);
+        const fullUrl = `${API}${normalizedPath}`;
+        let response;
+        if (rm?.request) {
+            response = await rm.request(fullUrl, {
+                ...fetchOptions,
+                dedupeKey: `${method}:${dataMode}:${normalizedPath}`,
+                group: dedupeGroup || normalizedPath.split('/')[1] || 'api'
+            });
+        } else if (rm?.fetch) {
+            response = await rm.fetch(fullUrl, fetchOptions);
+        } else {
+            response = await fetch(fullUrl, fetchOptions);
+        }
 
-        const response = await runner();
         dm?.recordResponse?.(normalizedPath, response);
 
         const duration = performance.now() - startTime;
-        if (duration > 3000) {
+        if (duration > 3500) {
             logFrontendError('performance_warning', `Slow API call: ${normalizedPath} took ${Math.round(duration)}ms`, '');
         }
 
@@ -193,6 +227,7 @@ const api = async (path, options = {}) => {
             const invalidate = cm.invalidateByPrefix || cm.invalidatePrefix;
             invalidate.call(cm, `api:${dataMode}:/series`).catch(() => {});
             invalidate.call(cm, `api:${dataMode}:/episodes`).catch(() => {});
+            invalidate.call(cm, `api:${dataMode}:/creators`).catch(() => {});
         }
 
         return result;
@@ -216,29 +251,35 @@ const esc = value => {
 
 const image = (value, options = {}) => {
     if (!value || typeof value !== 'string') {
-        return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=400&q=70';
+        return 'https://images.unsplash.com/photo-1539650116574-75c0c6d73f6e?auto=format&fit=crop&w=360&q=65';
     }
     if (options.preserveAspect || options.uncropped) return value;
     const dc = getDC();
+    const mode = getActiveDataMode();
+    const targetWidth = Number(options.width) || (mode === 'ultra' ? 240 : mode === 'balanced' ? 360 : 480);
+
     if (dc?.optimizeImageUrl) {
-        return dc.optimizeImageUrl(value, Number(options.width) || 360);
+        return dc.optimizeImageUrl(value, targetWidth);
     }
     if (dc?.getOptimizedImageUrl) {
-        return dc.getOptimizedImageUrl(value, options);
+        return dc.getOptimizedImageUrl(value, { ...options, width: targetWidth });
     }
     if (value.includes('unsplash.com')) {
         try {
             const url = new URL(value);
             url.searchParams.set('auto', 'format');
             url.searchParams.set('fit', 'crop');
-            url.searchParams.set('w', '400');
-            url.searchParams.set('q', '70');
+            url.searchParams.set('w', String(targetWidth));
+            url.searchParams.set('q', mode === 'ultra' ? '60' : '70');
             return url.toString();
         } catch (e) {
             return value;
         }
     }
-    if (value.includes('cloudinary.com')) return value.replace('/upload/', '/upload/q_auto,f_auto,w_400/');
+    if (value.includes('cloudinary.com')) {
+        const quality = mode === 'ultra' ? 'q_auto:eco' : 'q_auto';
+        return value.replace('/upload/', `/upload/${quality},f_auto,w_${targetWidth}/`);
+    }
     return value;
 };
 
@@ -247,23 +288,27 @@ function seriesCoverImage(value) {
         return FALLBACK_POSTER_URL;
     }
     const dc = getDC();
+    const mode = getActiveDataMode();
+    const targetWidth = mode === 'ultra' ? 320 : mode === 'balanced' ? 480 : 600;
+
     if (dc?.optimizeImageUrl) {
-        return dc.optimizeImageUrl(value, 480);
+        return dc.optimizeImageUrl(value, targetWidth);
     }
     if (value.includes('unsplash.com')) {
         try {
             const url = new URL(value);
             url.searchParams.set('auto', 'format');
             url.searchParams.set('fit', 'max');
-            url.searchParams.set('w', '600');
-            url.searchParams.set('q', '75');
+            url.searchParams.set('w', String(targetWidth));
+            url.searchParams.set('q', mode === 'ultra' ? '60' : '75');
             return url.toString();
         } catch (e) {
             return value;
         }
     }
     if (value.includes('cloudinary.com')) {
-        return value.replace('/upload/', '/upload/q_auto,f_auto,w_600,c_limit/');
+        const quality = mode === 'ultra' ? 'q_auto:eco' : 'q_auto';
+        return value.replace('/upload/', `/upload/${quality},f_auto,w_${targetWidth},c_limit/`);
     }
     return value;
 }
@@ -311,14 +356,42 @@ function stripCloudinaryVideoTransform(rawUrl) {
     return '';
 }
 
+function deriveCloudinaryVideoPoster(rawUrl, frameTime = 0.5) {
+    const direct = stripCloudinaryVideoTransform(rawUrl) || getCleanMediaUrl(rawUrl);
+    if (!direct || !direct.includes('res.cloudinary.com') || !direct.includes('/video/upload/')) {
+        return '';
+    }
+    const offset = Math.max(0, Number(frameTime) || 0.5).toFixed(1);
+    return direct
+        .replace('/video/upload/', `/video/upload/so_${offset},w_320,q_auto:eco,f_webp/`)
+        .replace(/\.(mp4|webm|mov|m3u8)(\?.*)?$/i, '.webp$2');
+}
+
+function getEpisodeThumbnailUrl(episode, series = null) {
+    if (!episode || typeof episode !== 'object') return FALLBACK_POSTER_URL;
+    const explicitThumb = episode.thumbnailUrl || episode.posterUrl || episode.coverImage || episode.hookFrameUrl;
+    if (explicitThumb && typeof explicitThumb === 'string') {
+        return seriesCoverImage(explicitThumb);
+    }
+    const hookStart = getEpisodeHookStart(episode);
+    const frameTime = hookStart > 0 ? hookStart : 0.5;
+    const rawVideo = episode.originalMediaUrl || episode.mediaUrl || episode.videoUrl || '';
+    const cloudinaryFrame = deriveCloudinaryVideoPoster(rawVideo, frameTime);
+    if (cloudinaryFrame) return cloudinaryFrame;
+
+    const parentSeries = series || ((episode.seriesId && typeof episode.seriesId === 'object') ? episode.seriesId : null);
+    const seriesCover = getRawSeriesCover(parentSeries);
+    return seriesCover ? seriesCoverImage(seriesCover) : FALLBACK_POSTER_URL;
+}
+
 function getEpisodeCardVideoUrl(episode) {
     if (!episode || typeof episode !== 'object') return '';
     const rawCandidates = [
+        episode.hls240Url,
+        episode.lowResUrl,
         episode.originalMediaUrl,
         episode.mediaUrl,
         episode.videoUrl,
-        episode.lowResUrl,
-        episode.hls240Url,
         episode.hlsUrl,
         episode.fileUrl,
         episode.streamUrl
@@ -332,12 +405,11 @@ function getEpisodeCardVideoUrl(episode) {
         if (direct && !cleaned.includes(direct)) cleaned.push(direct);
     }
 
-    // Prefer direct MP4/WebM file URLs so <video> renders the actual frame natively on all browsers
     const directMp4 = cleaned.find(u => !/\.m3u8(\?.*)?$/i.test(u));
     return directMp4 || cleaned[0] || '';
 }
 
-function getEpisodeCandidateMediaUrls(episode, mode = 'ultra') {
+function getEpisodeCandidateMediaUrls(episode, mode = getActiveDataMode()) {
     if (!episode) return [];
     const rawList = mode === 'ultra'
         ? [
@@ -467,7 +539,7 @@ function renderHeaderUser(user = state.user) {
         nameEl.title = displayName;
     }
     if (avatarUrl) {
-        avatarWrap.innerHTML = `<img src="${image(avatarUrl)}" alt="${esc(displayName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"/>`;
+        avatarWrap.innerHTML = `<img src="${image(avatarUrl, { width: 96 })}" alt="${esc(displayName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"/>`;
     } else {
         const initial = (displayName || 'A').trim().charAt(0).toUpperCase() || 'A';
         avatarWrap.innerHTML = `<span class="profile-initial">${esc(initial)}</span>`;
@@ -617,7 +689,7 @@ function ensureClassificationControls() {
 }
 
 /* ============================================================================ */
-/* SERIES & EPISODE CARDS (VIDEO-FIRST EPISODE CARDS — ZERO BLACK SPACE) */
+/* SERIES & EPISODE CARDS (0-BYTE VIDEO THUMBNAIL CARDS — ULTRA LOW-DATA) */
 /* ============================================================================ */
 function ensureEpisodeCardVideoStyles() {
     if (document.getElementById('episode-card-video-styles')) return;
@@ -634,7 +706,7 @@ function ensureEpisodeCardVideoStyles() {
             background: #0a0a0d !important;
             overflow: hidden !important;
         }
-        .series-card.episode-card .episode-card-video {
+        .series-card.episode-card .episode-card-thumb {
             position: absolute !important;
             inset: 0 !important;
             width: 100% !important;
@@ -740,15 +812,12 @@ function episodeCard(episode, tagOverride = null) {
     const tagLabel = tagOverride || esc(episode.episodeNumber ? `EP ${episode.episodeNumber}` : (episode.genre || 'EPISODE'));
     const durationMin = Math.max(1, Math.round(Number(episode.duration || 0) / 60));
 
-    const rawVideoUrl = getEpisodeCardVideoUrl(episode);
-    const hookStart = getEpisodeHookStart(episode);
-    const frameTime = hookStart > 0 ? hookStart : 0.5;
-    const isHlsUrl = /\.m3u8(\?.*)?$/i.test(rawVideoUrl);
-    const videoSrcAttr = rawVideoUrl && !isHlsUrl ? ` src="${esc(`${rawVideoUrl}#t=${frameTime}`)}"` : '';
+    const thumbUrl = esc(getEpisodeThumbnailUrl(episode, series));
+    const fallbackSeriesCover = esc(seriesCoverImage(getRawSeriesCover(series)));
 
     return `<article class="series-card episode-card" data-episode-id="${esc(episode._id)}">
         <div class="card-image">
-            <video class="episode-card-video"${videoSrcAttr} data-video-url="${esc(rawVideoUrl)}" data-frame-time="${frameTime}" preload="metadata" data-allow-metadata="1" muted playsinline webkit-playsinline disablepictureinpicture></video>
+            <img class="episode-card-thumb" src="${thumbUrl}" data-fallback-src="${fallbackSeriesCover}" alt="${esc(episode.title || 'Episode')}" loading="lazy" decoding="async" onerror="if(this.dataset.fallbackSrc && this.src !== this.dataset.fallbackSrc){const next=this.dataset.fallbackSrc;this.dataset.fallbackSrc='';this.src=next;}else if(this.src !== '${FALLBACK_POSTER_URL}'){this.src='${FALLBACK_POSTER_URL}';}" />
             <span class="card-tag">${tagLabel}</span>
             <span class="episode-play-pill" aria-hidden="true">▶</span>
         </div>
@@ -763,113 +832,13 @@ function episodeCard(episode, tagOverride = null) {
     </article>`;
 }
 
-const episodeCardPreviewRatios = new Map();
-let activeEpisodeCardPreview = null;
-let episodeCardPreviewObserver = null;
-
-function hydrateEpisodeCardVideo(video) {
-    if (!video || video.dataset.cardVideoReady === 'true') return;
-    video.dataset.cardVideoReady = 'true';
-    video.muted = true;
-    video.playsInline = true;
-    video.setAttribute('playsinline', '');
-    video.setAttribute('webkit-playsinline', '');
-    video.setAttribute('data-allow-metadata', '1');
-    video.preload = 'metadata';
-
-    const rawUrl = video.dataset.videoUrl || '';
-    const frameTime = Number(video.dataset.frameTime) || 0.5;
-    if (!rawUrl) return;
-
-    const seekFrame = () => {
-        try {
-            if (Number.isFinite(video.duration) && video.duration > frameTime + 0.2) {
-                video.currentTime = frameTime;
-            }
-        } catch (e) {}
-    };
-
-    if (/\.m3u8(\?.*)?$/i.test(rawUrl)) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            video.src = `${rawUrl}#t=${frameTime}`;
-            video.addEventListener('loadedmetadata', seekFrame, { once: true });
-        } else if (window.Hls && window.Hls.isSupported()) {
-            const hls = new window.Hls({
-                capLevelToPlayerSize: true,
-                startLevel: 0,
-                maxBufferLength: 4,
-                maxMaxBufferLength: 6
-            });
-            hls.loadSource(rawUrl);
-            hls.attachMedia(video);
-            video._episodeHls = hls;
-            video.addEventListener('loadedmetadata', seekFrame, { once: true });
-        }
-    } else {
-        if (!video.getAttribute('src')) {
-            video.src = `${rawUrl}#t=${frameTime}`;
-        }
-        video.addEventListener('loadedmetadata', seekFrame, { once: true });
-    }
-}
-
-function syncEpisodeCardPreviews() {
-    const candidates = [...episodeCardPreviewRatios.entries()]
-        .filter(([video, ratio]) => {
-            const section = video.closest('.app-section');
-            return video.isConnected && (!section || !section.classList.contains('hidden')) && ratio >= 0.65;
-        })
-        .sort((a, b) => b[1] - a[1]);
-    const nextVideo = candidates[0]?.[0] || null;
-
-    episodeCardPreviewRatios.forEach((_, video) => {
-        if (video !== nextVideo && !video.paused) {
-            video.pause();
-        }
-    });
-
-    activeEpisodeCardPreview = nextVideo;
-}
-
 function clearEpisodeCardPreviews() {
-    if (episodeCardPreviewObserver) {
-        episodeCardPreviewRatios.forEach((_, video) => episodeCardPreviewObserver.unobserve(video));
-    }
-    episodeCardPreviewRatios.forEach((_, video) => {
-        video.pause();
-        if (video._episodeHls) {
-            video._episodeHls.destroy();
-            video._episodeHls = null;
-        }
-    });
-    episodeCardPreviewRatios.clear();
-    activeEpisodeCardPreview = null;
+    // Episode cards now use 0-byte static thumbnails; kept as a safe no-op bridge for callers.
 }
 
-function observeEpisodeCardPreviews(grid, clearExisting = true) {
-    if (clearExisting) clearEpisodeCardPreviews();
+function observeEpisodeCardPreviews(grid) {
     if (!grid) return;
-
-    const videos = [...grid.querySelectorAll('video.episode-card-video')];
-    videos.forEach(video => hydrateEpisodeCardVideo(video));
-
-    if ('IntersectionObserver' in window) {
-        if (!episodeCardPreviewObserver) {
-            episodeCardPreviewObserver = new IntersectionObserver((entries) => {
-                entries.forEach(entry => {
-                    const video = entry.target;
-                    if (entry.isIntersecting) {
-                        hydrateEpisodeCardVideo(video);
-                        episodeCardPreviewRatios.set(video, entry.intersectionRatio);
-                    } else {
-                        episodeCardPreviewRatios.delete(video);
-                    }
-                });
-                syncEpisodeCardPreviews();
-            }, { threshold: [0.1, 0.65] });
-        }
-        videos.forEach(video => episodeCardPreviewObserver.observe(video));
-    }
+    getDC()?.guardMediaElement?.(grid);
 }
 
 function extractSeriesListFromPayload(result) {
@@ -963,11 +932,11 @@ async function loadDiscover() {
         }
         if (language) params.set('language', language);
 
-        const result = await api(`/series/discover/all?${params.toString()}`, { skipCache: true }).catch(() => ({}));
+        const result = await api(`/series/discover/all?${params.toString()}`).catch(() => ({}));
         let seriesList = extractSeriesListFromPayload(result);
 
         if (seriesList.length === 0) {
-            const altResult = await api(`/series?${params.toString()}`, { skipCache: true }).catch(() => ({}));
+            const altResult = await api(`/series?${params.toString()}`).catch(() => ({}));
             seriesList = extractSeriesListFromPayload(altResult);
         }
 
@@ -976,7 +945,7 @@ async function loadDiscover() {
             if (genre) epParams.set('genre', genre);
             if (culturalCategory) epParams.set('culturalCategory', culturalCategory);
             if (language) epParams.set('language', language);
-            const sourceEpisodes = (await api(`/episodes/feed?${epParams.toString()}`, { skipCache: true }).catch(() => ({})))?.episodes
+            const sourceEpisodes = (await api(`/episodes/feed?${epParams.toString()}`).catch(() => ({})))?.episodes
                 || state.feedEpisodes;
             seriesList = deriveSeriesFromEpisodes(sourceEpisodes, activeFilters);
         }
@@ -986,7 +955,7 @@ async function loadDiscover() {
             if (ownSeries.length === 0) {
                 const creatorProfile = await api('/creators/me/profile', { skipCache: true }).catch(() => null);
                 if (creatorProfile?._id) {
-                    const ownRes = await api(`/creators/${encodeURIComponent(creatorProfile._id)}/series?limit=20`, { skipCache: true }).catch(() => ({}));
+                    const ownRes = await api(`/creators/${encodeURIComponent(creatorProfile._id)}/series?limit=20`).catch(() => ({}));
                     ownSeries = extractSeriesListFromPayload(ownRes);
                     state.creatorSeries = ownSeries;
                 }
@@ -1025,7 +994,7 @@ function renderSeriesArchiveDrawer(seriesList = state.creatorSeries) {
     listTarget.innerHTML = completedList.map(series => `
         <div class="data-row" data-archived-series-id="${esc(series._id)}" style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid #292929; border-radius:10px; background:rgba(255,255,255,0.02); margin-bottom:8px;">
             <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                <div style="width:44px; height:44px; border-radius:8px; background:#222 url('${image(getRawSeriesCover(series))}') center/cover no-repeat; flex-shrink:0;"></div>
+                <div style="width:44px; height:44px; border-radius:8px; background:#222 url('${image(getRawSeriesCover(series), { width: 120 })}') center/cover no-repeat; flex-shrink:0;"></div>
                 <div style="min-width:0; flex:1;">
                     <strong style="display:block; color:#f5f5f5; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(series.title)}</strong>
                     <span style="font-size:12px; color:#22c55e; font-weight:600;">✓ Completed · ${esc(series.genre || 'Series')}</span>
@@ -1144,7 +1113,7 @@ async function toggleSeriesCompletion(seriesId, currentCompleted) {
 });
 
 /* ============================================================================ */
-/* TIKTOK STYLE FEED, CONTINUOUS AUTO-ADVANCE & CRISP STREAMING */
+/* TIKTOK STYLE FEED, CONTINUOUS AUTO-ADVANCE & 240p ULTRA SAVER STREAMING */
 /* ============================================================================ */
 function buildFollowBadgeMarkup(isFollowing, creatorId = '') {
     if (isFollowing) {
@@ -1177,8 +1146,9 @@ function ensureUnmutePill(videoEl) {
 function updateFeedPlayTriggerState(videoEl, isPlaying) {
     const cardEl = videoEl?.closest('.feed-video-card');
     const trigger = cardEl?.querySelector('.feed-play-trigger');
-    if (!trigger) return;
-    trigger.classList.toggle('hidden', Boolean(isPlaying));
+    if (trigger) trigger.classList.toggle('hidden', Boolean(isPlaying));
+    const backdrop = cardEl?.querySelector('.feed-card-poster-backdrop');
+    if (backdrop) backdrop.classList.toggle('hidden', Boolean(isPlaying));
 }
 
 function safePlay(videoEl) {
@@ -1256,16 +1226,29 @@ function detachVideoSource(videoEl) {
         videoEl.preload = 'none';
         delete videoEl.dataset.loaded;
         delete videoEl.dataset.candidateIndex;
+        delete videoEl.dataset.allowMetadata;
         updateFeedPlayTriggerState(videoEl, false);
         videoEl.load();
     } catch (e) {}
+}
+
+function applyHlsQualityCap(hls, mode = getActiveDataMode()) {
+    if (!hls || !Array.isArray(hls.levels) || hls.levels.length === 0) return;
+    const maxHeight = getMaxVideoHeightForMode(mode);
+    let capIndex = 0;
+    hls.levels.forEach((lvl, levelIdx) => {
+        if ((lvl.height || 0) <= maxHeight) capIndex = levelIdx;
+    });
+    hls.autoLevelCapping = capIndex;
+    hls.startLevel = capIndex;
+    hls.currentLevel = capIndex;
 }
 
 function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0, autoPlayAfterLoad = false) {
     if (!videoEl || !Array.isArray(candidates) || candidates.length === 0) return;
 
     const dc = getDC();
-    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const mode = getActiveDataMode();
     const canPlayNativeHls = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
     const canPlayHlsJs = Boolean(window.Hls && window.Hls.isSupported());
 
@@ -1286,12 +1269,16 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
         return;
     }
 
-    const actualMediaUrl = candidates[idx];
+    let actualMediaUrl = candidates[idx];
+    if (!actualMediaUrl.includes('.m3u8') && dc?.getOptimalVideoUrl) {
+        actualMediaUrl = dc.getOptimalVideoUrl(actualMediaUrl, mode) || actualMediaUrl;
+    }
+
     videoEl.dataset.loaded = 'true';
     videoEl.dataset.allowMetadata = '1';
     videoEl.dataset.candidateIndex = String(idx);
     videoEl.removeAttribute('poster');
-    videoEl.preload = 'auto';
+    videoEl.preload = mode === 'ultra' ? 'metadata' : 'auto';
     videoEl.controls = false;
     videoEl.removeAttribute('controls');
 
@@ -1316,25 +1303,15 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
         if (canPlayNativeHls) {
             videoEl.src = actualMediaUrl;
         } else if (canPlayHlsJs) {
-            const maxHeight = mode === 'ultra' ? 360 : mode === 'balanced' ? 480 : 720;
             const hls = new window.Hls({
                 capLevelToPlayerSize: false,
-                startLevel: -1,
-                maxBufferLength: mode === 'ultra' ? 10 : 18,
-                maxMaxBufferLength: mode === 'ultra' ? 20 : 35,
-                backBufferLength: 30
+                startLevel: 0,
+                maxBufferLength: mode === 'ultra' ? 6 : mode === 'balanced' ? 12 : 20,
+                maxMaxBufferLength: mode === 'ultra' ? 12 : mode === 'balanced' ? 24 : 40,
+                backBufferLength: mode === 'ultra' ? 10 : 25
             });
-            hls.on(window.Hls.Events.MANIFEST_PARSED, (_, data) => {
-                const levels = data?.levels || [];
-                let capIndex = -1;
-                levels.forEach((lvl, levelIdx) => {
-                    if ((lvl.height || 0) <= maxHeight) capIndex = levelIdx;
-                });
-                if (capIndex >= 0) {
-                    hls.autoLevelCapping = capIndex;
-                    hls.startLevel = capIndex;
-                    hls.currentLevel = capIndex;
-                }
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                applyHlsQualityCap(hls, mode);
                 if (autoPlayAfterLoad) safePlay(videoEl);
             });
             hls.on(window.Hls.Events.ERROR, (_, data) => {
@@ -1364,8 +1341,7 @@ function applyMediaCandidateToVideo(videoEl, episode, candidates, startIndex = 0
 
 async function attachVideoSource(videoEl, episode = null, autoPlayAfterLoad = false) {
     if (!videoEl || videoEl.dataset.loaded === 'true') return;
-    const dc = getDC();
-    const mode = dc?.getProfile?.() || dc?.getMode?.() || 'ultra';
+    const mode = getActiveDataMode();
     let targetEpisode = episode || videoEl._episodeData || null;
     let candidates = getEpisodeCandidateMediaUrls(targetEpisode, mode);
 
@@ -1396,6 +1372,17 @@ async function attachVideoSource(videoEl, episode = null, autoPlayAfterLoad = fa
     applyMediaCandidateToVideo(videoEl, targetEpisode, candidates, 0, autoPlayAfterLoad);
 }
 
+['afristory:data-profile-changed', 'afrostory:data-profile-changed', 'afristory:data-mode-changed'].forEach(evtName => {
+    window.addEventListener(evtName, () => {
+        const mode = getActiveDataMode();
+        $$('#tiktok-feed video').forEach(video => {
+            if (video._hls) {
+                applyHlsQualityCap(video._hls, mode);
+            }
+        });
+    });
+});
+
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
     if (currentlyPlaying && !currentlyPlaying.paused) {
@@ -1424,16 +1411,17 @@ const feedObserver = new IntersectionObserver((entries) => {
             currentlyPlaying = video;
             const epId = entry.target.dataset.episodeId;
             const epData = state.feedEpisodes.find(e => String(e._id) === String(epId)) || video._episodeData || {};
+            const mode = getActiveDataMode();
 
             const allCards = [...$$('#tiktok-feed .feed-video-card')];
             const activeIndex = allCards.indexOf(entry.target);
+            const keepRadius = mode === 'ultra' ? 0 : 1;
             allCards.forEach((c, idx) => {
-                if (Math.abs(idx - activeIndex) > 1) {
+                if (Math.abs(idx - activeIndex) > keepRadius) {
                     detachVideoSource(c.querySelector('video'));
                 }
             });
 
-            // Pre-append more series episodes whenever user approaches the end of the Watch queue
             if (activeIndex >= allCards.length - 2) {
                 appendMoreWatchEpisodes().catch(() => {});
             }
@@ -1451,6 +1439,9 @@ const feedObserver = new IntersectionObserver((entries) => {
             }
         } else {
             if (!video.paused) video.pause();
+            if (getActiveDataMode() === 'ultra') {
+                detachVideoSource(video);
+            }
         }
     });
 }, { threshold: 0.6 });
@@ -1460,7 +1451,7 @@ const feedObserver = new IntersectionObserver((entries) => {
 /* ============================================================================ */
 async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
     const nextPage = (state.feedPage || 1) + 1;
-    const feedRes = await api(`/episodes/feed?sort=trending&page=${nextPage}&limit=12`, { skipCache: true }).catch(() => null);
+    const feedRes = await api(`/episodes/feed?sort=trending&page=${nextPage}&limit=10`, { skipCache: true }).catch(() => null);
     const feedBatch = Array.isArray(feedRes?.episodes) ? feedRes.episodes : [];
     const unseenFeed = feedBatch.filter(ep => ep && ep._id && !excludeEpisodeIds.has(String(ep._id)));
     if (unseenFeed.length > 0) {
@@ -1470,7 +1461,7 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
 
     let candidateSeries = Array.isArray(state.series) && state.series.length > 0
         ? state.series
-        : extractSeriesListFromPayload(await api('/series/discover/all?limit=20', { skipCache: true }).catch(() => ({})));
+        : extractSeriesListFromPayload(await api('/series/discover/all?limit=20').catch(() => ({})));
 
     const currentSeriesId = String(state.currentSeries?._id || state.currentEpisode?.seriesId?._id || state.currentEpisode?.seriesId || '');
     const orderedSeries = [
@@ -1479,7 +1470,7 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
     ];
 
     for (const s of orderedSeries) {
-        const epRes = await api(`/series/${encodeURIComponent(s._id)}/episodes?limit=20`, { skipCache: true }).catch(() => ({}));
+        const epRes = await api(`/series/${encodeURIComponent(s._id)}/episodes?limit=20`).catch(() => ({}));
         const rawEps = Array.isArray(epRes) ? epRes : (epRes?.episodes || []);
         const sEpisodes = sortSeriesEpisodes(rawEps).map((ep, idx) => ({
             ...ep,
@@ -1494,7 +1485,7 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
 
     if (orderedSeries.length > 0) {
         const firstSeries = orderedSeries[0];
-        const epRes = await api(`/series/${encodeURIComponent(firstSeries._id)}/episodes?limit=20`, { skipCache: true }).catch(() => ({}));
+        const epRes = await api(`/series/${encodeURIComponent(firstSeries._id)}/episodes?limit=20`).catch(() => ({}));
         const rawEps = Array.isArray(epRes) ? epRes : (epRes?.episodes || []);
         return sortSeriesEpisodes(rawEps).map((ep, idx) => ({
             ...ep,
@@ -1548,7 +1539,6 @@ async function advanceToNextWatchEpisode(currentEpisodeId = null) {
     const activeId = String(currentEpisodeId || state.currentEpisode?._id || '');
     const currentIndex = cards.findIndex(c => String(c.dataset.episodeId) === activeId);
 
-    // Case A: Advance to the next episode card already mounted in the Watch feed
     if (currentIndex >= 0 && currentIndex + 1 < cards.length) {
         const nextCard = cards[currentIndex + 1];
         feedContainer.scrollTo({ top: nextCard.offsetTop, behavior: 'smooth' });
@@ -1558,7 +1548,6 @@ async function advanceToNextWatchEpisode(currentEpisodeId = null) {
         return;
     }
 
-    // Case B: End of current series — fetch & append the next series automatically
     const addedCount = await appendMoreWatchEpisodes();
     if (addedCount > 0) {
         cards = $$('.feed-video-card', feedContainer);
@@ -1585,7 +1574,7 @@ async function openDefaultFeed() {
     isFetchingFeed = true;
     try {
         state.feedPage = 1;
-        const feedData = await api('/episodes/feed?sort=trending&page=1&limit=10', { skipCache: true }) || {};
+        const feedData = await api('/episodes/feed?sort=trending&page=1&limit=10') || {};
         const feedContainer = $('#tiktok-feed');
         if (feedData.episodes && feedData.episodes.length > 0) {
             await openEpisode(feedData.episodes[0]._id, feedData.episodes);
@@ -1605,8 +1594,8 @@ async function openSeries(id, options = {}) {
         if (!cleanId) throw new Error('Missing series ID');
 
         const [rawSeries, episodesData] = await Promise.all([
-            api(`/series/${cleanId}`, { skipCache: true }).catch(() => null),
-            api(`/series/${cleanId}/episodes?limit=50`, { skipCache: true }).catch(() => ({}))
+            api(`/series/${cleanId}`).catch(() => null),
+            api(`/series/${cleanId}/episodes?limit=20`).catch(() => ({}))
         ]);
 
         const cachedSeries = state.series.find(s => String(s._id) === String(id))
@@ -1640,7 +1629,7 @@ async function openSeries(id, options = {}) {
             } else if (feedCacheMatches.length > 0) {
                 rawEpisodesList = feedCacheMatches;
             } else {
-                const feedRes = await api('/episodes/feed?limit=50', { skipCache: true }).catch(() => ({}));
+                const feedRes = await api('/episodes/feed?limit=20').catch(() => ({}));
                 rawEpisodesList = (feedRes?.episodes || []).filter(ep => {
                     const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
                     return String(epSeriesId || '') === String(id);
@@ -1679,7 +1668,7 @@ async function openSeries(id, options = {}) {
         const creatorId = seriesInfo.creatorId?._id || '';
         const creatorName = seriesInfo.creatorId?.brandName || '';
         const isOwner = Boolean(state.user && ownerUserId && String(ownerUserId) === String(state.user._id));
-        const fullUncroppedCover = getRawSeriesCover(seriesInfo);
+        const fullUncroppedCover = seriesCoverImage(getRawSeriesCover(seriesInfo));
         const episodeCount = Math.max(episodes.length, Number(seriesInfo.episodeCount ?? seriesInfo.totalEpisodes ?? 0));
         const episodeFallbackDesc = episodes.find(ep => String(ep?.description || '').trim())?.description || '';
         const descriptionText = String(
@@ -1749,6 +1738,7 @@ function createFeedEpisodeCard(episode, index, totalQueueLength) {
     const epSeriesId = epSeriesObj._id || episode.seriesId || '';
     const epSeriesTitle = epSeriesObj.title || state.currentSeries?.title || 'All Episodes';
     const totalEpsCount = epSeriesObj.totalEpisodes || state.currentSeries?.totalEpisodes || totalQueueLength;
+    const cardPosterUrl = getEpisodeThumbnailUrl(episode, epSeriesObj);
 
     const cardEl = document.createElement('div');
     cardEl.className = 'feed-video-card';
@@ -1785,7 +1775,7 @@ function createFeedEpisodeCard(episode, index, totalQueueLength) {
     const creatorImgUrl = creatorObj.profileImage || creatorObj.userId?.profileImage;
     const fallbackInitial = esc((creatorName || 'A')[0].toUpperCase());
     const profileDisplayHtml = creatorImgUrl
-        ? `<img src="${image(creatorImgUrl)}" alt="${esc(creatorName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
+        ? `<img src="${image(creatorImgUrl, { width: 96 })}" alt="${esc(creatorName)}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;">`
         : `<span style="font-weight:800; color:#fff; font-size:18px; line-height:1;">${fallbackInitial}</span>`;
 
     const epNumText = episode.episodeNumber ? `Episode ${episode.episodeNumber} · ` : '';
@@ -1793,7 +1783,8 @@ function createFeedEpisodeCard(episode, index, totalQueueLength) {
     const followIconBadge = buildFollowBadgeMarkup(isFollowing, creatorId);
 
     cardEl.innerHTML = `
-        <video preload="metadata" data-allow-metadata="1" playsinline webkit-playsinline style="background:#040812;"></video>
+        <img class="feed-card-poster-backdrop" src="${esc(cardPosterUrl)}" alt="" loading="lazy" decoding="async" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; filter:brightness(0.55); pointer-events:none; z-index:1;">
+        <video preload="none" playsinline webkit-playsinline style="background:#040812; position:relative; z-index:2;"></video>
         <button type="button" class="feed-play-trigger" aria-label="Play episode video" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:68px; height:68px; border-radius:50%; background:rgba(15,15,18,0.78); border:2px solid #ffd24c; color:#ffd24c; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:25; box-shadow:0 8px 28px rgba(0,0,0,0.65);">
             <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
         </button>
@@ -1994,8 +1985,8 @@ async function openEpisode(id, preloadedEpisodes = null) {
             episodes = [currentEp, ...filtered];
         } else {
             const [seriesRes, feedRes] = await Promise.all([
-                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=50`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
-                api('/episodes/feed?sort=trending&limit=12', { skipCache: true }).catch(() => ({}))
+                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=20`).catch(() => ({})) : Promise.resolve({}),
+                api('/episodes/feed?sort=trending&limit=12').catch(() => ({}))
             ]);
             if (requestId !== activeFeedRequestId) return;
 
@@ -2051,7 +2042,6 @@ async function openEpisode(id, preloadedEpisodes = null) {
 
             episodes = [...seriesQueue, ...discoveryEpisodes];
 
-            // Guarantee diversity even if /episodes/feed had no other series cached
             if (discoveryEpisodes.length === 0) {
                 const extraDiverse = await fetchNextSeriesEpisodesQueue(new Set(episodes.map(e => String(e._id)))).catch(() => []);
                 if (extraDiverse.length > 0) {
@@ -2164,7 +2154,7 @@ function watchProgressRow(item, extraClass = '') {
     const seriesId = item.seriesId?._id || item.seriesId;
     const seriesTitle = item.seriesId?.title || 'Series';
     const episodeTitle = item.episodeId?.title || 'Episode';
-    const thumbnail = image(getRawSeriesCover(item.seriesId));
+    const thumbnail = image(getRawSeriesCover(item.seriesId), { width: 160 });
 
     return `<button type="button" class="profile-list-row watch-progress-row ${extraClass}" data-history-episode="${esc(episodeId)}" data-history-series="${esc(seriesId)}">
         <img class="watch-history-thumbnail" src="${esc(thumbnail)}" alt="" loading="lazy" decoding="async">
@@ -3100,7 +3090,7 @@ async function loadFollowersList() {
         if (modalList) {
             modalList.innerHTML = followers.map(f => {
                 const avatar = f.profileImage
-                    ? `<img src="${image(f.profileImage)}" alt="${esc(f.displayName || f.username || 'Follower')}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+                    ? `<img src="${image(f.profileImage, { width: 96 })}" alt="${esc(f.displayName || f.username || 'Follower')}" loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
                     : `<span style="font-weight:bold;color:#fff;font-size:18px;">${esc((f.displayName || f.username || 'U')[0].toUpperCase())}</span>`;
 
                 const mutualBadge = f.isMutual
