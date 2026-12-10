@@ -24,14 +24,14 @@
   <link rel="stylesheet" href="/css/export-studio.css">
 
   <!-- Ultra Low-Data Core Engine (Loaded before page modules) -->
-  <script defer src="/js/core/data-controller.js?v=25"></script>
-  <script defer src="/js/core/request-manager.js?v=25"></script>
-  <script defer src="/js/core/cache-manager.js?v=25"></script>
-  <script defer src="/js/core/data-monitor.js?v=25"></script>
+  <script defer src="/js/core/data-controller.js?v=26"></script>
+  <script defer src="/js/core/request-manager.js?v=26"></script>
+  <script defer src="/js/core/cache-manager.js?v=26"></script>
+  <script defer src="/js/core/data-monitor.js?v=26"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script defer src="/js/export-studio.js?v=25"></script>
+  <script defer src="/js/export-studio.js?v=26"></script>
 
   <style>
     /* ==============================================================
@@ -2251,7 +2251,7 @@
         ⚡ <span id="topbar-data-mode-label">240p</span>
       </button>
 
-      <button class="notification-button" data-action="notifications" type="button" aria-label="Open notifications" title="Notifications">
+      <button id="notification-btn" class="notification-button" data-action="notifications" type="button" aria-label="Open notifications" title="Notifications">
         <span>&#128276;</span>
         <i id="notification-badge" class="notification-badge hidden" data-notification-badge aria-live="polite">0</i>
       </button>
@@ -2524,10 +2524,14 @@
               <input name="brandName" required maxlength="100" placeholder="e.g. Nater Studios">
             </label>
             <label class="studio-field">
-              <span class="studio-field-label">Bio (Optional)</span>
-              <textarea name="bio" maxlength="500" rows="3" placeholder="Tell viewers what to expect..."></textarea>
+              <span class="studio-field-label">Brief Description of Your Content</span>
+              <textarea name="bio" required maxlength="500" rows="3" placeholder="Tell viewers what to expect..."></textarea>
             </label>
-            <button class="button button-primary" type="submit">Start creating</button>
+            <label class="checkbox-label">
+              <input type="checkbox" name="terms" required>
+              <span>I agree to AfriStory's Creator Guidelines and confirm I hold rights to all uploaded content.</span>
+            </label>
+            <button class="button button-primary" type="submit">Submit Creator Application</button>
           </form>
         </div>
 
@@ -2545,7 +2549,7 @@
               <span style="display:block; color:var(--text-secondary); font-size:12.5px;">You can now create a series and upload episodes.</span>
             </div>
             <div style="display:flex; gap:8px;">
-              <button class="button button-primary" type="button" id="creator-welcome-start-btn">Upload</button>
+              <button class="button button-primary" type="button" id="creator-welcome-start-btn" data-action="open-upload">Upload</button>
               <button class="button button-quiet" type="button" id="creator-welcome-dismiss-btn">Got it</button>
             </div>
           </div>
@@ -2733,9 +2737,9 @@
       ============================================================ -->
       <section id="section-search" class="app-section hidden">
         <div class="section-heading"><div><p class="eyebrow">EXPLORE THE LIBRARY</p><h1>Search</h1></div></div>
-        <form id="library-search-form" class="search-box library-search">
+        <form id="library-search-form" class="search-box library-search" data-search-form>
           <span>⌕</span>
-          <input id="library-search-input" type="search" placeholder="Search series, genres, languages, and creators..." aria-label="Search the library">
+          <input id="library-search-input" type="search" placeholder="Search series, genres, languages, and creators..." aria-label="Search the library" data-search-input>
           <button type="submit">Search</button>
         </form>
 
@@ -2748,7 +2752,7 @@
           <button type="button" class="quick-pill" data-quick-search="Nigerian Pidgin">Nigerian Pidgin</button>
         </div>
 
-        <div id="search-results" class="content-grid"></div>
+        <div id="search-results" class="content-grid" data-search-results></div>
       </section>
 
       <!-- ============================================================
@@ -2886,6 +2890,75 @@
 
         <div class="studio-form-row">
           <div class="studio-field">
+            <label class="studio-field-label" for="upload-genre"><span>Genre</span></label>
+            <select id="upload-genre" name="genre" required>
+              <option value="Drama">Drama</option>
+              <option value="Action">Action</option>
+              <option value="Comedy">Comedy</option>
+              <option value="Romance">Romance</option>
+              <option value="Thriller">Thriller</option>
+              <option value="Sci-Fi">Sci-Fi</option>
+              <option value="Horror">Horror</option>
+              <option value="Documentary">Documentary</option>
+              <option value="Afro-Futurism">Afro-Futurism</option>
+              <option value="Folklore">Folklore</option>
+              <option value="Urban Drama">Urban Drama</option>
+              <option value="Animation">Animation</option>
+              <option value="Historical">Historical</option>
+              <option value="Adventure">Adventure</option>
+              <option value="Mystery">Mystery</option>
+              <option value="Crime">Crime</option>
+              <option value="Family">Family</option>
+              <option value="Faith & Inspirational">Faith &amp; Inspirational</option>
+              <option value="Musical">Musical</option>
+              <option value="Biography">Biography</option>
+              <option value="Short Film">Short Film</option>
+            </select>
+          </div>
+          <div class="studio-field">
+            <label class="studio-field-label" for="upload-culture"><span>Cultural Category</span></label>
+            <select id="upload-culture" name="culturalCategory" required>
+              <option value="Pan-African">Pan-African</option>
+              <option value="Tiv">Tiv</option>
+              <option value="Igbo">Igbo</option>
+              <option value="Yoruba">Yoruba</option>
+              <option value="Hausa">Hausa</option>
+              <option value="Benin / Edo">Benin / Edo</option>
+              <option value="Ibibio / Efik">Ibibio / Efik</option>
+              <option value="Fulani">Fulani</option>
+              <option value="Ijaw">Ijaw</option>
+              <option value="Urhobo">Urhobo</option>
+              <option value="Zulu">Zulu</option>
+              <option value="Swahili">Swahili</option>
+              <option value="Akan / Ashanti">Akan / Ashanti</option>
+              <option value="Kikuyu">Kikuyu</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="studio-form-row">
+          <div class="studio-field">
+            <label class="studio-field-label" for="upload-language"><span>Language</span></label>
+            <select id="upload-language" name="language" required>
+              <option value="English">English</option>
+              <option value="Nigerian Pidgin">Nigerian Pidgin</option>
+              <option value="Tiv">Tiv</option>
+              <option value="Igbo">Igbo</option>
+              <option value="Yoruba">Yoruba</option>
+              <option value="Hausa">Hausa</option>
+              <option value="French">French</option>
+              <option value="Arabic">Arabic</option>
+              <option value="Swahili">Swahili</option>
+            </select>
+          </div>
+          <div class="studio-field">
+            <label class="studio-field-label" for="upload-tags"><span>Tags</span></label>
+            <input id="upload-tags" name="tags" placeholder="drama, family, cliffhanger">
+          </div>
+        </div>
+
+        <div class="studio-form-row">
+          <div class="studio-field">
             <label class="studio-field-label" for="upload-access"><span>Access Mode</span></label>
             <select id="upload-access" name="access" required>
               <option value="Ad">Ad-supported (Free)</option>
@@ -2894,7 +2967,7 @@
           </div>
           <div class="studio-field">
             <label class="studio-field-label" for="upload-coin-cost"><span>Coin Cost</span></label>
-            <input id="upload-coin-cost" name="coinCost" type="number" min="5" value="15" required>
+            <input id="upload-coin-cost" name="coinCost" type="number" min="0" value="15" required>
           </div>
         </div>
 
@@ -2918,6 +2991,9 @@
 
         <label class="checkbox-label">
           <input name="publish" type="checkbox" checked> Publish episode immediately
+        </label>
+        <label class="checkbox-label">
+          <input name="completeSeries" type="checkbox"> Mark series as completed after this episode
         </label>
 
         <button id="upload-submit-btn" class="button button-primary" type="submit" style="height:46px;">Upload Episode</button>
@@ -2967,17 +3043,64 @@
         <div class="studio-form-row">
           <div class="studio-field">
             <label class="studio-field-label"><span>Genre</span></label>
-            <input name="genre" maxlength="80" placeholder="Drama, Romance...">
+            <select name="genre" required>
+              <option value="Drama">Drama</option>
+              <option value="Action">Action</option>
+              <option value="Comedy">Comedy</option>
+              <option value="Romance">Romance</option>
+              <option value="Thriller">Thriller</option>
+              <option value="Sci-Fi">Sci-Fi</option>
+              <option value="Horror">Horror</option>
+              <option value="Documentary">Documentary</option>
+              <option value="Afro-Futurism">Afro-Futurism</option>
+              <option value="Folklore">Folklore</option>
+              <option value="Urban Drama">Urban Drama</option>
+              <option value="Animation">Animation</option>
+              <option value="Historical">Historical</option>
+              <option value="Adventure">Adventure</option>
+              <option value="Mystery">Mystery</option>
+              <option value="Crime">Crime</option>
+              <option value="Family">Family</option>
+              <option value="Faith & Inspirational">Faith &amp; Inspirational</option>
+              <option value="Musical">Musical</option>
+              <option value="Biography">Biography</option>
+              <option value="Short Film">Short Film</option>
+            </select>
           </div>
           <div class="studio-field">
             <label class="studio-field-label"><span>Culture</span></label>
-            <input name="culturalCategory" maxlength="80" placeholder="e.g. Tiv, Yoruba, Igbo...">
+            <select name="culturalCategory">
+              <option value="Pan-African">Pan-African</option>
+              <option value="Tiv">Tiv</option>
+              <option value="Igbo">Igbo</option>
+              <option value="Yoruba">Yoruba</option>
+              <option value="Hausa">Hausa</option>
+              <option value="Benin / Edo">Benin / Edo</option>
+              <option value="Ibibio / Efik">Ibibio / Efik</option>
+              <option value="Fulani">Fulani</option>
+              <option value="Ijaw">Ijaw</option>
+              <option value="Urhobo">Urhobo</option>
+              <option value="Zulu">Zulu</option>
+              <option value="Swahili">Swahili</option>
+              <option value="Akan / Ashanti">Akan / Ashanti</option>
+              <option value="Kikuyu">Kikuyu</option>
+            </select>
           </div>
         </div>
         <div class="studio-form-row">
           <div class="studio-field">
             <label class="studio-field-label"><span>Language</span></label>
-            <input name="language" value="English" maxlength="40">
+            <select name="language">
+              <option value="English">English</option>
+              <option value="Nigerian Pidgin">Nigerian Pidgin</option>
+              <option value="Tiv">Tiv</option>
+              <option value="Igbo">Igbo</option>
+              <option value="Yoruba">Yoruba</option>
+              <option value="Hausa">Hausa</option>
+              <option value="French">French</option>
+              <option value="Arabic">Arabic</option>
+              <option value="Swahili">Swahili</option>
+            </select>
           </div>
           <div class="studio-field">
             <label class="studio-field-label"><span>Tags</span></label>
@@ -2990,13 +3113,14 @@
         </div>
         <label class="checkbox-label"><input name="publish" type="checkbox" checked> Publish series now</label>
         <label class="checkbox-label"><input name="premium" type="checkbox"> VIP subscribers only</label>
+        <label class="checkbox-label"><input name="completed" type="checkbox"> Series is already completed</label>
         <button class="button button-primary" type="submit" style="height:46px;">Create Series</button>
       </form>
     </div>
   </div>
 
   <!-- NOTIFICATIONS MODAL -->
-  <div id="notification-modal" class="modal-root hidden">
+  <div id="notification-modal" class="modal-root hidden" data-notification-modal>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="notification-title">
       <div class="modal-header">
         <div>
@@ -3007,9 +3131,9 @@
       </div>
       <div style="display:flex; justify-content:space-between; margin-bottom:14px;">
         <button class="text-button" data-action="read-all" type="button">Mark all as read</button>
-        <button class="text-button" id="clear-all-notifications-btn" type="button" style="color:var(--danger);">Clear all</button>
+        <button class="text-button" id="clear-all-notifications-btn" data-action="clear-notifications" type="button" style="color:var(--danger);">Clear all</button>
       </div>
-      <div id="notification-list" class="data-list">
+      <div id="notification-list" class="data-list" data-notification-list>
         <div class="empty-state hidden" id="empty-notifications">No new notifications.</div>
       </div>
     </div>
@@ -3345,15 +3469,24 @@
           return seriesEpisodesCache.get(seriesId);
         }
 
-        const rm = window.AfriStoryRequestManager;
-        const fetcher = rm && typeof rm.fetch === 'function'
-          ? (url) => rm.fetch(url, { dedupe: true, dedupeKey: `drawer:eps:${seriesId}` })
-          : (url) => fetch(url, { credentials: 'include' });
-
+        // Exact backend routes: GET /api/series/:id (returns { series, episodes })
+        // and fallback GET /api/episodes/series/:seriesId?limit=20
         try {
-          const res = await fetcher(`/api/series/${encodeURIComponent(seriesId)}/episodes?limit=20`);
-          const json = await res.json().catch(() => ({}));
-          const payload = json?.data || json;
+          let payload = null;
+          if (typeof window.api === 'function') {
+            payload = await window.api(`/series/${encodeURIComponent(seriesId)}`).catch(() => null);
+            if (!payload || (!Array.isArray(payload.episodes) && !Array.isArray(payload))) {
+              payload = await window.api(`/episodes/series/${encodeURIComponent(seriesId)}?limit=20`).catch(() => null);
+            }
+          } else {
+            let res = await fetch(`/api/series/${encodeURIComponent(seriesId)}`, { credentials: 'include' });
+            if (!res.ok) {
+              res = await fetch(`/api/episodes/series/${encodeURIComponent(seriesId)}?limit=20`, { credentials: 'include' });
+            }
+            const json = await res.json().catch(() => ({}));
+            payload = json?.data || json;
+          }
+
           const list = Array.isArray(payload?.episodes)
             ? payload.episodes
             : (Array.isArray(payload) ? payload : []);
@@ -3432,6 +3565,9 @@
               targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
               setTimeout(syncActiveDramaBoxState, 320);
             } else {
+              if (typeof window.openEpisode === 'function' && epId) {
+                window.openEpisode(epId);
+              }
               window.dispatchEvent(new CustomEvent('afristory:select-episode', {
                 detail: { seriesId: ep.seriesId?._id || ep.seriesId || activeCard?.dataset?.seriesId, episodeId: epId, episodeNumber: epNum }
               }));
@@ -3480,6 +3616,10 @@
 
       function openCreatorProfileById(creatorId) {
         if (!creatorId) return;
+        if (typeof window.openCreatorProfile === 'function') {
+          window.openCreatorProfile(creatorId);
+          return;
+        }
         document.querySelector('.nav-item[data-section="profile"]')?.click();
         window.dispatchEvent(new CustomEvent('afristory:open-creator-profile', {
           detail: { creatorId }
@@ -3649,7 +3789,7 @@
         }
 
         const isFollowBadge = event.target.closest(
-          '[data-action="follow"], [data-action="toggle-follow"], .follow-badge, .feed-follow-btn, .avatar-plus'
+          '[data-action="follow"], [data-action="follow-creator"], [data-action="toggle-follow"], .follow-badge, .follow-badge-icon, .feed-follow-button, .feed-follow-btn, .avatar-plus'
         );
         if (isFollowBadge) return;
 
@@ -3709,12 +3849,53 @@
         if (videoFilesize) videoFilesize.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB ready`;
         if (videoBadge) videoBadge.textContent = 'Selected ✓';
       });
+
+      // Sync series genre/culture/language defaults into Upload Episode form when series changes
+      const uploadSeriesSelect = document.getElementById('upload-series');
+      uploadSeriesSelect?.addEventListener('change', () => {
+        const list = window.state?.creatorSeries || [];
+        const selected = list.find((s) => String(s._id) === String(uploadSeriesSelect.value));
+        if (!selected) return;
+        const gEl = document.getElementById('upload-genre');
+        const cEl = document.getElementById('upload-culture');
+        const lEl = document.getElementById('upload-language');
+        if (gEl && selected.genre) gEl.value = selected.genre;
+        const cVal = selected.culturalCategory || selected.culture;
+        if (cEl && cVal) cEl.value = cVal;
+        if (lEl && selected.language) lEl.value = selected.language;
+      });
+
+      // Upload progress modal & background pill navigation helpers
+      document.getElementById('upload-continue-browsing-btn')?.addEventListener('click', () => {
+        document.getElementById('upload-modal')?.classList.add('hidden');
+        document.querySelector('.nav-item[data-section="discover"]')?.click();
+      });
+
+      document.getElementById('upload-view-studio-btn')?.addEventListener('click', () => {
+        document.getElementById('upload-modal')?.classList.add('hidden');
+        document.querySelector('.nav-item[data-section="creator"]')?.click();
+      });
+
+      document.getElementById('bg-upload-pill')?.addEventListener('click', () => {
+        document.getElementById('upload-modal')?.classList.remove('hidden');
+      });
+
+      document.getElementById('creator-welcome-dismiss-btn')?.addEventListener('click', () => {
+        document.getElementById('creator-welcome-banner')?.classList.add('hidden');
+      });
+
+      // Clear drawer cache when a series or episode is created/updated
+      window.addEventListener('afristory:upload-complete', (ev) => {
+        const sId = ev?.detail?.seriesId || ev?.detail?.series?._id;
+        if (sId) seriesEpisodesCache.delete(String(sId));
+        else seriesEpisodesCache.clear();
+      });
     })();
   </script>
 
   <!-- Load Ads + Both main.js & main1.js in exact shared global defer order -->
-  <script defer src="/js/ads.js?v=25"></script>
-  <script defer src="/js/main.js?v=25"></script>
-  <script defer src="/js/main1.js?v=25"></script>
+  <script defer src="/js/ads.js?v=26"></script>
+  <script defer src="/js/main.js?v=26"></script>
+  <script defer src="/js/main1.js?v=26"></script>
 </body>
 </html>
