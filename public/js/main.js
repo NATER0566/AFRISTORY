@@ -37,19 +37,6 @@ const getRM = () => window.AfriStoryRequestManager || window.AfristoryRequestMan
 const getCM = () => window.AfriStoryCacheManager || window.AfristoryCacheManager || window.cacheManager || null;
 const getDM = () => window.AfriStoryDataMonitor || window.AfristoryDataMonitor || window.dataMonitor || null;
 
-function getAuthToken() {
-    try {
-        return (
-            localStorage.getItem('token') ||
-            localStorage.getItem('authToken') ||
-            localStorage.getItem('afristory_token') ||
-            ''
-        );
-    } catch (e) {
-        return '';
-    }
-}
-
 function emitAppEvent(name, detail = {}) {
     try {
         window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -153,10 +140,6 @@ const api = async (path, options = {}) => {
 
         const { timeout, isExplicitLogout, skipCache, ...restOptions } = options;
         const headers = new Headers(restOptions.headers || {});
-        const token = getAuthToken();
-        if (token && !headers.has('Authorization')) {
-            headers.set('Authorization', `Bearer ${token}`);
-        }
         if (!headers.has('X-Data-Mode')) {
             headers.set('X-Data-Mode', dataMode);
         }
@@ -1369,7 +1352,7 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
     ];
 
     for (const s of orderedSeries) {
-        const epRes = await api(`/series/${encodeURIComponent(s._id)}/episodes?limit=50`, { skipCache: true }).catch(() => ({}));
+        const epRes = await api(`/series/${encodeURIComponent(s._id)}/episodes?limit=20`, { skipCache: true }).catch(() => ({}));
         const rawEps = Array.isArray(epRes) ? epRes : (epRes?.episodes || []);
         const sEpisodes = sortSeriesEpisodes(rawEps).map((ep, idx) => ({
             ...ep,
@@ -1384,7 +1367,7 @@ async function fetchNextSeriesEpisodesQueue(excludeEpisodeIds = new Set()) {
 
     if (orderedSeries.length > 0) {
         const firstSeries = orderedSeries[0];
-        const epRes = await api(`/series/${encodeURIComponent(firstSeries._id)}/episodes?limit=50`, { skipCache: true }).catch(() => ({}));
+        const epRes = await api(`/series/${encodeURIComponent(firstSeries._id)}/episodes?limit=20`, { skipCache: true }).catch(() => ({}));
         const rawEps = Array.isArray(epRes) ? epRes : (epRes?.episodes || []);
         return sortSeriesEpisodes(rawEps).map((ep, idx) => ({
             ...ep,
@@ -1492,14 +1475,17 @@ async function openSeries(id, options = {}) {
 
         const [rawSeries, episodesData] = await Promise.all([
             api(`/series/${cleanId}`, { skipCache: true }).catch(() => null),
-            api(`/series/${cleanId}/episodes?limit=50`, { skipCache: true }).catch(() => ({}))
+            api(`/series/${cleanId}/episodes?limit=20`, { skipCache: true }).catch(() => ({}))
         ]);
 
         const cachedSeries = state.series.find(s => String(s._id) === String(id))
             || state.creatorSeries.find(s => String(s._id) === String(id))
             || (state.currentSeries && String(state.currentSeries._id) === String(id) ? state.currentSeries : null);
 
-        const seriesInfo = rawSeries?.series || (rawSeries && rawSeries._id ? rawSeries : null) || cachedSeries;
+        const extractedSeries = rawSeries?.series || (rawSeries && rawSeries._id ? rawSeries : null);
+        const seriesInfo = extractedSeries
+            ? { ...(cachedSeries || {}), ...extractedSeries }
+            : cachedSeries;
         if (!seriesInfo || !seriesInfo._id) throw new Error('Could not load series details');
 
         const inlineEpisodes = Array.isArray(seriesInfo.episodes) ? seriesInfo.episodes : [];
@@ -1507,7 +1493,23 @@ async function openSeries(id, options = {}) {
             ? episodesData
             : (episodesData?.episodes || episodesData?.items || episodesData?.data || []);
 
-        const rawEpisodesList = fetchedEpisodes.length > 0 ? fetchedEpisodes : inlineEpisodes;
+        let rawEpisodesList = fetchedEpisodes.length > 0 ? fetchedEpisodes : inlineEpisodes;
+
+        if (rawEpisodesList.length === 0) {
+            const feedCacheMatches = (state.feedEpisodes || []).filter(ep => {
+                const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
+                return String(epSeriesId || '') === String(id);
+            });
+            if (feedCacheMatches.length > 0) {
+                rawEpisodesList = feedCacheMatches;
+            } else {
+                const feedRes = await api('/episodes/feed?limit=20', { skipCache: true }).catch(() => ({}));
+                rawEpisodesList = (feedRes?.episodes || []).filter(ep => {
+                    const epSeriesId = (ep?.seriesId && typeof ep.seriesId === 'object') ? ep.seriesId._id : ep?.seriesId;
+                    return String(epSeriesId || '') === String(id);
+                });
+            }
+        }
 
         const episodes = sortSeriesEpisodes(rawEpisodesList).map(ep => ({
             ...ep,
@@ -1542,6 +1544,7 @@ async function openSeries(id, options = {}) {
         const isOwner = Boolean(state.user && ownerUserId && String(ownerUserId) === String(state.user._id));
         const fullUncroppedCover = getRawSeriesCover(seriesInfo);
         const episodeCount = Math.max(episodes.length, Number(seriesInfo.episodeCount ?? seriesInfo.totalEpisodes ?? 0));
+        const descriptionText = (seriesInfo.description || seriesInfo.synopsis || seriesInfo.summary || '').trim();
 
         const featured = $('#featured-series');
         if (featured) {
@@ -1561,7 +1564,7 @@ async function openSeries(id, options = {}) {
                         <div style="min-width:0;">
                             <p class="eyebrow">${esc(seriesInfo.genre || 'SERIES')}</p>
                             <h2 style="margin:4px 0 10px;">${esc(seriesInfo.title)}</h2>
-                            <p style="max-width:620px; color:#d4d4d8; line-height:1.6;">${esc(seriesInfo.description || 'No description available.')}</p>
+                            <p style="max-width:620px; color:#d4d4d8; line-height:1.6;">${esc(descriptionText || 'No description available.')}</p>
                             <p style="color:#d4a017; margin-top:12px; font-weight:600;">${esc(seriesInfo.language || 'English')} &nbsp; · &nbsp; ${esc(seriesInfo.genre || 'Story')} &nbsp; · &nbsp; ${episodeCount} Episode${episodeCount === 1 ? '' : 's'}</p>
                             <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:18px;">
                                 ${episodes.length > 0 ? `<button type="button" class="button button-primary" data-episode-id="${esc(episodes[0]._id)}">▶ Play Episode 1</button>` : ''}
@@ -1851,7 +1854,7 @@ async function openEpisode(id, preloadedEpisodes = null) {
             episodes = [currentEp, ...filtered];
         } else {
             const [seriesRes, feedRes] = await Promise.all([
-                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=50`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
+                targetSeriesId ? api(`/series/${targetSeriesId}/episodes?limit=20`, { skipCache: true }).catch(() => ({})) : Promise.resolve({}),
                 api('/episodes/feed?sort=trending&limit=10', { skipCache: true }).catch(() => ({}))
             ]);
             if (requestId !== activeFeedRequestId) return;
