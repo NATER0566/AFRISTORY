@@ -1,10 +1,10 @@
 /* ==========================================================================
    AFRISTORY CENTRAL DATA CONTROL ENGINE
    File: public/js/core/data-controller.js
-   • Profiles: ULTRA DATA SAVER (240p default), BALANCED (360p-480p), HIGH (720p)
+   • Profiles: ULTRA DATA SAVER (360p clear), BALANCED (480p default), HIGH (720p)
    • Respects navigator.connection.saveData & effectiveType + manual override
-   • Enforces preload="none" on background media, allows metadata on active player
-   • Optimizes responsive image URLs & lazy loading across all mobile feeds
+   • Strips poster flashes from Watch feed <video> so real video shows cleanly
+   • Starts HLS directly at the crisp capped resolution (never blurry 240p)
    ========================================================================== */
 
 (function (global) {
@@ -18,9 +18,9 @@
     ultra: Object.freeze({
       id: 'ultra',
       label: 'Ultra Data Saver',
-      shortLabel: 'Ultra Saver (240p)',
-      maxVideoHeight: 240,
-      maxVideoBitrate: 250000,
+      shortLabel: 'Ultra Saver (360p)',
+      maxVideoHeight: 360,
+      maxVideoBitrate: 450000,
       thumbWidth: 160,
       cardImageWidth: 360,
       allowAutoplay: false,
@@ -33,9 +33,9 @@
     balanced: Object.freeze({
       id: 'balanced',
       label: 'Balanced',
-      shortLabel: 'Balanced (360p–480p)',
+      shortLabel: 'Balanced (480p)',
       maxVideoHeight: 480,
-      maxVideoBitrate: 750000,
+      maxVideoBitrate: 850000,
       thumbWidth: 360,
       cardImageWidth: 480,
       allowAutoplay: false,
@@ -50,7 +50,7 @@
       label: 'High Quality',
       shortLabel: 'High Quality (720p)',
       maxVideoHeight: 720,
-      maxVideoBitrate: 1300000,
+      maxVideoBitrate: 1500000,
       thumbWidth: 360,
       cardImageWidth: 720,
       allowAutoplay: false,
@@ -96,23 +96,13 @@
     };
   }
 
-  function isMobileDevice() {
-    if (typeof window === 'undefined') return true;
-    const ua = navigator.userAgent || '';
-    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) ||
-      window.innerWidth <= 900;
-  }
-
   function detectRecommendedProfile() {
     const conn = getConnectionInfo();
     if (conn.saveData) return 'ultra';
     if (conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g' || conn.effectiveType === '3g') {
       return 'ultra';
     }
-    if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.8) {
-      return 'ultra';
-    }
-    if (isMobileDevice()) {
+    if (typeof conn.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.2) {
       return 'ultra';
     }
     return 'balanced';
@@ -134,7 +124,7 @@
 
   function getProfileConfig(profileId) {
     const id = profileId || getActiveProfileId();
-    return PROFILES[id] || PROFILES.ultra;
+    return PROFILES[id] || PROFILES.balanced;
   }
 
   function setProfile(profileId, { manual = true } = {}) {
@@ -269,7 +259,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. GLOBAL MEDIA GUARD: PRELOAD CONTROL & HLS QUALITY CAP
+     3. GLOBAL MEDIA GUARD: NO POSTER FLASH + CRISP HLS PLAYBACK
      ------------------------------------------------------------------------ */
   function isActiveWatchPlayer(mediaEl) {
     if (!mediaEl) return false;
@@ -289,12 +279,20 @@
       mediaEl.preload = desiredPreload;
     }
 
-    if (mediaEl.hasAttribute('autoplay')) {
+    // Never flash a series cover poster inside the live video feed player
+    if (isWatchPlayer && mediaEl.tagName === 'VIDEO') {
+      if (mediaEl.hasAttribute('poster')) {
+        mediaEl.removeAttribute('poster');
+      }
+      mediaEl.style.backgroundColor = '#040812';
+    }
+
+    if (!isWatchPlayer && mediaEl.hasAttribute('autoplay')) {
       mediaEl.removeAttribute('autoplay');
       mediaEl.autoplay = false;
     }
 
-    if (!mediaEl.dataset.afUserInitiated && !hasUserActivation() && !mediaEl.paused) {
+    if (!isWatchPlayer && !mediaEl.dataset.afUserInitiated && !hasUserActivation() && !mediaEl.paused) {
       try {
         mediaEl.pause();
       } catch (_) {}
@@ -309,7 +307,10 @@
       mediaEl.addEventListener('pointerdown', markUserPlay, { passive: true });
       mediaEl.addEventListener('keydown', markUserPlay, { passive: true });
       mediaEl.addEventListener('play', () => {
-        if (hasUserActivation()) {
+        if (isWatchPlayer && mediaEl.hasAttribute('poster')) {
+          mediaEl.removeAttribute('poster');
+        }
+        if (hasUserActivation() || isWatchPlayer) {
           mediaEl.dataset.afUserInitiated = '1';
         }
       }, { passive: true });
@@ -345,10 +346,9 @@
         }
       });
       hls.autoLevelCapping = bestAllowedIdx;
-      if (hls.currentLevel > bestAllowedIdx || cfg.id === 'ultra') {
-        hls.currentLevel = bestAllowedIdx;
-        hls.loadLevel = bestAllowedIdx;
-      }
+      hls.startLevel = bestAllowedIdx;
+      hls.currentLevel = bestAllowedIdx;
+      hls.loadLevel = bestAllowedIdx;
     };
 
     if (Array.isArray(hls.levels) && hls.levels.length > 0) {
@@ -362,6 +362,10 @@
     if (!videoEl || !masterUrl) return null;
     const cfg = getProfileConfig();
 
+    if (videoEl.hasAttribute('poster')) {
+      videoEl.removeAttribute('poster');
+    }
+
     enforceMediaElementRules(videoEl);
     videoEl.dataset.afUserInitiated = '1';
 
@@ -370,11 +374,11 @@
     if (global.Hls && global.Hls.isSupported()) {
       const hls = new global.Hls(Object.assign({
         autoStartLoad: false,
-        startLevel: 0,
+        startLevel: -1,
         capLevelToPlayerSize: false,
-        maxBufferLength: cfg.id === 'ultra' ? 8 : 15,
-        maxMaxBufferLength: cfg.id === 'ultra' ? 16 : 30,
-        maxBufferSize: cfg.id === 'ultra' ? 5 * 1000 * 1000 : 15 * 1000 * 1000,
+        maxBufferLength: cfg.id === 'ultra' ? 10 : 18,
+        maxMaxBufferLength: cfg.id === 'ultra' ? 20 : 35,
+        maxBufferSize: cfg.id === 'ultra' ? 8 * 1000 * 1000 : 18 * 1000 * 1000,
         enableWorker: true
       }, options.hlsConfig || {}));
 
@@ -421,6 +425,7 @@
     delete mediaEl.dataset.afUserInitiated;
     try {
       mediaEl.removeAttribute('src');
+      mediaEl.removeAttribute('poster');
       mediaEl.preload = 'none';
       mediaEl.load();
     } catch (_) {}
@@ -582,7 +587,7 @@
                 <div style="font-weight:800;font-size:0.86rem;color:${active ? '#f5cf5b' : '#ffffff'};">${p.label}</div>
                 <div style="font-size:0.74rem;color:#cbd5e1;margin-top:4px;">Max Video: <strong>${p.maxVideoHeight}p</strong></div>
                 <div style="font-size:0.71rem;color:#94a3b8;margin-top:2px;">
-                  ${p.id === 'ultra' ? 'Smallest thumbnails • Zero prefetch' : p.id === 'balanced' ? 'Moderate images • 360p–480p' : '720p HD • User-initiated only'}
+                  ${p.id === 'ultra' ? '360p clear • Small thumbnails' : p.id === 'balanced' ? '480p clear • Moderate images' : '720p HD • Crisp full detail'}
                 </div>
               </button>
             `;
