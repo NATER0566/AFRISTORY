@@ -1,11 +1,10 @@
 /* ==========================================================================
-   AFRISTORY CREATOR & ADMIN EXPORT STUDIO — CRYSTAL-CLEAR LOW-DATA MP4 ENGINE
+   AFRISTORY CREATOR & ADMIN EXPORT STUDIO — FAST HARDWARE-SAFE MP4 ENGINE
+   • Sequential forward video capture (eliminates frame-seek & flush deadlocks)
    • Series poster strictly isolated to top Series Details card
    • Live Video Preview always shows actual video (first frame cued via metadata,
      full playback on PLAY) — never the series cover image
-   • Native hardware-accelerated <video> preview + crisp vector/HTML brand overlays
-   • Full-fill AI Hook cards matching video aspect ratio (no chopped heads)
-   • Idempotent MP4 export with unique job IDs, cancellation & explicit save
+   • Idempotent MP4 export with unique job IDs, WakeLock, cancellation & save
    ========================================================================== */
 
 (function (global) {
@@ -23,7 +22,7 @@
   const INTRO_DURATION_SEC = 2.5;
   const OUTRO_DURATION_SEC = 5.5;
   const EPISODE_BADGE_SEC = 10.0;
-  const TARGET_FPS = 30;
+  const TARGET_FPS = 24;
   const HISTORY_CACHE_TTL_MS = 60000;
   const HISTORY_STORAGE_KEY = 'af_export_history_meta_v1';
 
@@ -41,7 +40,7 @@
     previewAnimStart: 0,
     currentEpisode: null,
     permissions: { role: 'creator', canToggleIntro: true },
-    resolution: '1080p',
+    resolution: '720p',
     orientationMode: 'auto', // 'auto' | 'portrait' | 'landscape'
     includeIntro: true,
     includeOutro: true,
@@ -71,13 +70,13 @@
   function ensureStudioStyles() {
     const existingLink = document.querySelector(`link[href*="${EXPORT_CSS_HREF}"]`);
     if (existingLink) {
-      if (!existingLink.href.includes('v=20261209e')) {
-        existingLink.href = `${EXPORT_CSS_HREF}?v=20261209e`;
+      if (!existingLink.href.includes('v=20261210a')) {
+        existingLink.href = `${EXPORT_CSS_HREF}?v=20261210a`;
       }
     } else {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = `${EXPORT_CSS_HREF}?v=20261209e`;
+      link.href = `${EXPORT_CSS_HREF}?v=20261210a`;
       document.head.appendChild(link);
     }
 
@@ -288,7 +287,6 @@
 
   function getMaxAllowedPreviewHeight() {
     const profile = getDataProfile();
-    // Ensure video is always clear enough to inspect details cleanly
     if (profile === 'ultra') return 480;
     return 720;
   }
@@ -337,7 +335,6 @@
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }
 
-  // Used strictly for the top SERIES DETAILS card poster ONLY
   function resolveSeriesCardPosterUrl(episode) {
     if (!episode) return '';
     const seriesObj = episode.series || {};
@@ -387,7 +384,7 @@
     return [
       'af_exp',
       String(epId || 'unknown'),
-      opts.resolution || '1080p',
+      opts.resolution || '720p',
       opts.orientationMode || 'auto',
       opts.includeIntro ? '1' : '0',
       opts.includeOutro ? '1' : '0',
@@ -431,7 +428,7 @@
       }
 
       const controller = options.signal ? null : new AbortController();
-      const timeoutId = controller ? setTimeout(() => controller.abort(), options.timeoutMs || 20000) : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), options.timeoutMs || 25000) : null;
 
       try {
         const res = await fetch(url, Object.assign({}, options, {
@@ -489,9 +486,9 @@
 
   function estimateExportTimeLabel(sec) {
     const total = Math.max(0, Number(sec) || 0);
-    if (total <= 90) return '~ 15–45 secs';
-    if (total <= 600) return '~ 1–2 mins';
-    return '~ 1–3 mins';
+    if (total <= 90) return '~ 10–25 secs';
+    if (total <= 600) return '~ 25–60 secs';
+    return '~ 1–2 mins';
   }
 
   function buildExportFilename(seriesTitle, episodeNumber) {
@@ -514,6 +511,19 @@
   function easeInOutQuad(t) {
     const x = Math.min(1, Math.max(0, t));
     return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+  }
+
+  function yieldToBrowser() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  async function requestExportWakeLock() {
+    try {
+      if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+        return await navigator.wakeLock.request('screen');
+      }
+    } catch (_) {}
+    return null;
   }
 
   /* ------------------------------------------------------------------------
@@ -645,8 +655,9 @@
       };
     }
 
-    const avcCodecs = ['avc1.640028', 'avc1.4d0028', 'avc1.42001f'];
+    const avcCodecs = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
     let selectedVideoCodec = null;
+    const bitrate = width * height >= 1920 * 1080 ? 4_500_000 : 2_600_000;
 
     for (const codec of avcCodecs) {
       try {
@@ -654,7 +665,7 @@
           codec,
           width,
           height,
-          bitrate: width * height >= 1920 * 1080 ? 5_500_000 : 3_000_000,
+          bitrate,
           framerate: TARGET_FPS
         });
         if (support && support.supported) {
@@ -687,6 +698,7 @@
     return {
       supported: true,
       videoCodec: selectedVideoCodec,
+      bitrate,
       audioSupported
     };
   }
@@ -1386,6 +1398,11 @@
     const cleanUrl = String(url || '').split('#')[0];
     return new Promise((resolve, reject) => {
       let retriedWithoutCors = false;
+      const timer = setTimeout(() => {
+        videoEl.onloadedmetadata = null;
+        videoEl.onerror = null;
+        reject(new Error('Preview video metadata timed out.'));
+      }, 15000);
 
       const attempt = (useAnonymousCors) => {
         if (useAnonymousCors) {
@@ -1397,6 +1414,7 @@
         videoEl.load();
 
         videoEl.onloadedmetadata = () => {
+          clearTimeout(timer);
           videoEl.onloadedmetadata = null;
           videoEl.onerror = null;
           resolve();
@@ -1408,6 +1426,7 @@
             attempt(false);
             return;
           }
+          clearTimeout(timer);
           videoEl.onloadedmetadata = null;
           videoEl.onerror = null;
           reject(new Error('Preview video failed to load.'));
@@ -1418,7 +1437,6 @@
     });
   }
 
-  // Loads actual video metadata & cues first frame (paused) so Live Preview NEVER shows series cover image
   async function ensurePreviewVideoInitialized({ autoPlay = false } = {}) {
     const ep = state.currentEpisode;
     const videoEl = document.getElementById('afExportPreviewVideo');
@@ -1430,7 +1448,6 @@
 
     const epKey = String(ep.id || ep._id || '');
 
-    // If already loaded for this episode, just start playing if requested
     if (state.isPreviewLoaded && state.previewSourceUrl && videoEl.readyState >= 1) {
       if (autoPlay) {
         state.isPreviewPlaying = true;
@@ -1546,10 +1563,9 @@
           return videoEl.play().catch(() => {});
         });
       } else {
-        // Seek slightly into the real video so a crisp actual video frame shows immediately while paused
         state.isPreviewPlaying = false;
         const cueTime = Math.min(0.25, Math.max(0.05, (Number(videoEl.duration) || 2) * 0.02));
-        await seekVideoElement(videoEl, cueTime).catch(() => {});
+        await seekVideoElement(videoEl, cueTime, 1500).catch(() => {});
         videoEl.pause();
         if (playBtn) {
           playBtn.disabled = false;
@@ -1643,7 +1659,7 @@
             await ensurePreviewVideoInitialized({ autoPlay: false });
           }
           if (videoEl && videoEl.readyState >= 1) {
-            await seekVideoElement(videoEl, chosen.timeSec).catch(() => {});
+            await seekVideoElement(videoEl, chosen.timeSec, 1500).catch(() => {});
             renderPreviewCanvas();
           }
         });
@@ -1673,7 +1689,6 @@
         statusEl.textContent = 'Analyzing episode scenes (checking server-side extracted frames first)...';
       }
 
-      // 1. Server-side frame extraction check
       try {
         const serverRes = await apiRequest(`/api/export/episode/${encodeURIComponent(epId)}/ai-hook`, {
           method: 'POST',
@@ -1685,7 +1700,6 @@
         }
       } catch (_) {}
 
-      // 2. Client-side sampling using actual video stream (4 crisp frames, never series poster)
       const videoEl = document.getElementById('afExportPreviewVideo');
       if (!state.isPreviewLoaded || !videoEl || videoEl.readyState < 1) {
         const ready = await ensurePreviewVideoInitialized({ autoPlay: false });
@@ -1721,7 +1735,7 @@
       try {
         for (let z = 0; z < zoneCount; z++) {
           const t = Math.min(safeDuration - 0.25, usableStart + span * ((z + 0.5) / zoneCount));
-          await seekVideoElement(videoEl, t).catch(() => {});
+          await seekVideoElement(videoEl, t, 1500).catch(() => {});
 
           let score = 70 + z * 6;
           let frameDataUrl = '';
@@ -1751,9 +1765,7 @@
             const motion = motionSum / pixels;
             score = Math.round(contrast * 1.15 + motion * 1.5);
             frameDataUrl = sampleCanvas.toDataURL('image/jpeg', 0.85);
-          } catch (_) {
-            // Storage CORS blocked pixel readback; renderAiHookCandidates will use actual video frame at #t=t
-          }
+          } catch (_) {}
 
           sampledScenes.push({
             timeSec: t,
@@ -1787,9 +1799,38 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. AUTHORIZED SOURCE STREAM LOADER FOR EXPLICIT EXPORT ONLY
+     9. AUTHORIZED SOURCE STREAM LOADER (WITH LIVE PROGRESS) & SEEK WATCHDOG
      ------------------------------------------------------------------------ */
-  async function fetchAuthorizedSourceVideo(sourceUrl, fallbackStreamUrl, signal) {
+  async function readResponseAsBlobWithProgress(res, signal, onDownloadProgress) {
+    const contentLength = Number(res.headers.get('content-length') || 0);
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      return await res.blob();
+    }
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+
+    while (true) {
+      if (signal && signal.aborted) {
+        try { await reader.cancel(); } catch (_) {}
+        throw new DOMException('Cancelled', 'AbortError');
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        if (typeof onDownloadProgress === 'function' && contentLength > 0) {
+          onDownloadProgress(Math.min(1, received / contentLength), received, contentLength);
+        }
+      }
+    }
+
+    return new Blob(chunks, { type: res.headers.get('content-type') || 'video/mp4' });
+  }
+
+  async function fetchAuthorizedSourceVideo(sourceUrl, fallbackStreamUrl, signal, onDownloadProgress) {
     const token = getAuthToken();
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -1801,7 +1842,7 @@
         signal
       });
       if (!res.ok) throw new Error(`Source fetch failed (${res.status})`);
-      return await res.blob();
+      return await readResponseAsBlobWithProgress(res, signal, onDownloadProgress);
     } catch (err) {
       if (signal && signal.aborted) throw err;
       if (fallbackStreamUrl && fallbackStreamUrl !== sourceUrl) {
@@ -1813,7 +1854,7 @@
         if (!fallbackRes.ok) {
           throw new Error('Source video unavailable from storage. Please retry.');
         }
-        return await fallbackRes.blob();
+        return await readResponseAsBlobWithProgress(fallbackRes, signal, onDownloadProgress);
       }
       throw new Error('Unable to access source video due to storage CORS or network error.');
     }
@@ -1824,7 +1865,7 @@
     if (!AudioCtx) return null;
     const ctx = new AudioCtx({ sampleRate: 48000 });
     try {
-      return await ctx.decodeAudioData(arrayBuffer.slice(0));
+      return await ctx.decodeAudioData(arrayBuffer);
     } catch (_) {
       return null;
     } finally {
@@ -1834,54 +1875,158 @@
     }
   }
 
-  function seekVideoElement(video, timeSec) {
-    return new Promise((resolve, reject) => {
+  function seekVideoElement(video, timeSec, timeoutMs = 1500) {
+    return new Promise((resolve) => {
       const clamped = Math.min(Math.max(0, timeSec), Math.max(0, (video.duration || 0) - 0.01));
-      if (Math.abs(video.currentTime - clamped) < 0.002) {
+      if (Math.abs(video.currentTime - clamped) < 0.005) {
         resolve();
         return;
       }
-      const onSeeked = () => {
-        cleanup();
-        resolve();
-      };
-      const onError = () => {
-        cleanup();
-        reject(new Error('Video frame seek failed during processing.'));
-      };
-      const cleanup = () => {
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         video.removeEventListener('seeked', onSeeked);
         video.removeEventListener('error', onError);
+        resolve();
       };
+      const onSeeked = () => done();
+      const onError = () => done();
+      const timer = setTimeout(() => done(), timeoutMs);
+
       video.addEventListener('seeked', onSeeked, { once: true });
       video.addEventListener('error', onError, { once: true });
-      video.currentTime = clamped;
+      try {
+        video.currentTime = clamped;
+      } catch (_) {
+        done();
+      }
     });
   }
 
   /* ------------------------------------------------------------------------
-     10. CORE MP4 ENCODING PIPELINE (RUNS ONLY AFTER EXPLICIT EXPORT ACTION)
+     10. HARDWARE-SAFE SEQUENTIAL MP4 ENCODER (NO MID-STREAM FLUSH DEADLOCKS)
      ------------------------------------------------------------------------ */
+  function waitForEncoderQueue(encoder, maxQueue = 6, signal = null) {
+    if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize <= maxQueue) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        encoder.removeEventListener('dequeue', onDequeue);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onDequeue = () => {
+        if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize <= maxQueue) {
+          finish();
+        }
+      };
+      const timer = setTimeout(() => finish(), 1200);
+      encoder.addEventListener('dequeue', onDequeue);
+      if (signal) {
+        if (signal.aborted) {
+          finish(new DOMException('Cancelled', 'AbortError'));
+          return;
+        }
+        signal.addEventListener('abort', () => finish(new DOMException('Cancelled', 'AbortError')), { once: true });
+      }
+    });
+  }
+
+  function waitForNextVideoStep(videoEl, targetEpSec, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        reject(new DOMException('Cancelled', 'AbortError'));
+        return;
+      }
+
+      let settled = false;
+      let vfcId = null;
+
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stallTimer);
+        clearInterval(pollTimer);
+        if (vfcId !== null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+          try { videoEl.cancelVideoFrameCallback(vfcId); } catch (_) {}
+        }
+        if (err) reject(err);
+        else resolve();
+      };
+
+      const checkReady = () => {
+        if (signal && signal.aborted) {
+          finish(new DOMException('Cancelled', 'AbortError'));
+          return true;
+        }
+        if (videoEl.ended || videoEl.currentTime >= targetEpSec - 0.008) {
+          finish();
+          return true;
+        }
+        return false;
+      };
+
+      if (checkReady()) return;
+
+      if (typeof videoEl.requestVideoFrameCallback === 'function') {
+        const onFrame = () => {
+          if (!checkReady() && !settled) {
+            vfcId = videoEl.requestVideoFrameCallback(onFrame);
+          }
+        };
+        vfcId = videoEl.requestVideoFrameCallback(onFrame);
+      }
+
+      const pollTimer = setInterval(() => {
+        checkReady();
+      }, 16);
+
+      // Watchdog: if mobile decoder stalls on a timestamp for > 1.2s, nudge forward so export never freezes
+      const stallTimer = setTimeout(async () => {
+        if (settled) return;
+        await seekVideoElement(videoEl, targetEpSec, 900);
+        finish();
+      }, 1200);
+    });
+  }
+
   async function runBrandedMp4Export(episode, options, onProgress) {
     const signal = options.signal;
     const includeIntro = Boolean(options.includeIntro);
     const includeOutro = Boolean(options.includeOutro);
-    const resolutionPreset = options.resolution || '1080p';
+    const resolutionPreset = options.resolution || '720p';
     const orientationMode = options.orientationMode || 'auto';
 
-    onProgress({ stage: 'prep', label: 'Export preparation', percent: null });
+    const wakeLock = await requestExportWakeLock();
+
+    onProgress({ stage: 'prep', label: 'Preparing encoder...', percent: 2 });
 
     const Mp4Muxer = await loadMp4Muxer();
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 
-    onProgress({ stage: 'loading', label: 'Video loading', percent: null });
+    onProgress({ stage: 'loading', label: 'Loading episode video (5%)...', percent: 5 });
 
     const videoBlob = await fetchAuthorizedSourceVideo(
       options.sourceUrl,
       options.fallbackStreamUrl,
-      signal
+      signal,
+      (ratio) => {
+        const pct = Math.min(20, Math.max(5, Math.round(5 + ratio * 15)));
+        onProgress({ stage: 'loading', label: `Loading episode video (${pct}%)...`, percent: pct });
+      }
     );
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+
+    onProgress({ stage: 'branding', label: 'Initializing video & audio...', percent: 22 });
+    await yieldToBrowser();
 
     const localVideoUrl = URL.createObjectURL(videoBlob);
     const videoEl = document.createElement('video');
@@ -1896,8 +2041,15 @@
 
     try {
       await new Promise((resolve, reject) => {
-        videoEl.onloadedmetadata = () => resolve();
-        videoEl.onerror = () => reject(new Error('Unsupported video format or corrupted source file.'));
+        const metaTimer = setTimeout(() => reject(new Error('Video metadata timed out.')), 15000);
+        videoEl.onloadedmetadata = () => {
+          clearTimeout(metaTimer);
+          resolve();
+        };
+        videoEl.onerror = () => {
+          clearTimeout(metaTimer);
+          reject(new Error('Unsupported video format or corrupted source file.'));
+        };
       });
 
       const srcDuration = Number(videoEl.duration);
@@ -1916,8 +2068,6 @@
         throw new Error(support.reason);
       }
 
-      onProgress({ stage: 'branding', label: 'Branding application', percent: null });
-
       let audioBuffer = null;
       if (support.audioSupported) {
         const rawBuf = await videoBlob.arrayBuffer();
@@ -1927,11 +2077,15 @@
       const introSec = includeIntro ? INTRO_DURATION_SEC : 0;
       const outroSec = includeOutro ? OUTRO_DURATION_SEC : 0;
       const totalExportSec = introSec + srcDuration + outroSec;
-      const totalFrames = Math.ceil(totalExportSec * TARGET_FPS);
+
+      const introFrames = Math.round(introSec * TARGET_FPS);
+      const mainFrames = Math.max(1, Math.ceil(srcDuration * TARGET_FPS));
+      const outroFrames = Math.round(outroSec * TARGET_FPS);
+      const totalFrames = introFrames + mainFrames + outroFrames;
 
       canvas.width = dims.width;
       canvas.height = dims.height;
-      const ctx = canvas.getContext('2d', { alpha: false });
+      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 
       const muxerOptions = {
         target: new Mp4Muxer.ArrayBufferTarget(),
@@ -1966,11 +2120,15 @@
         codec: support.videoCodec,
         width: dims.width,
         height: dims.height,
-        bitrate: dims.width * dims.height >= 1920 * 1080 ? 5_500_000 : 3_000_000,
+        bitrate: support.bitrate,
         framerate: TARGET_FPS
       });
 
-      if (muxerOptions.audio) {
+      // Encode audio track cleanly first
+      if (muxerOptions.audio && audioBuffer) {
+        onProgress({ stage: 'branding', label: 'Encoding audio track (24%)...', percent: 24 });
+        await yieldToBrowser();
+
         audioEncoder = new AudioEncoder({
           output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
           error: (err) => {
@@ -1983,16 +2141,15 @@
           sampleRate: 48000,
           bitrate: 128000
         });
-      }
 
-      if (audioEncoder && audioBuffer) {
         const sampleRate = 48000;
         const totalSamples = Math.ceil(totalExportSec * sampleRate);
         const introSamples = Math.round(introSec * sampleRate);
         const srcL = audioBuffer.getChannelData(0);
         const srcR = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : srcL;
 
-        const chunkFrames = 1024;
+        const chunkFrames = 2048;
+        let audioChunksSubmitted = 0;
         for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
           if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
           if (encoderFatalError) throw encoderFatalError;
@@ -2006,9 +2163,6 @@
             if (srcIdx >= 0 && srcIdx < srcL.length) {
               planar[i] = srcL[srcIdx];
               planar[count + i] = srcR[srcIdx];
-            } else {
-              planar[i] = 0;
-              planar[count + i] = 0;
             }
           }
 
@@ -2023,30 +2177,98 @@
 
           audioEncoder.encode(audioData);
           audioData.close();
+          audioChunksSubmitted++;
 
-          if (audioEncoder.encodeQueueSize > 20) {
-            await audioEncoder.flush();
+          if (audioEncoder.encodeQueueSize > 16) {
+            await waitForEncoderQueue(audioEncoder, 8, signal);
+          }
+          if (audioChunksSubmitted % 80 === 0) {
+            await yieldToBrowser();
           }
         }
         await audioEncoder.flush();
         audioEncoder.close();
         audioEncoder = null;
+        audioBuffer = null;
       }
 
       const frameDurationUs = Math.round(1_000_000 / TARGET_FPS);
+      let globalFrameIdx = 0;
+      let lastReportedPct = 25;
 
-      for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+      const reportFrameProgress = () => {
+        const ratio = globalFrameIdx / Math.max(1, totalFrames);
+        const pct = Math.min(98, Math.max(25, Math.round(25 + ratio * 73)));
+        if (pct !== lastReportedPct) {
+          lastReportedPct = pct;
+          onProgress({
+            stage: 'encoding',
+            label: `Encoding MP4 (${pct}%)`,
+            percent: pct
+          });
+        }
+      };
+
+      onProgress({ stage: 'encoding', label: 'Encoding MP4 (25%)', percent: 25 });
+      await yieldToBrowser();
+
+      // 1. INTRO FRAMES (fast pure-canvas sequence)
+      for (let i = 0; i < introFrames; i++) {
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         if (encoderFatalError) throw encoderFatalError;
 
-        const tSec = frameIdx / TARGET_FPS;
-        const timestampUs = frameIdx * frameDurationUs;
+        renderBrandedIntroFrame(ctx, dims.width, dims.height, i / Math.max(1, introFrames));
 
-        if (includeIntro && tSec < introSec) {
-          renderBrandedIntroFrame(ctx, dims.width, dims.height, tSec / introSec);
-        } else if (tSec < introSec + srcDuration) {
-          const epSec = tSec - introSec;
-          await seekVideoElement(videoEl, epSec);
+        const videoFrame = new VideoFrame(canvas, {
+          timestamp: globalFrameIdx * frameDurationUs,
+          duration: frameDurationUs
+        });
+        videoEncoder.encode(videoFrame, { keyFrame: globalFrameIdx % (TARGET_FPS * 2) === 0 });
+        videoFrame.close();
+
+        globalFrameIdx++;
+        if (videoEncoder.encodeQueueSize > 6) {
+          await waitForEncoderQueue(videoEncoder, 3, signal);
+        }
+        if (i % 6 === 0) {
+          reportFrameProgress();
+          await yieldToBrowser();
+        }
+      }
+
+      // 2. MAIN EPISODE FRAMES (continuous sequential playback — zero random seeking!)
+      await seekVideoElement(videoEl, 0, 1500);
+      videoEl.playbackRate = 1.5;
+      let sequentialPlayActive = false;
+      try {
+        await videoEl.play();
+        sequentialPlayActive = true;
+      } catch (_) {
+        sequentialPlayActive = false;
+      }
+
+      for (let m = 0; m < mainFrames; m++) {
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (encoderFatalError) throw encoderFatalError;
+
+        const epSec = Math.min(srcDuration - 0.005, m / TARGET_FPS);
+
+        if (sequentialPlayActive) {
+          // Pause playback briefly if decoder runs more than 5 frames ahead of encoder
+          if (videoEl.currentTime - epSec > (5 / TARGET_FPS) && !videoEl.paused) {
+            videoEl.pause();
+          } else if (videoEl.paused && !videoEl.ended && videoEl.currentTime < epSec) {
+            videoEl.play().catch(() => {});
+          }
+
+          if (!videoEl.ended && videoEl.currentTime < epSec - 0.008) {
+            await waitForNextVideoStep(videoEl, epSec, signal);
+          }
+        } else {
+          await seekVideoElement(videoEl, epSec, 1200);
+        }
+
+        if (videoEl.readyState >= 2) {
           drawMediaCoverFilled(
             ctx,
             videoEl,
@@ -2055,38 +2277,64 @@
             dims.width,
             dims.height
           );
-          renderMainVideoOverlays(ctx, dims.width, dims.height, epSec, episode);
-        } else if (includeOutro) {
-          const outroProgress = (tSec - (introSec + srcDuration)) / outroSec;
-          renderBrandedEndScreenFrame(ctx, dims.width, dims.height, Math.min(1, outroProgress));
         }
+        renderMainVideoOverlays(ctx, dims.width, dims.height, epSec, episode);
 
         const videoFrame = new VideoFrame(canvas, {
-          timestamp: timestampUs,
+          timestamp: globalFrameIdx * frameDurationUs,
           duration: frameDurationUs
         });
-
-        const keyFrame = frameIdx % (TARGET_FPS * 2) === 0;
-        videoEncoder.encode(videoFrame, { keyFrame });
+        videoEncoder.encode(videoFrame, { keyFrame: globalFrameIdx % (TARGET_FPS * 2) === 0 });
         videoFrame.close();
 
-        if (videoEncoder.encodeQueueSize > 12) {
-          await videoEncoder.flush();
+        globalFrameIdx++;
+        if (videoEncoder.encodeQueueSize > 6) {
+          if (sequentialPlayActive && !videoEl.paused) videoEl.pause();
+          await waitForEncoderQueue(videoEncoder, 3, signal);
+          if (sequentialPlayActive && !videoEl.ended) videoEl.play().catch(() => {});
         }
 
-        if (frameIdx % 6 === 0 || frameIdx === totalFrames - 1) {
-          const pct = Math.min(99, Math.round(((frameIdx + 1) / totalFrames) * 100));
-          onProgress({
-            stage: 'encoding',
-            label: `Encoding MP4 (${pct}%)`,
-            percent: pct
-          });
+        if (m % 4 === 0) {
+          reportFrameProgress();
+          await yieldToBrowser();
         }
       }
 
-      onProgress({ stage: 'finalizing', label: 'Finalizing MP4', percent: 99 });
+      videoEl.pause();
 
-      await videoEncoder.flush();
+      // 3. OUTRO FRAMES (fast pure-canvas sequence)
+      for (let o = 0; o < outroFrames; o++) {
+        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (encoderFatalError) throw encoderFatalError;
+
+        renderBrandedEndScreenFrame(ctx, dims.width, dims.height, o / Math.max(1, outroFrames));
+
+        const videoFrame = new VideoFrame(canvas, {
+          timestamp: globalFrameIdx * frameDurationUs,
+          duration: frameDurationUs
+        });
+        videoEncoder.encode(videoFrame, { keyFrame: globalFrameIdx % (TARGET_FPS * 2) === 0 });
+        videoFrame.close();
+
+        globalFrameIdx++;
+        if (videoEncoder.encodeQueueSize > 6) {
+          await waitForEncoderQueue(videoEncoder, 3, signal);
+        }
+        if (o % 6 === 0) {
+          reportFrameProgress();
+          await yieldToBrowser();
+        }
+      }
+
+      onProgress({ stage: 'finalizing', label: 'Finalizing MP4 (99%)...', percent: 99 });
+      await yieldToBrowser();
+
+      // Flush ONCE at the very end with a safety timeout so finalization can never deadlock
+      await Promise.race([
+        videoEncoder.flush(),
+        new Promise((resolve) => setTimeout(resolve, 12000))
+      ]);
+
       videoEncoder.close();
       videoEncoder = null;
       muxer.finalize();
@@ -2105,10 +2353,13 @@
       return new Blob([mp4Buffer], { type: 'video/mp4' });
     } catch (err) {
       if (err instanceof RangeError || /memory|allocation/i.test(err.message || '')) {
-        throw new Error('Insufficient device memory to finish encoding. Try closing background tabs or switching to 720p resolution.');
+        throw new Error('Insufficient device memory to finish encoding. Try closing background tabs or using 720p HD.');
       }
       throw err;
     } finally {
+      if (wakeLock) {
+        try { await wakeLock.release(); } catch (_) {}
+      }
       if (videoEncoder && videoEncoder.state !== 'closed') {
         try { videoEncoder.close(); } catch (_) {}
       }
@@ -2379,8 +2630,8 @@
               <div class="af-export-spec-item">
                 <span class="af-export-spec-label">Export Resolution</span>
                 <select id="afExportResolutionSelect" class="af-export-select" style="height:34px;padding:4px 8px;margin-top:4px;font-size:0.8rem;">
-                  <option value="1080p" selected>1080p Full HD</option>
-                  <option value="720p">720p HD (Fast)</option>
+                  <option value="720p" selected>720p HD (Fast)</option>
+                  <option value="1080p">1080p Full HD</option>
                 </select>
               </div>
               <div class="af-export-spec-item">
@@ -2408,7 +2659,7 @@
               <span class="af-export-ready-clock" aria-hidden="true">🕒</span>
               <div>
                 <small>Estimated Time</small>
-                <strong id="afExportEstimatedTime">~ 1–3 mins</strong>
+                <strong id="afExportEstimatedTime">~ 15–45 secs</strong>
               </div>
             </div>
           </div>
@@ -2622,7 +2873,6 @@
       return;
     }
 
-    // Canvas animations for Opening Animation ('intro') and Closing Screen ('outro')
     if (!video.paused) {
       video.pause();
     }
@@ -2703,7 +2953,6 @@
       aiGridEl.innerHTML = '';
     }
 
-    // Series cover poster stays strictly in the top SERIES DETAILS card ONLY
     if (thumbEl) {
       thumbEl.onerror = () => {
         if (thumbEl.src !== fallbackPoster) {
@@ -2718,7 +2967,6 @@
     resetExportFeedback();
     renderPreviewCanvas();
 
-    // Immediately load actual video metadata so first frame of real video displays (never series cover image)
     ensurePreviewVideoInitialized({ autoPlay: false });
   }
 
@@ -2799,7 +3047,7 @@
     const watermarkToggle = document.getElementById('afExportWatermarkToggle');
     const startBtn = document.getElementById('afExportStartBtn');
 
-    state.resolution = resSelect ? resSelect.value : '1080p';
+    state.resolution = resSelect ? resSelect.value : '720p';
     state.orientationMode = orientSelect ? orientSelect.value : 'auto';
     state.includeIntro = introToggle ? Boolean(introToggle.checked) : true;
     state.includeOutro = outroToggle ? Boolean(outroToggle.checked) : true;
@@ -2812,11 +3060,8 @@
       return;
     }
 
-    const previewVideo = document.getElementById('afExportPreviewVideo');
-    if (previewVideo && !previewVideo.paused) {
-      previewVideo.pause();
-      state.isPreviewPlaying = false;
-    }
+    // Release preview video decoder first so mobile hardware codec is 100% free for encoding
+    releasePreviewMedia();
 
     state.isProcessing = true;
     state.abortController = new AbortController();
@@ -2831,7 +3076,7 @@
 
     resetExportFeedback();
     if (startBtn) startBtn.disabled = true;
-    updateProgressUI({ stage: 'prep', label: 'Export preparation', percent: null });
+    updateProgressUI({ stage: 'prep', label: 'Export preparation', percent: 1 });
 
     let sessionId = null;
     const startedAt = Date.now();
@@ -2908,8 +3153,13 @@
       });
       const labelEl = document.getElementById('afExportStatusLabel');
       const pctEl = document.getElementById('afExportStatusPct');
+      const fillEl = document.getElementById('afExportBarFill');
       if (labelEl) labelEl.textContent = 'Export completed';
       if (pctEl) pctEl.textContent = '100%';
+      if (fillEl) {
+        fillEl.classList.remove('is-indeterminate');
+        fillEl.style.width = '100%';
+      }
 
       const deliveryBox = document.getElementById('afExportDeliveryBox');
       if (deliveryBox) deliveryBox.classList.add('is-visible');
@@ -2954,6 +3204,9 @@
       state.activeSessionId = null;
       state.abortController = null;
       if (startBtn) startBtn.disabled = false;
+      if (state.currentEpisode && !state.isPreviewLoaded) {
+        ensurePreviewVideoInitialized({ autoPlay: false }).catch(() => {});
+      }
     }
   }
 
@@ -3033,7 +3286,7 @@
         ? `${escapeHtml(item.seriesTitle || '')} • Ep ${escapeHtml(item.episodeNumber || '')}: ${escapeHtml(item.episodeTitle)}`
         : escapeHtml(item.episodeId || '—');
       const userLabel = escapeHtml(item.userName || item.userRole || 'Creator');
-      const details = escapeHtml(item.failureReason || `${item.resolution || '1080p'} MP4`);
+      const details = escapeHtml(item.failureReason || `${item.resolution || '720p'} MP4`);
 
       return `
         <tr>
