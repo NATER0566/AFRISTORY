@@ -24,14 +24,14 @@
   <link rel="stylesheet" href="/css/export-studio.css">
 
   <!-- Ultra Low-Data Core Engine (Loaded before page modules) -->
-  <script defer src="/js/core/data-controller.js?v=26"></script>
-  <script defer src="/js/core/request-manager.js?v=26"></script>
-  <script defer src="/js/core/cache-manager.js?v=26"></script>
-  <script defer src="/js/core/data-monitor.js?v=26"></script>
+  <script defer src="/js/core/data-controller.js?v=27"></script>
+  <script defer src="/js/core/request-manager.js?v=27"></script>
+  <script defer src="/js/core/cache-manager.js?v=27"></script>
+  <script defer src="/js/core/data-monitor.js?v=27"></script>
 
   <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <script defer src="/js/export-studio.js?v=26"></script>
+  <script defer src="/js/export-studio.js?v=27"></script>
 
   <style>
     /* ==============================================================
@@ -40,7 +40,7 @@
        Watch Section: 520 | DramaBox Scrubber HUD: 555 | Topbar: 560
        Mobile Bottom Nav: 575 | Upload Pill: 580 | Bottom Sheet: 600
        DramaBox Episode Drawer: 640 | Comments: 650 | Modals: 700
-       Export Studio Modal: 880 | Toasts: 9999
+       Notifications Modal: 760 | Export Studio Modal: 880 | Toasts: 9999
     ============================================================== */
     :root {
       --bg-app: #0e0e10;
@@ -804,6 +804,7 @@
       justify-content: center;
       background: radial-gradient(circle at center, #181613 0%, #0b0b0f 100%);
       overflow: hidden;
+      cursor: pointer;
     }
 
     /* Ambient Cinema Glow Layers */
@@ -851,6 +852,41 @@
     .feed-video-card video::-webkit-media-controls,
     .feed-video-card video::-webkit-media-controls-enclosure {
       display: none !important;
+    }
+
+    /* Center Facebook-style Play/Pause Tap Badge */
+    .watch-tap-state-indicator {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.88);
+      z-index: 565;
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(14, 14, 18, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1.5px solid rgba(243, 202, 82, 0.55);
+      color: var(--gold-bright);
+      font-size: 24px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.22s var(--ease-spring);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+    }
+
+    .watch-tap-state-indicator.is-visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .watch-tap-state-indicator.is-paused-persistent {
+      opacity: 0.94;
+      transform: translate(-50%, -50%) scale(1);
     }
 
     @media (orientation: portrait) {
@@ -933,14 +969,16 @@
       }
     }
 
+    /* Strictly constrain back-to-series hit area to the circular icon only */
     .watch-floating-bar {
       position: absolute;
       top: 60px;
       left: max(16px, env(safe-area-inset-left));
       z-index: 570;
-      display: flex;
+      width: auto;
+      display: inline-flex;
       align-items: center;
-      gap: 8px;
+      pointer-events: none;
     }
 
     @media (orientation: landscape) and (max-height: 540px) {
@@ -950,20 +988,22 @@
     }
 
     .watch-back-pill {
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       width: 38px;
       height: 38px;
+      padding: 0;
       border-radius: 50%;
-      background: rgba(16, 16, 22, 0.72);
+      background: rgba(16, 16, 22, 0.76);
       backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       color: #fff;
       font-size: 17px;
       font-weight: 700;
       cursor: pointer;
-      transition: background 0.18s ease, border-color 0.18s ease;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
     }
 
     .watch-back-pill:hover {
@@ -987,6 +1027,13 @@
       flex-direction: column;
       gap: 6px;
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+    }
+
+    .feed-overlay button,
+    .feed-overlay a,
+    .feed-overlay [data-action] {
+      pointer-events: auto;
     }
 
     .feed-sidebar {
@@ -1093,7 +1140,7 @@
     }
 
     /* ==============================================================
-       4B. DRAMABOX DRAGGABLE TIMELINE SCRUBBER & EPISODE BAR
+       4B. DRAMABOX DRAGGABLE TIMELINE SCRUBBER, PLAY/PAUSE & EPISODE BAR
     ============================================================== */
     .dramabox-player-hud {
       position: absolute;
@@ -1200,11 +1247,39 @@
       cursor: not-allowed;
     }
 
-    /* Draggable Timeline Track & Thumb */
+    /* Bottom Play/Pause Button & Draggable Timeline Track */
     .dramabox-scrubber-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+    }
+
+    .dramabox-play-pause-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: 50%;
+      background: rgba(212, 160, 23, 0.18);
+      border: 1px solid rgba(243, 202, 82, 0.52);
+      color: var(--gold-bright);
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.16s ease, transform 0.16s ease, color 0.16s ease;
+    }
+
+    .dramabox-play-pause-btn:hover {
+      background: var(--gold-primary);
+      color: #111111;
+    }
+
+    .dramabox-play-pause-btn:active {
+      transform: scale(0.92);
     }
 
     .dramabox-time-text {
@@ -1212,7 +1287,7 @@
       font-size: 11px;
       font-weight: 700;
       color: rgba(255, 255, 255, 0.85);
-      min-width: 36px;
+      min-width: 34px;
       text-align: center;
     }
 
@@ -1860,6 +1935,10 @@
       overflow-y: auto;
     }
 
+    #notification-modal.modal-root {
+      z-index: 760;
+    }
+
     .modal-root.hidden {
       display: none !important;
     }
@@ -1872,6 +1951,14 @@
       border: 1px solid var(--border-gold);
       border-radius: var(--radius-xl);
       padding: 22px 24px;
+    }
+
+    #notification-list {
+      max-height: 60vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
 
     .modal-header {
@@ -2347,20 +2434,22 @@
       </section>
 
       <!-- ============================================================
-           2. WATCH SECTION (AMBIENT STAGE + DRAMABOX DRAGGABLE SCRUBBER & EPISODE DRAWER)
+           2. WATCH SECTION (AMBIENT STAGE + DRAMABOX PLAY/PAUSE, SCRUBBER & EPISODE DRAWER)
       ============================================================ -->
       <section id="section-watch" class="app-section hidden">
         <div class="watch-floating-bar">
-          <button class="watch-back-pill" data-section="discover" type="button" aria-label="Back to Discover" title="Back">
+          <button id="watch-back-btn" class="watch-back-pill" data-section="discover" type="button" aria-label="Back to Series" title="Back to Series">
             ←
           </button>
         </div>
+
+        <div id="watch-tap-state-indicator" class="watch-tap-state-indicator" aria-hidden="true">❚❚</div>
 
         <div id="tiktok-feed" class="tiktok-feed">
           <div id="watch-loading" class="feed-loading hidden"></div>
         </div>
 
-        <!-- DramaBox-Style Bottom Draggable Scrubber & Episode Switcher Bar -->
+        <!-- DramaBox-Style Bottom Play/Pause, Draggable Scrubber & Episode Switcher Bar -->
         <div id="dramabox-player-hud" class="dramabox-player-hud">
           <div class="dramabox-ep-bar">
             <button id="dramabox-prev-ep-btn" class="dramabox-ep-nav-btn" type="button" aria-label="Previous Episode">
@@ -2380,6 +2469,9 @@
           </div>
 
           <div class="dramabox-scrubber-row">
+            <button id="dramabox-play-pause-btn" class="dramabox-play-pause-btn" type="button" aria-label="Pause or play episode" title="Pause / Play">
+              ❚❚
+            </button>
             <span id="dramabox-time-current" class="dramabox-time-text">00:00</span>
             <div id="dramabox-scrub-track" class="dramabox-scrub-track" role="slider" aria-label="Seek episode timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
               <div id="dramabox-scrub-tooltip" class="dramabox-scrub-tooltip">00:00</div>
@@ -3142,7 +3234,7 @@
   <div id="modal-root" class="modal-root hidden"></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-  <!-- UI Bridge: Ambient Stage, DramaBox Draggable Scrubber & Episode Drawer, Creator Tap & Export Sync -->
+  <!-- UI Bridge: Ambient Stage, Facebook-Style Tap-to-Pause, DramaBox Play/Pause & Scrubber, Episode Drawer & Export Sync -->
   <script>
     (function () {
       // Register Service Worker for Ultra Low-Data Caching
@@ -3157,6 +3249,8 @@
       const creatorSection = document.getElementById('section-creator');
       const tiktokFeed = document.getElementById('tiktok-feed');
       const modalRoot = document.getElementById('modal-root');
+      const tapIndicatorEl = document.getElementById('watch-tap-state-indicator');
+      const bottomPlayPauseBtn = document.getElementById('dramabox-play-pause-btn');
 
       function purgeUnwantedWatchButtons() {
         document.querySelectorAll('#watch-fit-btn, #watch-rotate-btn, [data-action="toggle-fit"], [data-action="toggle-fill"], [data-action="rotate-screen"]').forEach((el) => el.remove());
@@ -3177,6 +3271,9 @@
             try { v.pause(); } catch (_) {}
             v.preload = 'none';
           });
+          if (tapIndicatorEl) {
+            tapIndicatorEl.classList.remove('is-visible', 'is-paused-persistent');
+          }
         } else if (isWatch) {
           syncActiveDramaBoxState();
         }
@@ -3252,7 +3349,7 @@
       }, 3000);
 
       // ==============================================================
-      // DRAMABOX DRAGGABLE TIMELINE SCRUBBER & EPISODE DRAWER
+      // DRAMABOX PLAY/PAUSE, DRAGGABLE TIMELINE SCRUBBER & EPISODE DRAWER
       // ==============================================================
       const scrubTrack = document.getElementById('dramabox-scrub-track');
       const scrubFill = document.getElementById('dramabox-scrub-fill');
@@ -3280,6 +3377,7 @@
       let activeCard = null;
       let activeVideo = null;
       let seriesEpisodesCache = new Map();
+      let tapIndicatorTimer = null;
 
       function formatClock(sec) {
         if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -3318,6 +3416,90 @@
         return best;
       }
 
+      function syncPlayPauseVisuals(video) {
+        const isPaused = !video || video.paused || video.ended;
+        if (bottomPlayPauseBtn) {
+          bottomPlayPauseBtn.textContent = isPaused ? '▶' : '❚❚';
+          bottomPlayPauseBtn.setAttribute('aria-label', isPaused ? 'Play episode' : 'Pause episode');
+          bottomPlayPauseBtn.setAttribute('title', isPaused ? 'Play' : 'Pause');
+        }
+        if (tapIndicatorEl) {
+          if (isPaused && video && video.dataset.userPaused === 'true') {
+            tapIndicatorEl.textContent = '▶';
+            tapIndicatorEl.classList.add('is-paused-persistent');
+          } else {
+            tapIndicatorEl.classList.remove('is-paused-persistent');
+          }
+        }
+      }
+
+      function flashCenterTapBadge(symbol, keepVisible = false) {
+        if (!tapIndicatorEl) return;
+        if (tapIndicatorTimer) {
+          clearTimeout(tapIndicatorTimer);
+          tapIndicatorTimer = null;
+        }
+        tapIndicatorEl.textContent = symbol;
+        tapIndicatorEl.classList.add('is-visible');
+        tapIndicatorEl.classList.toggle('is-paused-persistent', keepVisible);
+        if (!keepVisible) {
+          tapIndicatorTimer = setTimeout(() => {
+            tapIndicatorEl.classList.remove('is-visible');
+          }, 520);
+        }
+      }
+
+      function toggleActiveEpisodePlayback(targetVideo = null) {
+        const video = targetVideo || activeVideo || detectActiveFeedCard()?.querySelector('video');
+        if (!video) return;
+
+        // If the card is currently locked behind paywall/ad wall, do not play
+        const card = video.closest('.feed-video-card');
+        if (card?.querySelector('.feed-lock-overlay:not(.hidden)')) return;
+
+        // Unmute automatically on user interaction while still honoring pause/play toggle
+        if (video.muted) {
+          video.muted = false;
+          card?.querySelector('.feed-sound-pill, [data-action="unmute"]')?.remove();
+        }
+
+        if (video.paused || video.ended) {
+          delete video.dataset.userPaused;
+          video.play().catch(() => {});
+          syncPlayPauseVisuals(video);
+          flashCenterTapBadge('▶', false);
+        } else {
+          video.dataset.userPaused = 'true';
+          video.pause();
+          syncPlayPauseVisuals(video);
+          flashCenterTapBadge('▶', true);
+        }
+      }
+
+      bottomPlayPauseBtn?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        syncActiveDramaBoxState();
+        toggleActiveEpisodePlayback(activeVideo);
+      });
+
+      // Facebook-style tap anywhere on video frame to Pause / Play (never navigates back to series)
+      tiktokFeed?.addEventListener('click', (e) => {
+        const interactiveTarget = e.target.closest(
+          'button, a, input, select, textarea, .feed-sidebar, .feed-lock-overlay, .dramabox-player-hud, .watch-floating-bar, [data-action], [data-open-creator-profile]'
+        );
+        if (interactiveTarget) return;
+
+        const card = e.target.closest('.feed-video-card');
+        if (!card) return;
+        const video = card.querySelector('video');
+        if (!video) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        toggleActiveEpisodePlayback(video);
+      }, true);
+
       function updateScrubberVisuals(current, duration, bufferedEnd = 0) {
         const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
         const safeCur = Math.max(0, Math.min(safeDur || 0, current || 0));
@@ -3345,6 +3527,7 @@
           seekLockUntil = 0;
         }
         activeVideo = video;
+        syncPlayPauseVisuals(video);
 
         const cards = getAllFeedCards();
         const idx = card ? cards.indexOf(card) : -1;
@@ -3469,8 +3652,6 @@
           return seriesEpisodesCache.get(seriesId);
         }
 
-        // Exact backend routes: GET /api/series/:id (returns { series, episodes })
-        // and fallback GET /api/episodes/series/:seriesId?limit=20
         try {
           let payload = null;
           if (typeof window.api === 'function') {
@@ -3708,11 +3889,15 @@
           syncActiveDramaBoxState();
         });
         video.addEventListener('play', () => {
+          delete video.dataset.userPaused;
           video.removeAttribute('poster');
           classifyAspectRatio();
           paintAmbientFrame();
           startAmbientLoop();
           syncActiveDramaBoxState();
+        });
+        video.addEventListener('pause', () => {
+          syncPlayPauseVisuals(video);
         });
 
         if (video.readyState >= 1) {
@@ -3894,8 +4079,8 @@
   </script>
 
   <!-- Load Ads + Both main.js & main1.js in exact shared global defer order -->
-  <script defer src="/js/ads.js?v=26"></script>
-  <script defer src="/js/main.js?v=26"></script>
-  <script defer src="/js/main1.js?v=26"></script>
+  <script defer src="/js/ads.js?v=27"></script>
+  <script defer src="/js/main.js?v=27"></script>
+  <script defer src="/js/main1.js?v=27"></script>
 </body>
 </html>
